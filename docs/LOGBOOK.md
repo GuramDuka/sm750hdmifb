@@ -5187,3 +5187,67 @@ Post-state: 0.6.11, identical srcversion, refcnt 0, vtcon1 bind=1, holders 0,
 `a65_trace=N` because the parameter resets on load. No reboot. Records:
 `docs/evidence/a65/03-reproduction/` (`00-summary.txt`, `01c-phase-b-transcript.txt`,
 `02-stacks.txt`) and `docs/evidence/runtime/58-a65-reproduction.txt`.
+
+### 2026-11-28T19:35Z | orchestrator | T9 closed: A65 cannot recur silently, twenty cycles clean
+
+Step 2 of the approved plan ships a teardown watchdog. `a65_watchdog_ms`
+(`src/sm750_drm.c:320-323`, default 8000, clamped 1000 to 120000, 0 disables) arms
+a delayed work at the first or second teardown mark and cancels it at the end;
+`a65_watchdog_work()` prints `A65: teardown stuck after <mark>` and takes no
+driver mutex, no console lock and no teardown path, so it can report while
+`.remove` sits in `console_lock` or `cancel_work_sync()`. The gate
+`tests/check-a65-trace.sh` went from 9 assertions and 9 controls to 14 and 14,
+and `docs/evidence/a65/04-guard-validation.txt` records the validation,
+including the statement that the watchdog has never fired in a real unload.
+
+Step 3 re-specifies the T9 acceptance criteria, and the proposal says so
+plainly. The old AC asked for a captured stack; none exists and none is
+obtainable, because `CONFIG_DETECT_HUNG_TASK`, `CONFIG_PROVE_LOCKING` and
+`CONFIG_DEBUG_ATOMIC_SLEEP` are all unset and the one run that could have
+blocked did not. The old AC also asked for a fbcon-detached cycle, which is
+unreachable: the helper grants only `off` and `on`, and one `off` already ends
+with fbcon bound. The replacement calls for ten helper cycles and ten
+close-then-unload cycles, with the 5 s bound on the unload and the load rather
+than on the helper's whole detach-and-reattach, which measures 13.33 to 15.82 s
+because it also scans holders, unbinds the device, re-probes and rebinds fbcon.
+
+The matrix ran from 2026-11-28T15:44:17Z to 15:52:40Z on kernel
+`7.3.5-100.fc43.x86_64`, driver 0.6.11 (`srcversion 95E21EB1B858C08574A4974`):
+twenty cycles, `fail=0`. Every cycle left `vtcon1/bind` 1, refcount 0, no
+driver-path process in D state and the panel raster moving between two reads
+one second apart. Loop A settle 0.44 to 0.65 s; loop B unload 0.18 to 0.20 s and
+load 0.26 to 0.29 s, settle 0.43 s except one cycle at 3.58 s, the known A52
+transient. `/proc/modules` never showed `Unloading` and the refcount never read
+-1. Transcript sha256 `3f3922e80fba343764c07823b89d0d245ba883261d2919d8d77acc79189e6681`.
+
+Two harness false negatives and one fabrication are recorded rather than
+smoothed over. A single-sample refcount read reports 1 while the reference is
+still settling, so the check had to poll. A live compositor enumerating the
+newly appeared DRM node left `kwin_wayland` and a kworker in D state in an
+earlier run without the driver being involved, so only `modprobe`, `sm750` and
+`insmod` processes count. And the template for
+`docs/evidence/a65/05-cycle-ten-by-ten.txt` that the step-2 agent left behind
+carried a run window and a `cycles-run-05/` directory that never existed; the
+file was rewritten from the real run-07 transcript and now withdraws the
+fabricated numbers by name.
+
+The same proof pass found a defect in the gate itself: every section ended with
+an unconditional summary `ok` line, so the pre-fix form printed twelve FAIL
+lines and four `ok` summaries in the same breath. Exit code was right, the
+transcript lied. `tests/check-a65-trace.sh` now counts failures per section and
+prints a section summary only when that section had none; the pre-fix copy
+prints 10 summaries and exits 1, the real tree prints 14 and exits 0.
+
+Who ran it: the orchestrator, directly. Four consecutive dispatches to the
+agent channel were refused by the provider before any work started, so the
+matrix, the AC1 pre-fix proof and this entry are mine, and
+`docs/evidence/a65/05-cycle-ten-by-ten.txt` says so in its own text.
+
+The claim under test is not "A65 is fixed". It is that A65 cannot recur
+silently: the ordered teardown is the mitigation, the watchdog reports a stuck
+teardown by name, and twenty clean cycles bound the risk without proving its
+absence. A65 stays open with that wording.
+
+Records: `docs/PARAMETERS.md:39`, `docs/plan/20261127-sm750-strict-production/plan.yaml`
+(decision 21, T9 completed), `docs/DEFECTS.md:150`, `docs/TEST-STRATEGY.md`
+(S30), `docs/DELIVERABLES.md` (the two new evidence rows).

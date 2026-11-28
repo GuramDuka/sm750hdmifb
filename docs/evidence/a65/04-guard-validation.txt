@@ -1,0 +1,167 @@
+A65 teardown watchdog: guard validation
+=======================================
+
+Date: 2026-11-28 (UTC)
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64
+Repository: /home/coder/sm750hdmifb
+Module: sm750hdmidrm 0.6.11 (version not bumped; T10 bumps to 0.6.12)
+Base commit: f037c0e, plus the working-tree edits below (not committed)
+
+What was added
+--------------
+- src/sm750_drm.c: an a65_watchdog_ms module parameter (uint, 0644, default
+  8000 ms, 0 disables, clamped to 1000..120000), an 18-entry ordered
+  a65_teardown_marks[] name table, an atomic index of the last entered mark,
+  and a delayed work on a private "sm750-a65" workqueue. The work is armed
+  before the first mark in sm750_pci_remove() and cancelled after the last
+  mark and on the unload-refused path.
+- tests/check-a65-trace.sh: five assertions (j..n) and five planted controls
+  for the watchdog.
+
+STATEMENT
+---------
+The teardown watchdog is instrumentation, not a fix. It changes no register,
+no lock order and no teardown step; if the teardown has not finished within
+a65_watchdog_ms of starting, it only names the step the teardown had last
+entered. A teardown wedge has never been observed on 0.6.11 on this
+host, so the watchdog has not fired in a real unload: its static properties
+are pinned by the gate below, and its runtime behaviour is unexercised.
+
+Assertions before and after
+---------------------------
+Before: 9 assertions, 9 planted controls (recorded in
+docs/evidence/a65/02-mark-and-ordering-gate.txt at commit fd29195).
+After: 14 assertions, 14 planted controls.
+
+Gate output
+-----------
+$ sh -n tests/check-a65-trace.sh
+(no output, exit 0)
+
+$ ./tests/check-a65-trace.sh
+ok: a. a65_trace is a static bool with mode 0644 and defaults to off
+ok: b. a65_mark() prints A65: through pr_err behind the a65_trace guard
+ok: c. a65_mark() takes no lock and does not sleep
+ok: i. no mark runs with a spinlock held
+ok: d. every expected mark appears exactly once, and the count is documented
+ok: e. the marks bracket their calls and follow the teardown contract
+ok: f. the instrumented lines stay within 80 columns
+ok: g. the remove body follows the teardown contract, not just the mark order
+ok: h. no fbcon-reachable path takes mode_lock blocking (candidate C1)
+ok: j. a65_watchdog_ms is a uint of 8000 ms by default, 0 disables
+ok: k. the watchdog is armed before the first mark on its own workqueue
+ok: l. the callback prints teardown stuck after <mark> and takes no lock
+ok: m. the watchdog is cancelled after the last mark and on unload refusal
+ok: n. the name array carries the 18 teardown marks in execution order
+negative control mode-0444: rejected: FAIL: a: a65_trace must be declared with mode 0644
+negative control pr-debug: rejected: FAIL: b: a65_mark() does not print through pr_err with the A65: prefix
+negative control guard-removed: rejected: FAIL: b: a65_mark() is not guarded by if (a65_trace)
+negative control unplug-swapped: rejected: FAIL: e: 'before unplug' at 43, 'drm_dev_unplug(&sdev->drm);' at 42 and 'after unplug' at 41 are not in order
+negative control pipe-enable-blocking: rejected: FAIL: h: sm750_pipe_enable() must not take mode_lock blocking: fbcon reaches it under console_sem (candidate C1)
+negative control devres-destroy: rejected: FAIL: g: sm750_destroy_shadow_workqueue must not be a devres action: the queue has to die inside .remove
+negative control detach-dropped: rejected: FAIL: e: the shadow queue must die before the vtconsole detaches (a step is missing)
+negative control queue-after-unplug: rejected: FAIL: e: the shadow queue must die before the vtconsole detaches
+negative control mark-in-spinlock: rejected: FAIL: i: an A65 mark runs with a spinlock held: 708: 	a65_mark("shadow worker enter");
+negative control arm-after-first-mark: rejected: FAIL: k: the watchdog must be armed before the first teardown mark
+negative control lock-in-callback: rejected: FAIL: l: a65_watchdog_work() must not use mutex_lock: it must print while .remove holds it
+negative control message-reworded: rejected: FAIL: l: the watchdog must print exactly 'A65: teardown stuck after <mark>'
+negative control no-cancel-at-end: rejected: FAIL: m: the watchdog must be cancelled after the last mark
+negative control short-marks-array: rejected: FAIL: n: a65_teardown_marks[] must hold one entry per teardown mark, 18, not 17
+negative control pristine: accepted
+A65 teardown marks gate checks passed (14 assertions, 14 planted controls)
+
+Planted controls
+----------------
+   1. mode-0444              a65_trace mode is not 0644
+   2. pr-debug               a65_mark prints through pr_debug
+   3. guard-removed          a65_mark loses the a65_trace guard
+   4. unplug-swapped         before/after unplug bracket swapped
+   5. pipe-enable-blocking   pipe enable takes mode_lock blocking
+   6. devres-destroy         shadow queue destroyed by devres
+   7. detach-dropped         vtconsole detach removed
+   8. queue-after-unplug     shadow queue destroyed after unplug
+   9. mark-in-spinlock       a mark runs under the vblank spinlock
+  10. arm-after-first-mark   watchdog armed after the first mark
+  11. lock-in-callback       callback takes a mutex
+  12. message-reworded       report no longer says "stuck after"
+  13. no-cancel-at-end       completed teardown leaves the timer armed
+  14. short-marks-array      one teardown mark has no name
+Plus the pristine control: the unmutated source must still pass.
+
+Other gates
+-----------
+$ ./tests/check-drm-policy.sh
+DRM mode policy checks passed (16 runtime-guard assertions,
+16 planted controls)
+
+$ ./tests/check-scratch-policy.sh
+Scratch policy checks passed (28 scripts, resolver before first mktemp,
+census pinned)
+
+Build
+-----
+$ make CC=/usr/bin/gcc KDIR=/usr/src/kernels/7.3.5-100.fc43.x86_64 all
+...
+  LD [M]  sm750hdmidrm.ko
+  BTF [M] sm750hdmidrm.ko
+exit 0, no compiler warning or error.
+The requested target "modules" does not exist at the top level; the Makefile
+"all" target runs $(MAKE) -C $(KDIR) M=$(CURDIR)/src modules, which is the
+same module build.
+
+Pre-fix form proof (AC1), added by the orchestrator after the agent report
+------------------------------------------------------------------------
+AC1 asks for the gate "exits 1 on the pre-fix tree and exits 0 on the fixed
+tree, proven by restoring the pre-fix form in a scratch copy". The fourteen
+planted controls cover one mutation each; this is the whole guard removed at
+once, which is the pre-fix form.
+
+$ python3 -c "strip every line mentioning a65_watchdog from src/sm750_drm.c"
+removed lines: 29
+$ ./tests/check-a65-trace.sh --single /tmp/opencode/t9-prefix/sm750_drm.c
+ok: a. a65_trace is a static bool with mode 0644 and defaults to off
+ok: b. a65_mark() prints A65: through pr_err behind the a65_trace guard
+ok: c. a65_mark() takes no lock and does not sleep
+ok: i. no mark runs with a spinlock held
+ok: d. every expected mark appears exactly once, and the count is documented
+ok: e. the marks bracket their calls and follow the teardown contract
+ok: f. the instrumented lines stay within 80 columns
+ok: g. the remove body follows the teardown contract, not just the mark order
+ok: h. no fbcon-reachable path takes mode_lock blocking (candidate C1)
+FAIL: j: a65_watchdog_ms must default to 8000 ms
+FAIL: j: a65_watchdog_ms must be a uint with mode 0644
+FAIL: j: a65_watchdog_ms must have exactly one module_param declaration
+FAIL: j: a65_watchdog_ms=0 must disable the watchdog
+FAIL: j: a65_watchdog_ms must be clamped to 1000..120000
+FAIL: k: sm750_pci_remove() must arm the teardown watchdog
+FAIL: k: a65_watchdog_arm() is missing
+FAIL: k: the watchdog must run on its own workqueue
+FAIL: l: a65_watchdog_work() is missing
+FAIL: m: sm750_pci_remove() must cancel the watchdog
+FAIL: m: the unload-refused path and the normal end must both cancel the watchdog
+FAIL: m: a65_watchdog_cancel() is missing
+exit=1
+
+$ ./tests/check-a65-trace.sh
+...
+A65 teardown marks gate checks passed (14 assertions, 14 planted controls)
+exit=0
+
+A defect in the gate found by this proof
+----------------------------------------
+The first run of the proof printed "ok: j.", "ok: k.", "ok: l." and "ok: m."
+immediately after the FAIL lines above, because each section ended with an
+unconditional summary line. The exit code was correct and the gate rejected
+the pre-fix form, but the transcript read as if those sections had passed,
+and the assertion count included them. Fixed in tests/check-a65-trace.sh: a
+failure counter, a per-section capture (sec_fails=$fail_count at each
+section header) and a guard around every summary line, so a section summary
+is printed only when that section had no failure. Re-measured after the fix:
+the pre-fix form prints ten section summaries and twelve FAIL lines and exits
+1; the real tree prints fourteen summaries and exits 0.
+
+AC4 gates
+---------
+check-restore-path.sh, check-test-pattern.sh and the option ROM gate read
+the same source; see the gate sweep recorded in docs/LOGBOOK.md for the
+exit codes of the full set and for make check.

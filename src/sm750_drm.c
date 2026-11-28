@@ -310,6 +310,50 @@ static bool a65_trace;
 module_param(a65_trace, bool, 0644);
 MODULE_PARM_DESC(a65_trace,
 	"Print A65: <step> marks while the driver tears down (defect A65, 19 marks)");
+/*
+ * Defect A65 watchdog: instrumentation, not a fix. A teardown that has not
+ * finished this many milliseconds after it began prints the step it last
+ * entered, so a future unload wedge names itself even when no stack was
+ * captured. Zero disables it; the running value is clamped to 1000..120000
+ * ms.
+ */
+static unsigned int a65_watchdog_ms = 8000;
+module_param(a65_watchdog_ms, uint, 0644);
+MODULE_PARM_DESC(a65_watchdog_ms,
+	"Print A65: teardown stuck after <step> when a teardown has not finished this long after it began (ms; 0 disables; default 8000, clamped 1000..120000)");
+
+/*
+ * The eighteen ordered teardown marks, in the order sm750_pci_remove() runs
+ * them: the fifteen in its own body plus the three in
+ * sm750_destroy_shadow_workqueue(). "shadow worker enter" is not one of
+ * them; it reports the async worker, not the teardown step.
+ */
+static const char *const a65_teardown_marks[] = {
+	"remove enter",
+	"before poll_fini",
+	"after poll_fini",
+	"before test_pattern_cancel",
+	"after test_pattern_cancel",
+	"before vblank_stop",
+	"after vblank_stop",
+	"before atomic_shutdown",
+	"after atomic_shutdown",
+	"before async_quiesce",
+	"after async_quiesce",
+	"after destroy_workqueue",
+	"before unplug",
+	"after unplug",
+	"before sii902x_shutdown",
+	"mode_lock acquired",
+	"after sii902x_shutdown",
+	"remove exit",
+};
+
+/* Index of the mark teardown last entered, or -1 before the first mark. */
+static atomic_t a65_mark_index = ATOMIC_INIT(-1);
+/* Non-zero while the watchdog is armed; cleared before it is cancelled. */
+static atomic_t a65_watchdog_armed = ATOMIC_INIT(0);
+static struct workqueue_struct *a65_watchdog_wq;
 module_param(test_pattern, charp, 0644);
 module_param(test_pattern_period_ms, uint, 0644);
 module_param(test_pattern_anim_ms, uint, 0644);
@@ -321,11 +365,68 @@ MODULE_PARM_DESC(test_pattern_anim_ms,
 	"Milliseconds between test-card animation ticks, 0 disables it (default 40, clamped to 10-1000)");
 
 /* Defect A65: a hot remove wedges in Unloading with fbcon bound and no
- * stack exists.  The marks record which teardown step was executing. */
+ * stack exists.  The marks record which teardown step was executing, and
+ * the watchdog names the last step entered when teardown stops moving. */
 static void a65_mark(const char *what)
 {
+	unsigned int i;
+
+	if (atomic_read(&a65_watchdog_armed)) {
+		for (i = 0; i < ARRAY_SIZE(a65_teardown_marks); i++) {
+			if (!strcmp(what, a65_teardown_marks[i])) {
+				atomic_set(&a65_mark_index, i);
+				break;
+			}
+		}
+	}
 	if (a65_trace)
 		pr_err("A65: %s\n", what);
+}
+
+/*
+ * Runs on a private workqueue with no lock the teardown takes, so it can
+ * print while .remove is blocked on console_lock or inside
+ * cancel_work_sync().  It prints nothing after a completed teardown and
+ * nothing before the first mark has been entered.
+ */
+static void a65_watchdog_work(struct work_struct *work)
+{
+	int idx = atomic_read(&a65_mark_index);
+
+	if (!atomic_read(&a65_watchdog_armed))
+		return;
+	if (idx < 0 || idx >= (int)ARRAY_SIZE(a65_teardown_marks))
+		return;
+	pr_err("A65: teardown stuck after %s\n", a65_teardown_marks[idx]);
+}
+
+static DECLARE_DELAYED_WORK(a65_watchdog, a65_watchdog_work);
+
+static unsigned int a65_watchdog_period_ms(void)
+{
+	if (!a65_watchdog_ms)
+		return 0;
+	return clamp_t(unsigned int, a65_watchdog_ms, 1000, 120000);
+}
+
+static void a65_watchdog_arm(void)
+{
+	unsigned int ms = a65_watchdog_period_ms();
+
+	if (!ms || !a65_watchdog_wq)
+		return;
+	atomic_set(&a65_mark_index, -1);
+	atomic_set(&a65_watchdog_armed, 1);
+	queue_delayed_work(a65_watchdog_wq, &a65_watchdog,
+			   msecs_to_jiffies(ms));
+}
+
+static void a65_watchdog_cancel(void)
+{
+	if (!a65_watchdog_wq)
+		return;
+	atomic_set(&a65_watchdog_armed, 0);
+	cancel_delayed_work_sync(&a65_watchdog);
 }
 
 /*
@@ -5941,6 +6042,12 @@ static void sm750_pci_remove(struct pci_dev *pdev)
 {
 	struct sm750_drm_device *sdev = pci_get_drvdata(pdev);
 
+	/* Never probed: refuse the unload, and leave no watchdog behind. */
+	if (!sdev) {
+		a65_watchdog_cancel();
+		return;
+	}
+	a65_watchdog_arm();
 	a65_mark("remove enter");
 	/* 1. Stop every producer before anything it reads is freed. */
 	a65_mark("before poll_fini");
@@ -5990,6 +6097,7 @@ static void sm750_pci_remove(struct pci_dev *pdev)
 	mutex_unlock(&sdev->mode_lock);
 	a65_mark("after sii902x_shutdown");
 	a65_mark("remove exit");
+	a65_watchdog_cancel();
 }
 
 static void sm750_pci_shutdown(struct pci_dev *pdev)
@@ -6068,7 +6176,29 @@ static struct pci_driver sm750_pci_driver = {
 	.shutdown = sm750_pci_shutdown,
 	.driver.pm = pm_sleep_ptr(&sm750_pm_ops),
 };
-module_pci_driver(sm750_pci_driver);
+/*
+ * The A65 watchdog runs on its own single-threaded workqueue, not system_wq,
+ * so a saturated system_wq cannot delay the line that names a wedge.  A
+ * failed allocation only disables the watchdog; the driver still loads.
+ */
+static int __init sm750_drm_init(void)
+{
+	a65_watchdog_wq = alloc_workqueue("sm750-a65",
+			WQ_UNBOUND | WQ_HIGHPRI | WQ_MEM_RECLAIM, 1);
+	if (!a65_watchdog_wq)
+		pr_warn("A65: watchdog disabled: no workqueue\n");
+	return pci_register_driver(&sm750_pci_driver);
+}
+module_init(sm750_drm_init);
+
+static void __exit sm750_drm_exit(void)
+{
+	pci_unregister_driver(&sm750_pci_driver);
+	cancel_delayed_work_sync(&a65_watchdog);
+	if (a65_watchdog_wq)
+		destroy_workqueue(a65_watchdog_wq);
+}
+module_exit(sm750_drm_exit);
 
 MODULE_AUTHOR("Benjamin Brown");
 MODULE_DESCRIPTION("Atomic DRM/KMS driver for SM750G10 SiI9024A HDMI boards");

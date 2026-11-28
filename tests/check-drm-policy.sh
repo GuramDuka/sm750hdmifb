@@ -304,7 +304,9 @@ test "$stage_count" -ge 6 || {
 # a65_trace=1 prints `A65: <step>` through pr_err from the remove callback and
 # from the shadow-workqueue teardown. The gate pins the bool 0644 declaration,
 # the pr_err/guard pair, the no-lock/no-sleep body, the exact mark set per
-# function and the original bracket order. Source-level, with four planted
+# function and the original bracket order. It also pins the a65_watchdog_ms
+# teardown watchdog: a delayed work on a private workqueue that prints the last
+# mark entered and takes no teardown lock. Source-level, with fourteen planted
 # controls; it is invoked from here, so the documented count of 18 `make check`
 # recipe commands is unchanged.
 ./tests/check-a65-trace.sh
