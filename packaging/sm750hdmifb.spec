@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.11
+%global dkms_version  0.6.12
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.11
+Version:        0.6.12
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -357,6 +357,9 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Sat Nov 28 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.12-1
+- Release 0.6.12: the A65 teardown watchdog reports a stuck teardown by
+  name; A65 stays open.
 * Sat Nov 28 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.11-1
 - Release 0.6.11: the instrumented build. The remove path now follows the
   teardown contract measured for A65: the DRM client list is torn down under

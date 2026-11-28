@@ -1,0 +1,440 @@
+Release 0.6.12 installed and identified - T10 transcript
+========================================================
+
+Task: T10 of docs/plan/20261127-sm750-strict-production/plan.yaml.
+Host: Fedora 43, running kernel 7.3.5-100.fc43.x86_64.
+Tree: /home/coder/sm750hdmifb at HEAD 850b683050f08992815e25f63fe231ca1c1d46ce
+(working tree modified by this task; nothing committed or pushed).
+Actor: devops specialist (subagent).
+Capture window: 2026-11-28T16:44Z .. 2026-11-28T17:14Z.
+All commands ran with LC_ALL=C LANG=C so the transcript is ASCII.
+
+
+1. Version bump 0.6.11 -> 0.6.12
+---------------------------------
+
+Edited sites (git diff --stat, uncommitted):
+
+ build-package.sh                 |  2 +-
+ dkms.conf                        |  2 +-
+ docs/ci/build.yml                | 14 +++++++-------
+ packaging/sm750hdmifb-tools.spec |  5 ++++-
+ packaging/sm750hdmifb.spec       |  7 +++++--
+ src/sm750_drm.c                  |  4 ++--
+ 6 files changed, 20 insertions(+), 14 deletions(-)
+
+Values after the edit:
+
+ build-package.sh:9:readonly version=0.6.12
+ dkms.conf:3:PACKAGE_VERSION="0.6.12"
+ docs/ci/build.yml:63:          name: sm750hdmifb-0.6.12
+ docs/ci/build.yml:65:            dist/sm750hdmifb_0.6.12_all.deb
+ docs/ci/build.yml:66:            dist/sm750hdmifb-tools_0.6.12_amd64.deb
+ docs/ci/build.yml:67:            dist/sm750hdmifb-0.6.12-source.tar.gz
+ docs/ci/build.yml:80:            dist/sm750hdmifb_0.6.12_all.deb \
+ docs/ci/build.yml:81:            dist/sm750hdmifb-tools_0.6.12_amd64.deb \
+ docs/ci/build.yml:82:            dist/sm750hdmifb-0.6.12-source.tar.gz \
+ packaging/sm750hdmifb.spec:22:%global dkms_version  0.6.12
+ packaging/sm750hdmifb.spec:26:Version:        0.6.12
+ packaging/sm750hdmifb.spec:360:* Sat Nov 28 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.12-1
+ packaging/sm750hdmifb.spec:361:- Release 0.6.12: the A65 teardown watchdog reports a stuck teardown by
+ packaging/sm750hdmifb-tools.spec:21:Version:        0.6.12
+ packaging/sm750hdmifb-tools.spec:74:* Sat Nov 28 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.12-1
+ src/sm750_drm.c:81:#define SM750_DRM_VERSION "0.6.12"
+
+src/sm750_drm.c also carries DRIVER_PATCHLEVEL 12 next to DRIVER_MINOR 6,
+because tests/check-release-version.sh pins the reported driver version to
+the package version; leaving it at 11 would have failed that gate rather
+than weakened it.
+
+%changelog entry added at the top of both specs:
+
+ * Sat Nov 28 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.12-1
+ - Release 0.6.12: the A65 teardown watchdog reports a stuck teardown by
+   name; A65 stays open.
+
+The 0.6.11 changelog text in both specs was left as history and was not
+rewritten. README.md:175 and README.md:224 still name 0.6.11 inside narrative
+sentences about the reproduction attempt; that is historical prose and was not
+in this task's edit set.
+
+ $ ./tests/check-release-version.sh
+ Release version consistency checks passed: 0.6.12
+ exit=0
+
+ $ grep -cP '[^\x00-\x7F]' <the six edited files>
+ 0
+
+ $ git diff --check
+ exit=0
+
+
+2. Build from the tree
+----------------------
+
+ $ export PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig
+ $ export PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm
+ $ date -u +%Y-%m-%dT%H:%M:%SZ
+ 2026-11-28T17:13:58Z
+ $ ./build-package.sh
+ dpkg-deb: building package 'sm750hdmifb' in '/home/coder/sm750hdmifb/dist/sm750hdmifb_0.6.12_all.deb'.
+ dpkg-deb: building package 'sm750hdmifb-tools' in '/home/coder/sm750hdmifb/dist/sm750hdmifb-tools_0.6.12_amd64.deb'.
+ /home/coder/sm750hdmifb/dist/sm750hdmifb_0.6.12_all.deb
+ /home/coder/sm750hdmifb/dist/sm750hdmifb-0.6.12-source.tar.gz
+ /home/coder/sm750hdmifb/dist/sm750hdmifb-tools_0.6.12_amd64.deb
+ /home/coder/sm750hdmifb/dist/SHA256SUMS
+ exit=0
+
+This is a second, byte-for-byte repeat of the first successful build; the
+first run's log carried dpkg-deb's localized (non-ASCII) sentence and is not
+quoted here for that reason. The build was repeated until its own transcript
+was ASCII-clean; both runs exited 0.
+
+ $ sha256sum dist/sm750hdmifb_0.6.12_all.deb dist/sm750hdmifb-tools_0.6.12_amd64.deb dist/sm750hdmifb-0.6.12-source.tar.gz
+ 8c8a4d623bd0cf37e144f307bb1019bd23f5478900cc01afb34ecca2f121d2d9  dist/sm750hdmifb_0.6.12_all.deb
+ 4b72b1652f9ff76664a4ead078651242dd50621fd95fb344b9e5fea7577cf06f  dist/sm750hdmifb-tools_0.6.12_amd64.deb
+ f21bc3087b0fd04b57cf553c01ebc1b9d45b8ebd14f557e5afc650d069f1b5ab  dist/sm750hdmifb-0.6.12-source.tar.gz
+
+ $ ./tests/check-release-version.sh
+ Release version consistency checks passed: 0.6.12
+ exit=0
+
+Tree build, from dist/sm750hdmifb-0.6.12-source.tar.gz extracted under
+/mega/tmp/sm750/t10/treebuild (so no scratch file lands in the project tree):
+
+ $ make KDIR=/lib/modules/7.3.5-100.fc43.x86_64/build
+ exit=0
+ $ modinfo -F version    src/sm750hdmidrm.ko    -> 0.6.12
+ $ modinfo -F srcversion src/sm750hdmidrm.ko    -> 466D8CCF0505437DDA4CA7F
+
+Of the 12 warning lines in that log, every one is a kernel-header
+'counted_by' attribute warning from the host gcc plus the "compiler differs
+from the one used to build the kernel" notice; none names a src/ file.
+
+
+3. RPMs into the root the helper reads
+--------------------------------------
+
+/mega/tmp/sm750/t10/rebuild.sh repeats the T7 recipe: rm -rf the build root,
+recreate SOURCES from git ls-files with the dev-only pathspecs excluded, then
+both specs. Rebuilding the root as a whole is what removes the stale 0.6.11
+RPM pair.
+
+ $ bash /mega/tmp/sm750/t10/rebuild.sh
+ == date
+ 2026-11-28T16:44:05Z
+ == git rev-parse HEAD
+ 850b683050f08992815e25f63fe231ca1c1d46ce
+ == rm -rf /mega/tmp/sm750/t6/rpmbuild
+ == tar SOURCES
+ tracked entries: 156
+ tar exit=0
+ tarball members: 156
+ f21bc3087b0fd04b57cf553c01ebc1b9d45b8ebd14f557e5afc650d069f1b5ab  /mega/tmp/sm750/t6/rpmbuild/SOURCES/sm750hdmifb-0.6.12-source.tar.gz
+ dist tarball:
+ f21bc3087b0fd04b57cf553c01ebc1b9d45b8ebd14f557e5afc650d069f1b5ab  dist/sm750hdmifb-0.6.12-source.tar.gz
+ == rpmbuild module
+ rpmbuild module exit=0
+ == rpmbuild tools
+ rpmbuild tools exit=0
+ == artifacts
+ 152458 /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.12-1.fc43.noarch.rpm
+ 28949 /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.12-1.fc43.x86_64.rpm
+ 924192 /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-0.6.12-1.fc43.src.rpm
+ 883084 /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-tools-0.6.12-1.fc43.src.rpm
+ 141386589c444f6aa669c0d5f315024e8268a0237ae1fc1e4e56b2fe9f2f0ff5  RPMS/noarch/sm750hdmifb-0.6.12-1.fc43.noarch.rpm
+ 5058c7dff3f79e5da1b43e610d6f5fae9708d4becdae05ca66b8912d96257863  RPMS/x86_64/sm750hdmifb-tools-0.6.12-1.fc43.x86_64.rpm
+ 6a49a5c13af2aebf8b830252c99e5239fa99b5a5e52ffd467e060d2fa47062ed  SRPMS/sm750hdmifb-0.6.12-1.fc43.src.rpm
+ 97f14db3bbb79df0cf3ad84168c66b3678ba093075b04f03f086a03c4e7777d6  SRPMS/sm750hdmifb-tools-0.6.12-1.fc43.src.rpm
+ script_exit=0
+
+The module spec builds with its BuildRequires satisfied by the pinned libdrm
+tree; the tools spec needs --nodeps because libdrm-devel is absent from the
+rpmdb, and both are pointed at /mega/tmp/sm750/t3/libdrm through
+PKG_CONFIG_PATH, PKG_CONFIG_SYSROOT_DIR and LD_LIBRARY_PATH. This is the T7
+recipe, unchanged.
+
+
+4. Install gate and install
+---------------------------
+
+ $ sudo -n /usr/local/sbin/sm750-vt show      (before the install)
+   bind now:   1
+ module:       version=0.6.11 srcversion=95E21EB1B858C08574A4974 refcnt=0
+ state:        live
+ holders:      0 userspace processes hold the card
+ exit=0
+
+refcnt=0 and state live, so the install gate passed. No process held the
+module and nothing was forced.
+
+Attempt 1 failed for a reason outside the packages:
+
+ $ sudo -n /usr/local/sbin/sm750-pkg install
+ >>> Cannot prepare internal mirrorlist: Curl error (28): Timeout was reached for
+ Failed to download metadata (metalink: "https://mirrors.fedoraproject.org/metalink?repo=updates-released-f43&arch=x86_64") for repository "updates": Cannot prepare internal mirrorlist: Curl error (28): Timeout was reached for https://mirrors.fedoraproject.org/metalink?repo=updates-released-f43&arch=x86_64 [Operation too slow. Less than 1 bytes/sec transferred the last 15 seconds]
+ sm750-pkg: dnf install failed
+ exit=1
+
+The failure was a dnf metadata refresh against unreachable Fedora mirrors at
+16:49Z. A direct fetch of the same metalink one minute later returned 200 in
+2.8 s, so the mirrorlist was transiently unreachable, not withdrawn:
+https://mirrors.fedoraproject.org/metalink -> code=200 bytes=19034 time=2.8.
+
+Attempt 2, the retry:
+
+ $ sudo -n /usr/local/sbin/sm750-pkg install
+ running: dnf install -y --setopt=gpgcheck=True /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.12-1.fc43.noarch.rpm /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.12-1.fc43.x86_64.rpm
+ ...
+ >>> Running %posttrans scriptlet: sm750hdmifb-0:0.6.12-1.fc43.noarch
+ >>> Scriptlet output:
+ >>> removing stale DKMS registration: sm750hdmifb/0.6.11
+ >>>
+ >>> Error! sm750hdmifb/0.6.11 is broken!
+ >>> Missing the source directory or the symbolic link pointing to it:
+ >>> /var/lib/dkms/sm750hdmifb/0.6.11/source
+ >>> Manual intervention is required!
+ >>> warning: dkms remove sm750hdmifb/0.6.11 failed; remove it by hand
+ >>> warning: removing broken DKMS registration tree: /var/lib/dkms/sm750hdmifb/0...
+ >>> removing dangling DKMS kernel link: /var/lib/dkms/sm750hdmifb/kernel-7.2.15-
+ >>> removing dangling DKMS kernel link: /var/lib/dkms/sm750hdmifb/kernel-7.3.3-1
+ >>> removing dangling DKMS kernel link: /var/lib/dkms/sm750hdmifb/kernel-7.3.4-1
+ >>> removing dangling DKMS kernel link: /var/lib/dkms/sm750hdmifb/kernel-7.3.5-1
+ >>> warning: skipping 6.18.13-200.fc43.x86_64: matching kernel headers are absen
+ >>> Creating symlink /var/lib/dkms/sm750hdmifb/0.6.12/source -> /usr/src/sm750hd
+ >>> Signing module /var/lib/dkms/sm750hdmifb/0.6.12/build/src/sm750hdmidrm.ko
+ ...
+ Complete!
+ == installed packages
+ running: rpm -q sm750hdmifb sm750hdmifb-tools
+ sm750hdmifb-0.6.12-1.fc43.noarch
+ sm750hdmifb-tools-0.6.12-1.fc43.x86_64
+ == dkms status
+ running: dkms status
+ nvidia/580.196.07, 7.3.4-100.fc43.x86_64, x86_64: installed
+ nvidia/580.196.07, 7.3.5-100.fc43.x86_64, x86_64: installed
+ sm750hdmifb/0.6.12, 7.2.15-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ sm750hdmifb/0.6.12, 7.3.3-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ sm750hdmifb/0.6.12, 7.3.4-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ sm750hdmifb/0.6.12, 7.3.5-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ == loaded module
+ running: cat /sys/module/sm750hdmidrm/version
+ 0.6.11
+ running: lsmod | grep -E ^sm750hdmidrm
+ sm750hdmidrm          212992  0
+ sm750-pkg: loaded module reports '0.6.11', installed RPM is '0.6.12'; run: sudo sm750-pkg reload
+ exit=1
+
+The helper's exit 1 here is its own post-install assertion, not an install
+failure: the RPMs and all four DKMS builds landed, and the loaded module was
+still the 0.6.11 image because the running kernel keeps it until a reload.
+That is exactly the state the helper reports and the reason the next step
+exists. Ordering note: dnf replaced the packages while the old module was
+loaded, so for about four minutes /sys/module/sm750hdmidrm was the 0.6.11
+image with 0.6.12 files on disk. The module was never absent from disk; every
+/lib/modules/<kver>/extra/sm750hdmidrm.ko.xz file existed throughout, and the
+reload followed immediately.
+
+The '0.6.11 is broken' notice is the 0.6.12 scriptlet removing 0.6.11's DKMS
+registration after dnf had already replaced the shared /usr/src tree; the
+scriptlet then purged the broken registration tree and the four dangling
+kernel links itself, which is the documented stale-registration purge
+path. No manual dkms call was made.
+
+
+5. Reload onto the new image
+----------------------------
+
+ $ date -u ...; sudo -n /usr/local/sbin/sm750-vt off; date -u ...
+ 2026-11-28T17:08:05Z
+ sm750-vt: target /sys/class/vtconsole/vtcon1 (basis: sole framebuffer vtconsole on the host, with the sole sm750hdmidrm card (0000:01:00.0); not by a hardcoded index or a node name)
+ sm750-vt: driver dir /sys/bus/pci/drivers/sm750hdmidrm
+ sm750-vt: refcnt before any change: 0
+ sm750-vt: detaching fbcon; there will be no text console until the reload ends
+ sm750-vt: fbcon detached, bind=0
+ sm750-vt: unbinding 0000:01:00.0 from sm750hdmidrm to release the framebuffer
+ sm750-vt: device unbound, refcnt after the unbind: 0
+ sm750-vt: refcount reached 0 after 0 waits
+ sm750-vt: module unloaded
+ sm750-vt: device re-bound, /sys/bus/pci/devices/0000:01:00.0/driver -> /sys/bus/pci/drivers/sm750hdmidrm
+ fbcon:        detached then re-bound to /sys/class/vtconsole/vtcon1, bind=1
+ device:       0000:01:00.0 unbound then re-bound to sm750hdmidrm
+ reloaded:     0.6.11 -> 0.6.12 (srcversion=466D8CCF0505437DDA4CA7F refcnt=1)
+ 2026-11-28T17:08:20Z
+ exit=0
+
+Wall time 15 s. refcnt=1 in the helper's closing line is the A52 probe
+reference taken while the device is being bound, not a holder; the refcnt read
+after the bind settled is 0 (section 6).
+
+ $ sudo -n /usr/local/sbin/sm750-vt on
+ sm750-vt: fbcon is already bound to /sys/class/vtconsole/vtcon1 (bind=1), nothing to do
+ exit=0
+
+One off performs detach, unbind, unload, load, re-probe and rebind, so 'on'
+correctly found nothing left to do. No exit code was non-zero, so no retry was
+needed and no reboot was involved.
+
+
+6. Verification
+---------------
+
+ $ cat /sys/module/sm750hdmidrm/version
+ 0.6.12
+
+ $ cat /sys/module/sm750hdmidrm/srcversion
+ 466D8CCF0505437DDA4CA7F
+
+ $ sudo -n /usr/local/sbin/sm750-vt show
+ vtconsole:    /sys/class/vtconsole
+   vtcon0       bind=0 name=(S) VGA+
+   vtcon1       bind=1 name=(M) frame buffer device
+   bind now:   1
+ driver dir:   /sys/bus/pci/drivers/sm750hdmidrm
+ module:       version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F refcnt=0
+ state:        live
+ active tty:   tty1
+ card:         /dev/dri/by-path/pci-0000:01:00.0-card -> /dev/dri/card0 inode 9:2752
+ render:       /dev/dri/by-path/pci-0000:01:00.0-render -> /dev/dri/renderD128 inode 9:2751
+ holders:      0 userspace processes hold the card
+ exit=0
+
+Installed module files, one per kernel, all reporting one srcversion:
+
+ 7.2.15-100 version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F sha256=4ad98df114860faf8d081191aa8c19459a705aa7c90c5cf8ff0fd950ba50408b
+ 7.3.3-100  version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F sha256=eb3d77b10a2be3c5ea5e5497efac32dd251ad0e113e48609f7359ba0c2a86020
+ 7.3.4-100  version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F sha256=f73613a71adeb00f3e1adc7f3a5848ab605bffc450cb620fdc9327d0e8347a29
+ 7.3.5-100  version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F sha256=b5a2f6275b1540067f7f4a33eb3fe3bca08997c290018a0d90c8bd1c3778de62
+
+Those are /lib/modules/<kver>/extra/sm750hdmidrm.ko.xz, written 19:54, 19:57,
+20:01 and 20:04 local (16:54-17:04Z) by this install. The RCU/vmlinux gap in
+the make.log ("Skipping BTF generation ... due to unavailability of vmlinux")
+is the host's usual BTF absence and is not a failure.
+
+Running image vs tree build: the loaded module reports
+466D8CCF0505437DDA4CA7F, the installed file reports 466D8CCF0505437DDA4CA7F,
+and the tree build of dist/sm750hdmifb-0.6.12-source.tar.gz against
+7.3.5-100 reports 466D8CCF0505437DDA4CA7F. Three sources, one srcversion.
+
+ $ sudo -n dkms status
+ nvidia/580.196.07, 7.3.4-100.fc43.x86_64, x86_64: installed
+ nvidia/580.196.07, 7.3.5-100.fc43.x86_64, x86_64: installed
+ sm750hdmifb/0.6.12, 7.2.15-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ sm750hdmifb/0.6.12, 7.3.3-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ sm750hdmifb/0.6.12, 7.3.4-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ sm750hdmifb/0.6.12, 7.3.5-100.fc43.x86_64, x86_64: installed (Original modules exist)
+ exit=0
+
+No 0.6.11 registration remains:
+
+ $ ls -1 /var/lib/dkms/sm750hdmifb/
+ 0.6.12
+ kernel-7.2.15-100.fc43.x86_64-x86_64 -> 0.6.12/7.2.15-100.fc43.x86_64/x86_64
+ kernel-7.3.3-100.fc43.x86_64-x86_64  -> 0.6.12/7.3.3-100.fc43.x86_64/x86_64
+ kernel-7.3.4-100.fc43.x86_64-x86_64  -> 0.6.12/7.3.4-100.fc43.x86_64/x86_64
+ kernel-7.3.5-100.fc43.x86_64-x86_64  -> 0.6.12/7.3.5-100.fc43.x86_64/x86_64
+ original_module
+
+ $ grep -rl '0\.6\.11' /var/lib/dkms/sm750hdmifb/ /lib/modules/*/extra/sm750*
+ (no output)
+ exit=1
+
+ $ ls -l /lib/modules/*/updates/dkms/sm750hdmidrm.ko*
+ (no such file - this host installs DKMS modules under extra/)
+
+make.log of the running kernel's build, verbatim tail:
+
+ # command: make -j32 KERNELRELEASE=7.3.5-100.fc43.x86_64 KDIR=/lib/modules/7.3.5-100.fc43.x86_64/build
+ ...
+   LD [M]  sm750hdmidrm.ko
+   BTF [M] sm750hdmidrm.ko
+ Skipping BTF generation for sm750hdmidrm.ko due to unavailability of vmlinux
+ ...
+ # exit code: 0
+ # elapsed time: 00:00:04
+
+grep -cE 'error|Error' over the four 0.6.12 make.log files: 0 in each.
+
+
+7. Observation only the fixed build can produce
+-----------------------------------------------
+
+ $ cat /sys/module/sm750hdmidrm/parameters/a65_watchdog_ms
+ 8000
+ $ cat /sys/module/sm750hdmidrm/parameters/a65_trace
+ N
+
+a65_watchdog_ms does not exist in 0.6.11 (the 0.6.11 module's parameter list
+carried no such entry; the 0.6.12 reload created it). Its presence with the
+source default 8000 is the proof the T9 build is what runs, independent of the
+version string. src/sm750_drm.c:320-321 declares it (module_param, 0644) and
+src/sm750_drm.c:407-409 clamps it to 1000..120000 ms, with 0 disabling it.
+
+The pre-reload module's parameter directory, listed while 0.6.11 was still
+loaded and before any install, had no a65_watchdog_ms file; a65_trace read N there too,
+so the difference is the parameter, not a trace setting.
+
+
+8. One further unload/load cycle, then the panel
+------------------------------------------------
+
+ $ date -u ...; sudo -n /usr/local/sbin/sm750-vt off; date -u ...
+ 2026-11-28T17:09:34Z
+ sm750-vt: refcnt before any change: 0
+ sm750-vt: fbcon detached, bind=0
+ sm750-vt: device unbound, refcnt after the unbind: 0
+ sm750-vt: refcount reached 0 after 0 waits
+ sm750-vt: module unloaded
+ sm750-vt: device re-bound, /sys/bus/pci/devices/0000:01:00.0/driver -> /sys/bus/pci/drivers/sm750hdmidrm
+ fbcon:        detached then re-bound to /sys/class/vtconsole/vtcon1, bind=1
+ device:       0000:01:00.0 unbound then re-bound to sm750hdmidrm
+ reloaded:     0.6.12 -> 0.6.12 (srcversion=466D8CCF0505437DDA4CA7F refcnt=1)
+ 2026-11-28T17:09:51Z
+ exit=0            (17 s, no D state, no reboot)
+
+ $ sudo -n /usr/local/sbin/sm750-vt on
+ sm750-vt: fbcon is already bound to /sys/class/vtconsole/vtcon1 (bind=1), nothing to do
+ exit=0
+
+State after that cycle:
+
+ $ cat /sys/module/sm750hdmidrm/version
+ 0.6.12
+ $ grep -E '^sm750hdmidrm ' /proc/modules
+ sm750hdmidrm 217088 0 - Live 0xffffffffc27d8000 (OE)
+ $ sudo -n /usr/local/sbin/sm750-vt show | grep -E 'bind now|module:|state:|holders:'
+   bind now:   1
+ module:       version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F refcnt=0
+ state:        live
+ holders:      0 userspace processes hold the card
+
+Panel raster advancing, same read one second apart:
+
+ $ sudo -n /usr/local/sbin/sm750-regs | grep PANEL_CURRENT_LINE
+ 0x080034 PANEL_CURRENT_LINE           0x00000150
+ $ sleep 1
+ $ sudo -n /usr/local/sbin/sm750-regs | grep PANEL_CURRENT_LINE
+ 0x080034 PANEL_CURRENT_LINE           0x00000178
+
+0x150 -> 0x178: the scan line moved, so the panel kept its mode across the
+cycle. bind=1, refcnt=0 and state live are unchanged by it.
+
+
+9. Limits and what this does not claim
+--------------------------------------
+
+- 6.18.13-200.fc43.x86_64 was skipped by dkms because its headers are absent;
+  that is a pre-existing host condition and the build has never covered it.
+  The four kernels the package targets all carry 0.6.12 at one srcversion.
+- The install needed one retry because a dnf metadata refresh timed out
+  against Fedora mirrors at 16:49Z; the retry succeeded and no package content
+  differed between the attempts.
+- dnf replaced the packages while the 0.6.11 module was loaded, so the host
+  spent about four minutes with a 0.6.11 image in memory and 0.6.12 files on
+  disk. No file was missing at any point and the reload followed immediately;
+  the state was never "module loaded with no file on disk".
+- A65 is not claimed fixed. This task installs the build whose teardown
+  watchdog reports a stuck teardown by name; A65 stays open per the plan and
+  docs/DEFECTS.md.
+- Nothing was committed or pushed. The six edited files are uncommitted work
+  in the tree at HEAD 850b683.

@@ -5251,3 +5251,70 @@ absence. A65 stays open with that wording.
 Records: `docs/PARAMETERS.md:39`, `docs/plan/20261127-sm750-strict-production/plan.yaml`
 (decision 21, T9 completed), `docs/DEFECTS.md:150`, `docs/TEST-STRATEGY.md`
 (S30), `docs/DELIVERABLES.md` (the two new evidence rows).
+
+### 2026-11-28T17:16Z | devops | T10: 0.6.12 built, installed, and loaded, with the watchdog parameter as the proof
+
+- Bumped 0.6.11 -> 0.6.12 at every named site on the uncommitted tree at HEAD
+  `850b683`: `src/sm750_drm.c:81` `#define SM750_DRM_VERSION` (and
+  `DRIVER_PATCHLEVEL` 12, which `tests/check-release-version.sh` pins to the
+  package version), `build-package.sh:9`, `dkms.conf:3`,
+  `packaging/sm750hdmifb.spec:22` `:26`, `packaging/sm750hdmifb-tools.spec:21`,
+  and the seven artifact names in `docs/ci/build.yml:63,65,66,67,80,81,82`. One
+  `%changelog` entry was added at the top of each spec: `Release 0.6.12: the
+  A65 teardown watchdog reports a stuck teardown by name; A65 stays open`. The
+  0.6.11 changelog text in both specs and the 0.6.11 narrative sentences at
+  `README.md:175` and `:224` were left as history, not rewritten.
+  `./tests/check-release-version.sh` exits 0 with `0.6.12`; `git diff --check`
+  is clean; no edited file carries a non-ASCII byte.
+- Built from the tree: `./build-package.sh` under the pinned rootless libdrm
+  recipe exits 0 and yields `dist/sm750hdmifb_0.6.12_all.deb`,
+  `dist/sm750hdmifb-tools_0.6.12_amd64.deb` and the 156-entry tarball
+  (`f21bc3087b0f...`); both RPMs were rebuilt from a clean build root
+  (`sm750hdmifb-0.6.12-1.fc43.noarch.rpm` 152458 B, `sm750hdmifb-tools-0.6.12-1.fc43.x86_64.rpm`
+  28949 B). The first build log quoted dpkg-deb's localized sentence, so the
+  build was repeated with `LC_ALL=C` until its transcript was ASCII; both runs
+  exit 0 and the tarball hash matches the `dist` copy.
+- `sudo -n /usr/local/sbin/sm750-pkg install` needed one retry: the first
+  attempt exited 1 because a dnf metadata refresh timed out against Fedora
+  mirrors at 16:49Z (`Cannot prepare internal mirrorlist: Curl error (28)`), and
+  the same metalink answered 200 in 2.8 s a minute later. The retry installed
+  both RPMs and DKMS-built and signed 0.6.12 for all four kernels; its `%posttrans`
+  found the 0.6.11 registration broken after dnf replaced the shared source tree,
+  and purged that registration and the four dangling kernel links itself. The
+  helper then exited 1 on its own guard, `loaded module reports '0.6.11',
+  installed RPM is '0.6.12'; run: sudo sm750-pkg reload`: correct, the running
+  image changes only at a reload. For about four minutes the machine ran the
+  0.6.11 image with 0.6.12 files on disk; every
+  `/lib/modules/<kver>/extra/sm750hdmidrm.ko.xz` existed throughout, so the
+  module was never loaded with no file on disk.
+- Reloaded through the allowlisted helper alone: `sm750-vt off` exits 0 in 15 s
+  (`reloaded: 0.6.11 -> 0.6.12 (srcversion=466D8CCF0505437DDA4CA7F refcnt=1)`),
+  `sm750-vt on` exits 0 as a no-op because `off` already rebound fbcon. A
+  second `off`/`on` cycle afterwards exits 0 in 17 s. No retry, no reboot, no
+  D-state task.
+- Verified with three sources agreeing on one srcversion: `/sys/module/sm750hdmidrm/version`
+  reads `0.6.12`, the loaded srcversion is `466D8CCF0505437DDA4CA7F`, each of the
+  four installed `.ko.xz` reports version `0.6.12` and srcversion
+  `466D8CCF0505437DDA4CA7F` (sha256 `4ad98df11486...`, `eb3d77b10a2b...`,
+  `f73613a71ade...`, `b5a2f6275b15...`), and a tree build of the packaged source
+  against 7.3.5-100 reports the same srcversion. `sudo -n dkms status` lists
+  `sm750hdmifb/0.6.12` for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100 and no
+  other version; `/var/lib/dkms/sm750hdmifb/` holds only `0.6.12`, its four
+  kernel links point at it, and `grep -rl '0.6.11'` over that tree and
+  `/lib/modules/*/extra/sm750*` finds nothing. All four 0.6.12 `make.log` files
+  report exit code 0 and zero error lines; 6.18.13-200 stays skipped for absent
+  headers, a pre-existing host condition.
+- Proof that the fixed build and not just a version string is loaded:
+  `/sys/module/sm750hdmidrm/parameters/a65_watchdog_ms` exists and reads `8000`.
+  The parameter does not exist in 0.6.11 (its parameter list, listed before the
+  install, had no such entry), so its presence is the discriminating
+  observation. `a65_trace` still reads `N`.
+- After the second cycle, `vtcon1` bind=1, the module refcnt 0, state live,
+  holders 0, and the panel raster advances: `PANEL_CURRENT_LINE` read
+  `0x00000150`, then `0x00000178` one second later.
+- Limits recorded rather than smoothed over: A65 is not claimed fixed, only that
+  the build whose watchdog names a stuck teardown is installed and running;
+  6.18.13-200 is uncovered; the install needed one network-bound retry.
+- Evidence: `docs/evidence/runtime/59-release-0-6-12.txt` (439 lines, ASCII, no
+  trailing whitespace). Nothing was committed and nothing was pushed; the six
+  edited files remain uncommitted at HEAD `850b683`.
