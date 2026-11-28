@@ -1,0 +1,230 @@
+KERNEL COMPILE MATRIX - sm750hdmidrm 0.6.12
+==========================================
+
+Artifact: docs/evidence/builds/32-kernel-matrix.log
+Task: T11 step 5 (four installed fc43 kernel trees, plus the 6.17.1-300 header
+      tree of section 9 of docs/evidence/strict/02-regression-matrix.txt)
+Date: 2026-11-28. All times UTC. The host clock runs UTC+03:00 (MSK); the raw
+      logs were dated with `TZ=UTC stat`, and the builds in this file ran
+      17:44Z-17:45Z (records 1-4) and 18:59Z (record 5). This file was written
+      18:08Z and revised after the wave-gate repair.
+Tree: HEAD 7bffbb1e45d8480f94b851363de98783de88d971. The working tree was clean
+      when records 1-4 were built; the two evidence files of this task were
+      created afterwards, at 18:08Z and 18:18Z.
+Source per kernel: `git archive HEAD | tar -x -C /mega/tmp/sm750/t11/km/<ver>.fc43.x86_64`
+                   (6.17: /mega/tmp/sm750/t11/k617/a)
+Compiler: /usr/bin/gcc (GCC) 15.3.1 20260722; locale C for every build
+                          (LC_ALL=C LANG=C LANGUAGE=, unset), so the captured
+                          text is ASCII.
+Format: SM750_DRM_SCANOUT_DEFAULT unset, i.e. the rgb565-bbdither default of
+        src/Makefile:7-12. One default-format build per kernel, no parallel
+        build. The three-format sweep is a separate measurement:
+        /mega/tmp/sm750/t11/ev/06-build-all-kernels.log (15 combinations).
+Target: `all` (Makefile:6-7 runs `$(MAKE) -C $(KDIR) M=$(CURDIR)/src modules`;
+        the top-level Makefile has no `modules` target of its own).
+Command shape, per kernel:
+  make -C /mega/tmp/sm750/t11/km/<ver>.fc43.x86_64 CC=/usr/bin/gcc \
+       KDIR=/usr/src/kernels/<ver>.fc43.x86_64 all
+Environment prefix (as required):
+  PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig
+  PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm
+Raw logs: /mega/tmp/sm750/t11/ev/05-build-<ver>.log (24 lines each)
+
+Result table
+------------
+| kernel | rc | warning: | error: | ko bytes | .ko sha256 | srcversion | vermagic |
+|---|---|---|---|---|---|---|---|
+| 7.2.15-100.fc43.x86_64 | 0 | 0 | 0 | see record | 92c3fd6d0a4177f6eddf262ff51848b575cd6690597d26836809b77691afe7fb | 466D8CCF0505437DDA4CA7F | 7.2.15-100.fc43.x86_64 SMP preempt mod_unload |
+| 7.3.3-100.fc43.x86_64 | 0 | 0 | 0 | see record | 77e786558f356445770f4a054bdce348ee92d0d7c2e8c9d96fda3d0034ae2151 | 466D8CCF0505437DDA4CA7F | 7.3.3-100.fc43.x86_64 SMP preempt mod_unload |
+| 7.3.4-100.fc43.x86_64 | 0 | 0 | 0 | see record | b6904ad4a2ab21bb9899c8f5e666f1c6cdf72ad5049ddd1f46520dd7f5877463 | 466D8CCF0505437DDA4CA7F | 7.3.4-100.fc43.x86_64 SMP preempt mod_unload |
+| 7.3.5-100.fc43.x86_64 | 0 | 0 | 0 | see record | 2d4946120107bfb9ee815be29ddbff32f6c1f5414eb3e83050392fe18cbee171 | 466D8CCF0505437DDA4CA7F | 7.3.5-100.fc43.x86_64 SMP preempt mod_unload |
+| 6.17.1-300.fc43.x86_64 | 0 | 3 | 0 | see record | f67af224e23163ed9cd2c678df724e5bbcdbd349820c510387e627bcb069b97c | 466D8CCF0505437DDA4CA7F | 6.17.1-300.fc43.x86_64 SMP preempt mod_unload |
+
+warning: / error: counts are `grep -c 'warning:'` and `grep -c 'error:'` over
+the complete build log of that kernel. The four 7.x counts are all 0. The 6.17
+count is 3 per format: one is the kernel's own note that the CC differs from the
+CC that built that kernel (15.2.1 versus 15.3.1), and two are driver
+diagnostics, `sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not
+used` and `sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn' defined but not
+used`, whose only call sites sit inside the `#if LINUX_VERSION_CODE >=
+KERNEL_VERSION(7, 0, 0)` region at src/sm750_drm.c:3464-3639. Recorded as a
+warning, not smoothed over.
+All five srcversions equal the loaded module's srcversion
+466D8CCF0505437DDA4CA7F (module sm750hdmidrm 0.6.12, refcnt 0, at 20:30Z).
+The sha256 differs per kernel because UTS_RELEASE and vermagic are compiled in;
+see the note at the end on why the 7.3.5 scratch .ko also differs from the
+in-tree one.
+
+Record 1 of 5
+-------------
+kernel:    7.2.15-100.fc43.x86_64
+tree:      /usr/src/kernels/7.2.15-100.fc43.x86_64 (Makefile and
+           include/generated/utsrelease.h present)
+source:    /mega/tmp/sm750/t11/km/7.2.15-100.fc43.x86_64 (git archive of HEAD)
+rc:        0
+warning:   0
+error:     0
+ko sha256: 92c3fd6d0a4177f6eddf262ff51848b575cd6690597d26836809b77691afe7fb
+srcversion: 466D8CCF0505437DDA4CA7F
+vermagic:  7.2.15-100.fc43.x86_64 SMP preempt mod_unload
+log tail:
+  LD [M]  sm750hdmidrm.ko
+  BTF [M] sm750hdmidrm.ko
+  Skipping BTF generation for sm750hdmidrm.ko due to unavailability of vmlinux
+
+Record 2 of 5
+-------------
+kernel:    7.3.3-100.fc43.x86_64
+tree:      /usr/src/kernels/7.3.3-100.fc43.x86_64
+source:    /mega/tmp/sm750/t11/km/7.3.3-100.fc43.x86_64 (git archive of HEAD)
+rc:        0
+warning:   0
+error:     0
+ko sha256: 77e786558f356445770f4a054bdce348ee92d0d7c2e8c9d96fda3d0034ae2151
+srcversion: 466D8CCF0505437DDA4CA7F
+vermagic:  7.3.3-100.fc43.x86_64 SMP preempt mod_unload
+log tail:
+  LD [M]  sm750hdmidrm.ko
+  BTF [M] sm750hdmidrm.ko
+  Skipping BTF generation for sm750hdmidrm.ko due to unavailability of vmlinux
+
+Record 3 of 5
+-------------
+kernel:    7.3.4-100.fc43.x86_64
+tree:      /usr/src/kernels/7.3.4-100.fc43.x86_64
+source:    /mega/tmp/sm750/t11/km/7.3.4-100.fc43.x86_64 (git archive of HEAD)
+rc:        0
+warning:   0
+error:     0
+ko sha256: b6904ad4a2ab21bb9899c8f5e666f1c6cdf72ad5049ddd1f46520dd7f5877463
+srcversion: 466D8CCF0505437DDA4CA7F
+vermagic:  7.3.4-100.fc43.x86_64 SMP preempt mod_unload
+log, excerpt (quoted lines only; this excerpt omits the `make: Entering
+directory`, `make -C ... modules`, `make[1]: Entering directory` and
+`make[2]: Entering directory` header lines and the matching three
+`Leaving directory` lines, which is what makes the raw file 24 lines):
+  CC [M]  sm750_drm.o
+  CC [M]  sm750_drm_mode.o
+  CC [M]  sm750_dither.o
+  CC [M]  ddk750_chip.o
+  CC [M]  ddk750_mode.o
+  CC [M]  ddk750_power.o
+  CC [M]  ddk750_display.o
+  CC [M]  ddk750_swi2c.o
+  CC [M]  ddk750_hwi2c.o
+  CC [M]  sii902x.o
+  LD [M]  sm750hdmidrm.o
+  MODPOST Module.symvers
+  CC [M]  sm750hdmidrm.mod.o
+  CC [M]  .module-common.o
+  LD [M]  sm750hdmidrm.ko
+  BTF [M] sm750hdmidrm.ko
+  Skipping BTF generation for sm750hdmidrm.ko due to unavailability of vmlinux
+
+Record 4 of 5
+-------------
+kernel:    7.3.5-100.fc43.x86_64
+tree:      /usr/src/kernels/7.3.5-100.fc43.x86_64
+source:    /mega/tmp/sm750/t11/km/7.3.5-100.fc43.x86_64 (git archive of HEAD)
+rc:        0
+warning:   0
+error:     0
+ko sha256: 2d4946120107bfb9ee815be29ddbff32f6c1f5414eb3e83050392fe18cbee171
+srcversion: 466D8CCF0505437DDA4CA7F
+vermagic:  7.3.5-100.fc43.x86_64 SMP preempt mod_unload
+log tail:
+  LD [M]  sm750hdmidrm.ko
+  BTF [M] sm750hdmidrm.ko
+  Skipping BTF generation for sm750hdmidrm.ko due to unavailability of vmlinux
+
+Record 5 of 5
+-------------
+kernel:    6.17.1-300.fc43.x86_64
+tree:      /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64
+           (unpacked header tree, outside the managed /usr/src/kernels set;
+           include/generated/utsrelease.h yields UTS_RELEASE
+           "6.17.1-300.fc43.x86_64")
+source:    /mega/tmp/sm750/t11/k617/a (git archive of HEAD)
+rc:        0
+warning:   3
+error:     0
+ko sha256: f67af224e23163ed9cd2c678df724e5bbcdbd349820c510387e627bcb069b97c
+srcversion: 466D8CCF0505437DDA4CA7F
+vermagic:  6.17.1-300.fc43.x86_64 SMP preempt mod_unload
+log, complete (24 lines, verbatim):
+make: Entering directory '/mega/tmp/sm750/t11/k617/a'
+make -C /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64 M=/mega/tmp/sm750/t11/k617/a/src modules
+make[1]: Entering directory '/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64'
+make[2]: Entering directory '/mega/tmp/sm750/t11/k617/a/src'
+warning: the compiler differs from the one used to build the kernel
+  The kernel was built by: gcc (GCC) 15.2.1 20250924 (Red Hat 15.2.1-2)
+  You are using:           gcc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+  CC [M]  sm750_drm.o
+sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not used [-Wunused-function]
+ 3441 | static void sm750_crc_disable(struct sm750_drm_device *sdev)
+      |             ^~~~~~~~~~~~~~~~~
+sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn' defined but not used [-Wunused-function]
+ 3382 | static void sm750_crc_region_warn(struct sm750_drm_device *sdev,
+      |             ^~~~~~~~~~~~~~~~~~~~~
+  CC [M]  sm750_drm_mode.o
+  CC [M]  sm750_dither.o
+  CC [M]  ddk750_chip.o
+  CC [M]  ddk750_mode.o
+  CC [M]  ddk750_power.o
+  CC [M]  ddk750_display.o
+  CC [M]  ddk750_swi2c.o
+  CC [M]  ddk750_hwi2c.o
+  CC [M]  sii902x.o
+  LD [M]  sm750hdmidrm.o
+  MODPOST Module.symvers
+  CC [M]  sm750hdmidrm.mod.o
+  CC [M]  .module-common.o
+  LD [M]  sm750hdmidrm.ko
+  BTF [M] sm750hdmidrm.ko
+Skipping BTF generation for sm750hdmidrm.ko due to unavailability of vmlinux
+make[2]: Leaving directory '/mega/tmp/sm750/t11/k617/a/src'
+make[1]: Leaving directory '/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64'
+make: Leaving directory '/mega/tmp/sm750/t11/k617/a'
+raw log: /mega/tmp/sm750/t11/ev/06-k617-build.log
+
+Note on the 7.3.5 sha difference (measured, not inferred)
+---------------------------------------------------------
+The in-tree .ko built by `make check` in step 1 is
+  b19b2b217be5942483ea4559e979551b0b23b3f7c344601186ff37845fd9f390
+and the scratch .ko above is 2d494612... Both are for 7.3.5-100 and both carry
+srcversion 466D8CCF0505437DDA4CA7F. Both also carry 15 .debug_ sections, and
+`strings` finds the build directory compiled into them
+(/home/coder/sm750hdmifb/src versus
+/mega/tmp/sm750/t11/km/7.3.5-100.fc43.x86_64/src). The byte difference is the
+embedded build path in DWARF, not a source or flag difference; srcversion is
+the content-derived identity and it is equal.
+
+Observation on the brief
+------------------------
+`make KDIR=<ver> modules` was not usable as written: the top-level Makefile
+defines no `modules` target and make exits 2 with "No rule to make target
+'modules'". The first attempt with that exact command recorded rc=2 on all
+four trees with no compiler output; the matrix above is the same kbuild
+invocation through the `all` target. Recorded rather than smoothed over.
+
+Floor
+-----
+6.17.1-300 has no path under /usr/src/kernels and is not managed by the
+installed set, but it does exist on this host as the unpacked header tree
+/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64 and record 5
+above is its build: rc 0, 0 error lines, 3 warning lines (1 kernel compiler
+notice plus the 2 driver unused-function warnings), srcversion
+466D8CCF0505437DDA4CA7F. The floor is therefore build-proven here and not
+runtime-proven: 6.17.1-300 was never booted. The lower bound in the field is
+enforced by dkms.conf:8 BUILD_EXCLUSIVE_KERNEL; see
+docs/evidence/strict/02-regression-matrix.txt section 9 and its
+"Hardware-absent claims" section.
+
+Note (an earlier revision of this file was wrong)
+-------------------------------------------------
+An earlier revision of this file and of
+docs/evidence/strict/02-regression-matrix.txt claimed 6.17.1-300 "is not among
+the four trees and no /usr/src/kernels/6.17* path exists", and the older text
+of the strict file went further, calling the build impossible here. Those
+statements are withdrawn: the tree existed the whole time and record 5 is its
+measured build.

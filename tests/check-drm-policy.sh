@@ -364,7 +364,7 @@ runtime_guard_properties() {
 	local enable_body disable_body update_body fail_block read_edid arm_event
 	local hw_init get_line lock_line arm_line unlock_line init_line mask_line
 	local region_body scanout_body mode_line pitch_line
-	local pm_suspend pm_resume pm_fail_count
+	local pm_suspend pm_resume pm_fail_count crc_guard
 
 	pipe_check=$(guard_fn "$file" 'static int sm750_pipe_check(')
 	checked=$((checked + 1))
@@ -536,6 +536,39 @@ runtime_guard_properties() {
 		failed=1
 	fi
 
+	# R6: the two CRC helpers exist only for the 7.0+ CRC stream, so each
+	# definition and both call sites must sit inside a `>= 7.0` guard; a
+	# helper compiled without its callers is -Wunused-function on 6.17.
+	checked=$((checked + 1))
+	crc_guard=$(awk '
+		function cond(s) {
+			return index(s, "LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)") > 0
+		}
+		/^[[:space:]]*#[[:space:]]*if/ { depth++; g[depth] = cond($0); next }
+		/^[[:space:]]*#[[:space:]]*elif/ { g[depth] = cond($0); next }
+		/^[[:space:]]*#[[:space:]]*else/ { g[depth] = 0; next }
+		/^[[:space:]]*#[[:space:]]*endif/ { if (depth > 0) depth--; next }
+		{
+			inside = 0
+			for (i = 1; i <= depth; i++)
+				if (g[i]) inside = 1
+			if ($0 ~ /^static void sm750_crc_region_warn\(/)
+				print "def_warn", inside
+			if ($0 ~ /^static void sm750_crc_disable\(/)
+				print "def_disable", inside
+			if (index($0, "sm750_crc_region_warn(sdev, missing);"))
+				print "call_warn", inside
+			if (index($0, "sm750_crc_disable(sdev);"))
+				print "call_disable", inside
+		}' "$file")
+	if [[ $(grep -c '^def_warn 1$' <<<"$crc_guard" || true) -ne 1 ]] ||
+	   [[ $(grep -c '^def_disable 1$' <<<"$crc_guard" || true) -ne 1 ]] ||
+	   [[ $(grep -c '^call_warn 1$' <<<"$crc_guard" || true) -ne 1 ]] ||
+	   [[ $(grep -c '^call_disable 1$' <<<"$crc_guard" || true) -ne 1 ]]; then
+		echo "R6: a CRC helper or one of its call sites is not inside the 7.0+ guard." >&2
+		failed=1
+	fi
+
 	pm_suspend=$(guard_fn "$file" 'static int sm750_pm_suspend(' 1)
 	checked=$((checked + 1))
 	if [[ -z $pm_suspend ]] ||
@@ -628,6 +661,19 @@ plant_crc_zero_mode() {
 		{ print }' "$1" >"$1.tmp"
 	mv "$1.tmp" "$1"
 }
+plant_crc_guard_lost() {
+	awk '
+		/^\/\* These two helpers serve only the CRC stream/ { drop_if = 1 }
+		drop_if && /^#if LINUX_VERSION_CODE >= KERNEL_VERSION\(7, 0, 0\)$/ {
+			drop_if = 0; in_warn = 1; next
+		}
+		in_warn && /^}/ { in_warn = 0; drop_end = 1 }
+		drop_end && /^#endif \/\* LINUX_VERSION_CODE >= KERNEL_VERSION\(7, 0, 0\) \*\/$/ {
+			drop_end = 0; next
+		}
+		{ print }' "$1" >"$1.tmp"
+	mv "$1.tmp" "$1"
+}
 plant_disable_geometry() {
 	awk '
 		/^static void sm750_pipe_disable\(/ { in_fn = 1 }
@@ -704,6 +750,7 @@ control edid_sleep plant_edid_sleep
 control event_get_under_lock plant_event_get_under_lock
 control int_mask_rearm plant_int_mask_rearm
 control crc_zero_mode plant_crc_zero_mode
+control crc_guard_lost plant_crc_guard_lost
 control disable_geometry plant_disable_geometry
 control header_zero_mode plant_header_zero_mode
 control pm_no_suspend_entry plant_pm_no_suspend_entry

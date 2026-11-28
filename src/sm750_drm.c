@@ -3373,6 +3373,8 @@ static bool sm750_crc_region(struct sm750_drm_device *sdev, u32 *offset,
 	return true;
 }
 
+/* These two helpers serve only the CRC stream, which is itself 7.0+. */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
 /*
  * One warning per enable cycle: the tick never stops for a missing window, so
  * without a latch a card whose geometry is not recorded would fill dmesg at
@@ -3389,6 +3391,7 @@ static void sm750_crc_region_warn(struct sm750_drm_device *sdev,
 		 "crc: scanout source is enabled but cannot read the window: %s missing; it keeps running and recovers once the modeset records the geometry\n",
 		 missing ? missing : "reason");
 }
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0) */
 
 /* CRC32 (IEEE, zlib-compatible) and nonzero-byte count over the window. */
 static u32 sm750_scanout_crc32(struct sm750_drm_device *sdev, u32 offset,
@@ -3431,6 +3434,7 @@ static void sm750_crc_halt(struct sm750_drm_device *sdev)
 }
 
 /* User disabled the source: no work pending, no vblank reference, no state. */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
 static void sm750_crc_stop(struct sm750_drm_device *sdev)
 {
 	sdev->crc_enabled = false;
@@ -3444,6 +3448,7 @@ static void sm750_crc_disable(struct sm750_drm_device *sdev)
 	sm750_crc_stop(sdev);
 	mutex_unlock(&sdev->crc_mutex);
 }
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0) */
 
 /*
  * The pipe is about to go away but the user still wants CRCs: park the stream

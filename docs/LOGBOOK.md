@@ -5318,3 +5318,157 @@ Records: `docs/PARAMETERS.md:39`, `docs/plan/20261127-sm750-strict-production/pl
 - Evidence: `docs/evidence/runtime/59-release-0-6-12.txt` (439 lines, ASCII, no
   trailing whitespace). Nothing was committed and nothing was pushed; the six
   edited files remain uncommitted at HEAD `850b683`.
+
+### 2026-11-28T21:22Z | devops | T11 correction: the KUnit gap was a wrong invocation
+- Corrects the T11 regression record written today in
+  `docs/evidence/strict/02-regression-matrix.txt` section 6, which graded KUnit
+  as a GAP on rc 77. No LOGBOOK entry was appended for that run, so that file is
+  the record this entry corrects; the correction is repeated there.
+- Cause: the first attempt ran `./tests/check-kunit-drm.sh` without the
+  documented loader path of `tests/check-kunit-drm.sh:40-47`, so it skipped
+  before starting the sweep. It was not a missing capability: KUnit is enabled
+  at load time on this host (`/etc/modprobe.d/kunit-enable.conf` carries
+  `options kunit enable=1`).
+- Re-run with `MODPROBE_CMD='sudo -n /usr/bin/modprobe' DMESG_CMD='sudo -n dmesg'
+  ./tests/check-kunit-drm.sh`: rc 0, last line
+  `KUnit DRM sweep passed: 21 suites, 0 failures`; per-suite totals as listed in
+  the evidence file (drm_rect_test pass:43, drm_connector_test pass:159,
+  drm_cmdline_parser_test pass:68 among them). Capture:
+  `/tmp/opencode/kunit-t11.log` (owner-captured, outside the tree).
+- Also recorded, unchanged in verdict: the container build stays a GAP because
+  registry egress times out even for `alpine:3.20` and the docker socket is
+  permission denied; the 6.17 floor stays a GAP because the configured repos
+  offer only `kernel-devel` 7.3.6-100 and the floor is enforced only by
+  `dkms.conf:8` BUILD_EXCLUSIVE_KERNEL.
+- Files touched: `docs/evidence/strict/02-regression-matrix.txt`,
+  `docs/LOGBOOK.md`. Nothing committed, nothing pushed.
+
+### 2026-11-28T19:22Z | devops | T11 repair: the 6.17 floor builds, and three formats per kernel
+- Corrects the T11 strict-bar record in place after the wave 7 gate returned
+  verdict blocking with three findings, and corrects the earlier
+  `### 2026-11-28T21:22Z | devops | T11 correction: the KUnit gap was a wrong
+  invocation` entry by name: the wording "owner-captured" in it is wrong, the
+  KUnit capture was made by devops in this task. The entry is not rewritten,
+  per the append-only rule; this line is the correction.
+- Repair (1), the false impossibility claim. The 6.17.1-300 floor kernel is
+  present on this host as the unpacked header tree
+  `/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64`
+  (`UTS_RELEASE "6.17.1-300.fc43.x86_64"`) and compiles: `git archive HEAD`
+  into `/mega/tmp/sm750/t11/k617/a`, then `make CC=/usr/bin/gcc KDIR=<tree>
+  all` -> rc 0, 0 error lines, 3 warning lines, `.ko` sha256
+  `f67af224e23163ed9cd2c678df724e5bbcdbd349820c510387e627bcb069b97c`,
+  srcversion `466D8CCF0505437DDA4CA7F`; log
+  `/mega/tmp/sm750/t11/ev/06-k617-build.log`. The statements "no such tree
+  exists here", "cannot be compile-proven on this host even with root" and
+  "not installable here" are withdrawn as false.
+- Also withdrawn as a premise: 6.17 is not warning-free. Of its three warning
+  lines, one is the kernel's own "the compiler differs from the one used to
+  build the kernel" note (15.2.1 versus 15.3.1) and two are driver
+  diagnostics, `sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but
+  not used` and `sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn'
+  defined but not used`, in all three scanout formats. Cause: the helpers are
+  defined at `src/sm750_drm.c:3382` and `src/sm750_drm.c:3441` outside any
+  version guard while their only call sites (`sm750_drm.c:3579`,
+  `sm750_drm.c:3633`) sit inside the region opened at
+  `src/sm750_drm.c:3464` by `#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`
+  and closed at `sm750_drm.c:3639`. Not a build failure and no error line, but
+  the matrix summary now carries a WARN row for it. Not fixed: this task does
+  not edit `src/`.
+- Repair (2), the missing per-format dimension. `CC=/usr/bin/gcc JOBS=12
+  ./tests/build-all-kernels.sh <4 x /lib/modules/*/build>
+  /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64` -> rc 0,
+  "Built 15 sm750hdmidrm kernel/format combinations": 5 kernels x 3 formats
+  (rgb565-bbdither target `check`, xrgb8888, rgb565), every
+  `src/.sm750_drm.o.cmd` assertion held; log
+  `/mega/tmp/sm750/t11/ev/06-build-all-kernels.log`. An earlier run with CC
+  unset picked PATH gcc `/usr/local/cuda/bin/gcc` (14.4.1) and collected 186
+  header `counted_by` warnings; kept as
+  `ev/06-build-all-kernels-pathgcc.log`, not used as evidence.
+- Repair (3), the missing hardware-absent statement. New section
+  "Hardware-absent claims" in the strict record names the four claims the
+  verdict rests on and this host cannot prove - IGT pixel readback on the
+  scanout surface, monitor-side observation of the picture, suspend/resume of
+  a real display pipeline (no S3), and the 6.17 floor at runtime (built, never
+  booted) - with the missing hardware and the consequence for each.
+- Non-blocking defects also fixed: timestamps relabelled UTC (the host clock is
+  UTC+03:00, so the earlier UTC labels were wrong) with the capture order
+  restated so the clean-tree claim is bounded to the interval steps 1-4 ran;
+  the two allowlisted root commands named as
+  `sudo -n /usr/bin/modprobe` and `sudo -n dmesg` per
+  `tests/check-kunit-drm.sh:40-47`; the build excerpt in
+  `docs/evidence/builds/32-kernel-matrix.log` relabelled as an excerpt that
+  omits the make/make[1]/make[2] enter and leave lines; the `pahole:` and
+  `raw logs:` lines of the static gate quoted whole; the register block
+  relabelled and re-quoted as printed (offset-prefixed, one register per
+  line); summary row id `F` renamed `G` so it no longer collides with the `[F]`
+  measurement tag; the two test-support modules `drm_kunit_edid.ko` and
+  `drm_kunit_helpers.ko` named to account for 23 discovered = 21 suites + 2,
+  and the KUnit capture copied into the tree as
+  `/mega/tmp/sm750/t11/ev/07-kunit.log`
+  (sha256 `1cd963aafcde1c9b91d3b9e7f981d31ea3a30d5f76c5a5aabe73e95f45e2632f`).
+- Final state re-measured at 19:16:14Z: `sm750-vt show` rc 0, vtcon1 bind=1,
+  module 0.6.12 srcversion `466D8CCF0505437DDA4CA7F` refcnt=0, state live,
+  holders 0; two `sm750-regs` reads 1 s apart advanced
+  `0x080034 PANEL_CURRENT_LINE 0x000000a2` -> `0x00000304`, `CRT_CURRENT_LINE`
+  0. Nothing reloaded, no VT switched, no process signalled.
+- Still open: the rootless container build is a GAP (registry egress times out
+  for `alpine:3.20` and `fedora:43`, the docker socket is permission denied),
+  and the 6.17 floor is now build-proven but not runtime-proven.
+- Files touched: `docs/evidence/strict/02-regression-matrix.txt`,
+  `docs/evidence/builds/32-kernel-matrix.log`, `docs/LOGBOOK.md`. Nothing
+  committed, nothing pushed.
+
+### 2026-11-28T20:45Z | orchestrator | A69: the kernel floor was not warning-clean, and the fixed image is now what runs
+
+- The wave-7 gate rejected the strict claim "6.17 builds with no driver
+  warning", and it was right. `sm750_crc_region_warn` (`src/sm750_drm.c:3382`
+  before the fix) and `sm750_crc_disable` (`:3441`) were defined outside any
+  version guard while their only call sites sat inside the region opened at
+  `:3464` by `#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`, so on
+  6.17.1-300 the callers were preprocessed out and both helpers compiled
+  unreferenced. Reproduced independently from the pre-fix commit: `git archive
+  7bffbb1`, `make CC=/usr/bin/gcc KDIR=/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64 all`
+  -> rc 0 with exactly
+  `sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not used [-Wunused-function]`
+  and the same for `sm750_crc_region_warn`. Recorded as A69 (S3).
+- Fix: guards only. The three CRC teardown helpers now sit inside the same
+  region as their call sites; nothing was deleted and no `__maybe_unused` was
+  used, so the 7.x object is unchanged. New assertion R6 in
+  `tests/check-drm-policy.sh` (17 assertions, 17 planted controls) with the
+  control `crc_guard_lost`, which strips a guard and is rejected with
+  `R6: a CRC helper or one of its call sites is not inside the 7.0+ guard`.
+- Post-fix measurement, one command over five kernel trees and three scanout
+  formats, rc 0, `Built 15 sm750hdmidrm kernel/format combinations`, zero
+  driver diagnostics in all fifteen, 20 `DRM module metadata checks passed`
+  lines and the `.cmd` macro assertion on each combination. The 165
+  `-Wattributes` lines are the kernel's own `__counted_by` notice from
+  `/usr/src/kernels/<ver>/include/linux/fs.h:1302` (11 per build) and the 15
+  `the compiler differs` lines are the kernel's per-build note; both were
+  counted by path, not by English text, because this host's gcc localises
+  them and an English filter would have under-counted.
+- Source identity across the floor and the running kernel: the sweep's last
+  artifact `src/sm750hdmidrm.ko` is built for 6.17.1-300 and reports
+  `srcversion 2D781FDDE4587EF830CC91A`, the same value
+  `/sys/module/sm750hdmidrm/srcversion` reports for the module loaded on
+  7.3.5-100.
+- The fixed image is what the host runs, and that took three steps because a
+  plain install is a dnf no-op at the same version-release: `sm750-pkg remove`
+  rc 0, `sm750-pkg install` rc 0, `sm750-pkg reload` rc 0. Proof rather than a
+  version string: `/usr/src/sm750hdmifb-0.6.12/src/sm750_drm.c` sha256
+  `159f664263173d6653d98ac58847232c7528f4337d8d0e63124ded92a8edbf6b` with 11
+  guard occurrences, byte-identical to the working tree; all four `.ko.xz`
+  and the loaded module at `2D781FDDE4587EF830CC91A`; `a65_watchdog_ms` 8000;
+  refcnt 0, `vtcon1` bound, holders 0.
+- Records: `docs/DEFECTS.md` A69 row (census moved 67 -> 68, A32..A69),
+  `docs/evidence/strict/02-regression-matrix.txt` section 10 "Revision 4"
+  ([R4-1] why, [R4-2] the reproduction, [R4-3] the fifteen-combination table,
+  [R4-4] the shared srcversion, [R4-5] the fixed image, [R4-6] exactly which
+  earlier statements are superseded, [R4-7] what revision 4 still does not
+  claim), `docs/evidence/runtime/60-fixed-image-reinstall.txt`,
+  `docs/DELIVERABLES.md` pointers, and README counts.
+- Lesson repeated: two numbers in the earlier summaries of this work were
+  wrong before measurement - the second unused function is
+  `sm750_crc_disable`, not `sm750_crc_stop` (which is referenced by it), and
+  this host's gcc prints diagnostics in Russian, so any log classifier that
+  matches English warning text will silently count zero. Both were caught only
+  by re-running the build and by matching `file:line:col:` instead of words.

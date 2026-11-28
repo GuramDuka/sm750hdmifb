@@ -76,14 +76,14 @@ packaged tarball.
 | Measure | Value |
 | --- | --- |
 | Driver source | 11252 lines of C and headers under `src/` |
-| Defect findings tracked | 67, from A01 to A68, each with a disposition |
+| Defect findings tracked | 68, from A01 to A69, each with a disposition |
 | Acceptance criteria | 6 PASS, 0 FAIL, 1 GAP - the gap is pixel-level capture at the panel, which needs a human or capture hardware |
 | Project gates | 36 gate scripts, 18 commands in `make check`, seven opt-in verification targets with planted-defect controls |
 | Kernel and format matrix | 9 combinations, kernel 6.17.1 through the 7.4 daily headers |
 | IGT KMS subset | 26 pass, 14 skip, 1 fail by design |
 | GL path | `kmscube`, 299 frames in 5.07 s, 59.01 fps on llvmpipe |
 | Vblank rate | 60.43 per second measured over 120 events |
-| Evidence | 65 runtime transcripts, 29 build transcripts and 14 packaging transcripts under `docs/evidence/` |
+| Evidence | 66 runtime transcripts, 29 build transcripts and 14 packaging transcripts under `docs/evidence/` |
 | Documentation | 22 documents under `docs/`, plus the specification archive and the deck |
 
 ### How a claim is checked
@@ -179,7 +179,7 @@ Six of its nine elements are open today:
   exists in the source, so a `-110` recurrence cannot be counted.
 - Soak: no 24-48 h run with a machine-readable verdict exists; there is no
   `docs/evidence/soak/`.
-- Defect closure: 67 rows in [docs/DEFECTS.md](docs/DEFECTS.md), with A65 still
+- Defect closure: 68 rows in [docs/DEFECTS.md](docs/DEFECTS.md), with A65 still
   S1 open.
 - Kernel coverage: runtime evidence covers 7.3.4-100 and 7.3.5-100; the other
   two DKMS kernels are built, not booted.

@@ -1,0 +1,150 @@
+# 60 - reinstalling 0.6.12 so the installed image is the fixed image
+
+Date: 2026-11-28T20:14:30Z (host local 2026-11-28T23:14:30+0300)
+Host kernel: 7.3.5-100.fc43.x86_64
+Module: sm750hdmidrm 0.6.12
+Why this record exists: the wave-7 gate attempt 1 asked for a sweep with zero
+warnings.  Repairing that on the 6.17 floor changed src/sm750_drm.c, which
+changed the compiled image.  A version string alone cannot prove which source
+was installed, so the srcversion of the compiled module is used as the
+proof: the fixed tree compiles to 2D781FDDE4587EF830CC91A, while the
+previously installed image was 466D8CCF0505437DDA4CA7F.
+
+## 1. The defect this closed
+
+The first install of 0.6.12 carried the source as it stood before the CRC
+guard fix.  dnf refused to replace it, because the version and release were
+already installed:
+
+    sudo -n /usr/local/sbin/sm750-pkg install
+    Пакет "sm750hdmifb-0.6.12-1.fc43.noarch" уже установлен.
+    Нечего делать.
+    install rc=0
+
+Measured state after that no-op install, before the reinstall:
+
+    /usr/src/sm750hdmifb-0.6.12/src/sm750_drm.c   204464 bytes
+      grep -c 'LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)' -> 7
+    fixed worktree src/sm750_drm.c                11 occurrences
+
+    /lib/modules/7.2.15-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz  466D8CCF0505437DDA4CA7F
+    /lib/modules/7.3.3-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz   466D8CCF0505437DDA4CA7F
+    /lib/modules/7.3.4-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz   466D8CCF0505437DDA4CA7F
+    /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz   466D8CCF0505437DDA4CA7F
+    /sys/module/sm750hdmidrm/srcversion                           466D8CCF0505437DDA4CA7F
+
+So the running driver, the four DKMS images and the installed source were all
+the pre-fix build, while the worktree held the fixed source.  Reporting the
+worktree build as the installed build would have been false.
+
+## 2. Rebuilding the packages from the fixed source
+
+    PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig \
+    PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm \
+    ./build-package.sh
+    build rc=0
+
+    rpmbuild -ba --nodeps --define "_topdir /mega/tmp/sm750/t6/rpmbuild" \
+       packaging/sm750hdmifb.spec
+    -> sm750hdmifb-0.6.12-1.fc43.noarch.rpm        152522 bytes
+
+    rpmbuild -ba --nodeps --define "_topdir /mega/tmp/sm750/t6/rpmbuild" \
+       packaging/sm750hdmifb-tools.spec
+    -> first attempt rc=1:
+       sm750hdmifb-tools: pkg-config cannot find libdrm; install libdrm-devel
+       ошибка: Неверный код возврата из /var/tmp/rpm-tmp.9NboYk (%build)
+    -> same command with the PKG_CONFIG prefix, rc=0:
+       sm750hdmifb-tools-0.6.12-1.fc43.x86_64.rpm  28949 bytes
+
+The tools spec needs the same rootless libdrm environment as make check and
+build-package.sh.  This is a packaging-host fact, not a driver defect.
+
+The built module RPM was then opened to prove it carries the fixed source:
+
+    rpm2cpio sm750hdmifb-0.6.12-1.fc43.noarch.rpm | cpio -idm --quiet
+    ./usr/src/sm750hdmifb-0.6.12/src/sm750_drm.c
+      /* These two helpers serve only the CRC stream, which is itself 7.0+. */
+      #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+      grep -c 'LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)' -> 11
+
+## 3. Forcing a real reinstall
+
+The helper has no reinstall subcommand (usage: install | remove | status |
+reload, exit 2 for anything else), and the sudoers allowlist grants dkms
+build, install, uninstall and remove only for the old -v 0.6.0 and -v 0.6.1
+registrations.  The route that stays inside the allowlist is remove then
+install:
+
+    sudo -n /usr/local/sbin/sm750-pkg remove
+      >>> Before uninstall, this module version was ACTIVE on this kernel.
+      >>> Deleting /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+      >>> Restoring archived original module ...
+      >>> Deleting module sm750hdmifb/0.6.12 completely from the DKMS tree.
+      rm sm750hdmifb-0:0.6.12, rm sm750hdmifb-tools
+      remove rc=0
+
+    sudo -n /usr/local/sbin/sm750-pkg install
+      >>> Building module(s).... done.
+      >>> Signing module /var/lib/dkms/sm750hdmifb/0.6.12/build/src/sm750hdmidrm.ko
+      >>> Installing /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+      sm750hdmifb-0.6.12-1.fc43.noarch
+      sm750hdmifb-tools-0.6.12-1.fc43.x86_64
+      dkms status: sm750hdmifb/0.6.12 installed for 7.2.15-100, 7.3.3-100,
+                   7.3.4-100, 7.3.5-100 (each with "Original modules exist")
+      install rc=0
+
+Note that the driver was unloaded and reloaded by the reload step while the
+RPM package was absent for a few minutes; the module was never left unloaded
+without a file on disk, because the fixed RPMs were already built and the
+install followed immediately.
+
+## 4. Proof that the installed image is the fixed image
+
+    /usr/src/sm750hdmifb-0.6.12/src/sm750_drm.c  204755 bytes
+      sha256 159f664263173d6653d98ac58847232c7528f4337d8d0e63124ded92a8edbf6b
+      grep -c guard occurrences -> 11
+    worktree src/sm750_drm.c
+      sha256 159f664263173d6653d98ac58847232c7528f4337d8d0e63124ded92a8edbf6b
+      grep -c guard occurrences -> 11
+
+The installed source file is byte-identical to the worktree source file.
+
+    /lib/modules/7.2.15-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz  2D781FDDE4587EF830CC91A
+    /lib/modules/7.3.3-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz   2D781FDDE4587EF830CC91A
+    /lib/modules/7.3.4-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz   2D781FDDE4587EF830CC91A
+    /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz   2D781FDDE4587EF830CC91A
+
+After sudo -n /usr/local/sbin/sm750-pkg reload (rc=0):
+
+    cat /sys/module/sm750hdmidrm/srcversion   2D781FDDE4587EF830CC91A
+    cat /sys/module/sm750hdmidrm/version      0.6.12
+    cat /sys/module/sm750hdmidrm/parameters/a65_watchdog_ms   8000
+
+The loaded module's srcversion equals the four installed images and the
+fixed tree build.  That is the strongest statement available on this host
+without rebuilding the kernel: version plus srcversion plus byte-identical
+installed source.
+
+## 5. Post-reinstall device state
+
+    sudo -n /usr/local/sbin/sm750-vt show
+      vtcon1       bind=1 name=(M) frame buffer device
+      target:      /sys/class/vtconsole/vtcon1
+      bind now:    1
+      module:      version=0.6.12 srcversion=2D781FDDE4587EF830CC91A refcnt=0
+      holders:     0 userspace processes hold the card
+
+    sudo -n /usr/local/sbin/sm750-regs | awk '$2=="PANEL_CURRENT_LINE"'
+      line=0x00000088
+      line=0x00000071   (one second later; the raster wraps, so a change in
+                        either direction is progress, not a stall)
+
+## 6. What this record does not claim
+
+It does not claim that the driver was booted from this image: the module was
+loaded with modprobe after an explicit reload, not by the boot path.  The
+6.17.1-300 floor still has never been booted on this host, which the strict
+matrix records as a hardware-absent claim.  It also does not retroactively
+fix docs/evidence/strict/02-regression-matrix.txt, whose final-state section
+was measured before this reinstall and therefore still shows the pre-fix
+srcversion; that section is corrected separately.

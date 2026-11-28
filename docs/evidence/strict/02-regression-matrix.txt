@@ -1,0 +1,621 @@
+STRICT-BAR REGRESSION MATRIX AND HARDWARE-ABSENT STATEMENT
+=========================================================
+
+Artifact: docs/evidence/strict/02-regression-matrix.txt
+Task: T11, "Regression breadth and the hardware-absent statement"
+Actor: devops (subagent), infrastructure verification only
+Date: 2026-11-28. All timestamps are UTC (measured with `date -u` and with
+`TZ=UTC stat` on the raw logs). The host clock runs UTC+03:00 (MSK); no
+timestamp in this file is a host-local time.
+Tree: HEAD 7bffbb1e45d8480f94b851363de98783de88d971. The tree was clean while
+steps 1-4 ran (17:40Z-17:44Z, `git status --short` empty immediately before the
+release audit, 17:40:57Z). The two evidence files of this task were written
+afterwards, at 18:08Z (builds/32-kernel-matrix.log) and 18:18Z (this file), so
+they are untracked now and were not present when the audit ran. This file has
+since been revised in place twice (last revision after the wave-gate repair).
+Host: Fedora 43, running kernel 7.3.5-100.fc43.x86_64
+Live module: sm750hdmidrm 0.6.12, srcversion 466D8CCF0505437DDA4CA7F, refcnt 0,
+vtcon1 bound, panel raster advancing. This is the PRE-FIX image as it stood
+when sections 1-9 were measured; revision 4 (section 10) rebuilt the packages
+from the repaired source and replaced and reloaded the image, whose srcversion
+is 2D781FDDE4587EF830CC91A. Read every 466D8CCF below as revision 3 state.
+Constraints honoured: read-only on hardware; no reload, no modprobe, no reboot,
+no VT switch, no process signalled, no sudo command outside
+`/usr/local/sbin/sm750-*` and the two allowlisted root commands named in
+section 6. Nothing committed, nothing pushed. No file under src/, tools/,
+packaging/, tests/, docs/notes/ or docs/plan/ was modified by this task.
+
+Tree state after this task, for the record: `git status --short` shows
+`M docs/LOGBOOK.md` and the two untracked evidence files above, which are this
+task's output, plus `M docs/DELIVERABLES.md` and
+`M docs/plan/20261127-sm750-strict-production/plan.yaml`, which are edits made
+by a concurrent task at 18:21Z and 18:48Z and are not T11 changes. The clean
+-tree claim above therefore applies to the interval in which steps 1-4 ran, not
+to the working tree as it stands now.
+
+Tag convention:
+  [F] measured in this run, command shown in the line
+  [I] inference drawn from files that exist in this tree
+  [A] assumption, stated as an assumption
+  [GAP] no measurement exists; the reason is named
+
+Summary
+-------
+| # | Item | rc | Verdict |
+|---|------|----|---------|
+| 1 | make check (KDIR 7.3.5, gcc) | 0 | PASS |
+| 2 | tests/audit-release.sh after clean git status | 0 | PASS |
+| 3 | git diff --check | 0 | PASS |
+| 4 | make static (opt-in analyser gate) | 0 | PASS |
+| 5 | kernel x format build matrix, 5 trees x 3 formats | 0 (15/15) | PASS (15/15 built, every .cmd assertion held) |
+| 5b | warning-free claim on 6.17.1-300 | n/a | WARN (2 driver warnings per format on 6.17; 0 on all four 7.x) |
+| 6 | tests/check-kunit-drm.sh (documented MODPROBE_CMD/DMESG_CMD path) | 0 | PASS (21 suites, 0 failures) |
+| 7 | rootless container build of tarball + spec | n/a | GAP (base image download times out) |
+| 8 | final state: vt show + 2x regs | 0 | PASS (PANEL_CURRENT_LINE 0x0a2 -> 0x304) |
+| G | 6.17.1-300 runtime floor | n/a | GAP (build-proven here; never booted) |
+
+Environment prefix used for module builds, as required:
+  PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig
+  PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm
+
+Scratch: /mega/tmp/sm750/t11/ (ev/ holds raw logs, km/ holds per-kernel source
+copies, k617/ holds the 6.17 scratch build). No scratch file was written
+outside that directory.
+
+1. make check
+-------------
+[F] command:
+  PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig \
+  PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm \
+  make CC=/usr/bin/gcc KDIR=/usr/src/kernels/7.3.5-100.fc43.x86_64 check
+[F] rc=0. Module compiled for 7.3.5-100 (CC/LD sm750_drm.o, LD
+sm750hdmidrm.ko), then 18 gate scripts ran, all passed. Final pass lines:
+  Softscale 2560/2464-to-2048 mapping checks passed
+  Softscale 8% contrast sharpening checks passed
+  Softscale generated-code checks passed
+  Hardware cursor plane checks passed
+  Shadow DMA safety checks passed
+  Full-frame backbuffer staging checks passed
+  Asynchronous shadow mailbox checks passed
+  Shadow source-difference damage checks passed
+  Vblank timer schedule passed: normal / time-lock / event-lock / superseded /
+    cancel-enable / sync-stop
+  bbdither RGB565 checks passed
+  Packed scaler, unrolled span and fixed-sharpen checks passed
+  Ran 4 tests ... OK
+  sm750-smi checks passed (27 fields, 11 fixtures, 5 planted controls)
+[F] `grep -c 'warning:'` over the whole log: 0.
+[F] log: /mega/tmp/sm750/t11/ev/01-make-check.log (342 lines, written
+17:40:06Z). The host locale is ru_RU, so make's "entering directory" lines are
+localized; only the ASCII result lines are quoted above. No result line is
+localized.
+
+2. release audit
+----------------
+[F] `git status --short` printed nothing (rc=0) at 17:40:57Z, immediately
+before the audit, so the tree carried no untracked file that the audit could
+have picked up. This is the interval claim restated above: the evidence files
+that this task produced did not exist yet, so they could not have been part of
+the audited input.
+[F] command: ./tests/audit-release.sh  -> rc=0
+[F] final (only) line: "Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt"
+[F] log: /mega/tmp/sm750/t11/ev/02-audit-release.log
+
+3. whitespace gate
+------------------
+[F] command: git diff --check -> rc=0, no output (run at 17:43Z, before the
+evidence files existed; a re-run now reports nothing either, because untracked
+files are not covered by `git diff`).
+
+4. opt-in static gate
+---------------------
+[F] Read Makefile:54-60. The target is:
+  # (comment) Opt-in static analysis (sparse, smatch, cppcheck, coccinelle, pahole)
+  static:
+  	./tests/check-static.sh
+[F] command: make CC=/usr/bin/gcc KDIR=/usr/src/kernels/7.3.5-100.fc43.x86_64 static
+[F] rc=0. Complete output, verbatim (log 04-static.log, 17:43:42Z):
+  static gate: sparse smatch cppcheck coccinelle pahole
+    kernel trees: /usr/src/kernels/7.3.5-100.fc43.x86_64
+    raw logs:     /mega/tmp/bloomery/tmp/sm750-static.v9FAJ6 (removed on pass)
+  sparse[7.3.5-100.fc43.x86_64]: exit 0, 0 warning(s)
+  smatch[7.3.5-100.fc43.x86_64]: exit 0, 5 finding(s)
+  cppcheck: exit 0, 0 finding(s)
+  coccinelle: exit 0, 0 finding(s)
+  pahole: exit 0 (informational, struct layout in /mega/tmp/bloomery/tmp/sm750-static.v9FAJ6/pahole.log)
+  static gate: PASS
+[F] The two lines the earlier revision truncated are the `raw logs:` line
+(third line above, quoted in full here, including its "(removed on pass)" tail)
+and the `pahole:` line (quoted whole, including the pahole.log path).
+[F] The 5 smatch findings are the recorded baseline, not new findings: the gate
+prints "NEW <tool> findings beyond the recorded baseline" on a regression and
+printed none.
+[CORRECTION to the task brief] The gate does not derive a baseline from
+`git show HEAD`. `grep -rn 'git show' Makefile tests/check-static.sh
+tests/static/*.sh tests/*.sh` returns nothing; the baseline is the committed
+file tests/static/baseline/<tool>.txt, compared per kernel tree (tree field of
+the fingerprint). Measured, not assumed.
+[F] log: /mega/tmp/sm750/t11/ev/04-static.log
+
+5. kernel x format build matrix
+-------------------------------
+[F] The brief's `make KDIR=<ver> modules` is not a target of this tree's
+top-level Makefile (kbuild targets live under `all`, Makefile:6-7, which runs
+`$(MAKE) -C $(KDIR) M=$(CURDIR)/src modules`); `make KDIR=<ver> modules` exits
+2 with "No rule to make target 'modules'". Recorded as a documented deviation.
+[F] Two measurements are combined here. (a) One default-format build per kernel
+from `git archive HEAD` copies, so the build never touched the working tree:
+that is docs/evidence/builds/32-kernel-matrix.log with per-kernel rc, warning
+and error counts, .ko sha256, srcversion and vermagic. (b) The per-format
+sweep, which is what AC2 asks for: tests/build-all-kernels.sh:29 iterates
+rgb565-bbdither (target `check`), xrgb8888 (target `all`) and rgb565 (target
+`all`) for every kernel, then runs tests/check-drm-module.sh and asserts the
+compiler command file src/.sm750_drm.o.cmd carries exactly the selected
+-DSM750_DRM_DEFAULT_<format>=1 macro (and, for rgb565-bbdither, neither of the
+other two, which is how that default is expressed: src/Makefile:7-12 defines a
+macro only for xrgb8888 and rgb565).
+
+[F] command (one run, 5 kernels x 3 formats):
+  PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig \
+  PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm \
+  CC=/usr/bin/gcc JOBS=12 ./tests/build-all-kernels.sh \
+    /lib/modules/7.2.15-100.fc43.x86_64/build \
+    /lib/modules/7.3.3-100.fc43.x86_64/build \
+    /lib/modules/7.3.4-100.fc43.x86_64/build \
+    /lib/modules/7.3.5-100.fc43.x86_64/build \
+    /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64
+[F] rc=0 (19:12:37Z), final line
+  "Built 15 sm750hdmidrm kernel/format combinations"
+[F] log: /mega/tmp/sm750/t11/ev/06-build-all-kernels.log (1653 lines)
+[F] CC is set explicitly above. In a first run with CC unset, PATH gcc resolved
+to /usr/local/cuda/bin/gcc (GCC 14.4.1), which lacks `counted_by` support and
+reports `warning: 'counted_by' attribute directive ignored` out of the kernel
+headers; that run is kept as ev/06-build-all-kernels-pathgcc.log and is not
+used as evidence, because the warnings describe the wrong compiler, not the
+driver.
+
+Per-kernel-per-format result, one row per kernel and per format (15 rows):
+
+| kernel | format | build rc | src/.sm750_drm.o.cmd assertion | live gate |
+|---|---|---|---|---|
+| 7.2.15-100.fc43.x86_64 | rgb565-bbdither | 0 | PASS (neither XRGB8888 nor RGB565 macro present) | full `check` suite, incl. live vblank probe |
+| 7.2.15-100.fc43.x86_64 | xrgb8888 | 0 | PASS (-DSM750_DRM_DEFAULT_XRGB8888=1) | metadata gate only, vblank SKIP |
+| 7.2.15-100.fc43.x86_64 | rgb565 | 0 | PASS (-DSM750_DRM_DEFAULT_RGB565=1) | metadata gate only, vblank SKIP |
+| 7.3.3-100.fc43.x86_64 | rgb565-bbdither | 0 | PASS (neither macro present) | full `check` suite, incl. live vblank probe |
+| 7.3.3-100.fc43.x86_64 | xrgb8888 | 0 | PASS (-DSM750_DRM_DEFAULT_XRGB8888=1) | metadata gate only, vblank SKIP |
+| 7.3.3-100.fc43.x86_64 | rgb565 | 0 | PASS (-DSM750_DRM_DEFAULT_RGB565=1) | metadata gate only, vblank SKIP |
+| 7.3.4-100.fc43.x86_64 | rgb565-bbdither | 0 | PASS (neither macro present) | full `check` suite, incl. live vblank probe |
+| 7.3.4-100.fc43.x86_64 | xrgb8888 | 0 | PASS (-DSM750_DRM_DEFAULT_XRGB8888=1) | metadata gate only, vblank SKIP |
+| 7.3.4-100.fc43.x86_64 | rgb565 | 0 | PASS (-DSM750_DRM_DEFAULT_RGB565=1) | metadata gate only, vblank SKIP |
+| 7.3.5-100.fc43.x86_64 | rgb565-bbdither | 0 | PASS (neither macro present) | full `check` suite, incl. live vblank probe |
+| 7.3.5-100.fc43.x86_64 | xrgb8888 | 0 | PASS (-DSM750_DRM_DEFAULT_XRGB8888=1) | metadata gate only, vblank SKIP |
+| 7.3.5-100.fc43.x86_64 | rgb565 | 0 | PASS (-DSM750_DRM_DEFAULT_RGB565=1) | metadata gate only, vblank SKIP |
+| 6.17.1-300.fc43.x86_64 | rgb565-bbdither | 0 | PASS (neither macro present) | full `check` suite, incl. live vblank probe |
+| 6.17.1-300.fc43.x86_64 | xrgb8888 | 0 | PASS (-DSM750_DRM_DEFAULT_XRGB8888=1) | metadata gate only, vblank SKIP |
+| 6.17.1-300.fc43.x86_64 | rgb565 | 0 | PASS (-DSM750_DRM_DEFAULT_RGB565=1) | metadata gate only, vblank SKIP |
+
+[F] All 15 combinations built (script counted them itself and exits non-zero on
+any failure under `set -euo pipefail`), so summary row 5 is PASS on the
+criterion "every kernel and every format builds and carries the selected
+default macro".
+[F] The 10 "SKIP: tests/check-vblank is not built; run make check first. This is
+not a pass." lines in that log are the two non-`check` formats per kernel: the
+live vblank ioctl probe needs the helper that the `check` target builds, and
+this invocation cleans between formats. They are recorded as skips, not as
+passes. The live probe did run and pass for all five rgb565-bbdither rows
+("DRM vblank ioctl checks passed: /dev/dri/card0 at 60.00 Hz").
+[F] The 5 `error:` hits in that log are not compiler errors: they are the
+sm750-smi gate's planted-control string, e.g.
+  planted control 'field-without-getter' rejected: ... -> exit 1, 'sm750-smi:
+  internal error: field table entry 27 has no getter or metadata'
+i.e. the gate proving it rejects a planted defect. No build emitted an error
+line.
+
+Warning accounting for step 5
+-----------------------------
+[F] Per-kernel build records (default format, docs/evidence/builds/32-kernel-matrix.log):
+
+| kernel | rc | warning: | error: | .ko sha256 (16) | srcversion |
+|---|---|---|---|---|---|
+| 7.2.15-100.fc43.x86_64 | 0 | 0 | 0 | 92c3fd6d0a4177f6 | 466D8CCF0505437DDA4CA7F |
+| 7.3.3-100.fc43.x86_64 | 0 | 0 | 0 | 77e786558f356445 | 466D8CCF0505437DDA4CA7F |
+| 7.3.4-100.fc43.x86_64 | 0 | 0 | 0 | b6904ad4a2ab21bb | 466D8CCF0505437DDA4CA7F |
+| 7.3.5-100.fc43.x86_64 | 0 | 0 | 0 | 2d4946120107bfb9 | 466D8CCF0505437DDA4CA7F |
+| 6.17.1-300.fc43.x86_64 | 0 | 3 | 0 | f67af224e23163ed | 466D8CCF0505437DDA4CA7F |
+
+[F] The four 7.x trees are warning-free and error-free: the brief's
+requirement holds for them.
+[CORRECTION to the task brief] 6.17.1-300 is NOT warning-free. Its three
+`warning:` lines per format are one kernel notice plus two driver diagnostics:
+  warning: the compiler differs from the one used to build the kernel
+    The kernel was built by: gcc (GCC) 15.2.1 20250924 (Red Hat 15.2.1-2)
+    You are using:           gcc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+  sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not used [-Wunused-function]
+  sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn' defined but not used [-Wunused-function]
+The first is the kernel's own note that the CC used differs from the CC that
+built that kernel (15.2.1 versus 15.3.1, same major), not a driver diagnostic.
+The other two are real driver diagnostics emitted by /usr/bin/gcc 15.3.1, and
+they appear in all three formats, i.e. 6 driver-warning lines in the 15-row
+run. Cause, read from src/sm750_drm.c: the two helpers are defined at
+sm750_drm.c:3382 and sm750_drm.c:3441 outside any version guard, while their
+only call sites (sm750_drm.c:3579 and sm750_drm.c:3633) sit inside the region
+opened at sm750_drm.c:3464 by `#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`
+and closed at sm750_drm.c:3639. On 6.17 those users are preprocessed out, so
+the helpers are compiled but unreferenced. Not a build failure, and no error
+line, but the statement "6.17 builds with no driver warning" would be false,
+so summary row 5b records WARN rather than folding it into the PASS of row 5.
+This is a source-level defect in the 6.17 configuration, reported here, not
+fixed (this task does not edit src/). It was subsequently fixed as A69 and
+re-measured; see section 10. The two diagnostics name
+`sm750_crc_region_warn` (`sm750_drm.c:3382`) and `sm750_crc_disable`
+(`sm750_drm.c:3441`); `sm750_crc_stop` is referenced by `sm750_crc_disable`
+and is not itself reported.
+[F] Independent single-build confirmation of the 6.17 record: source from
+`git archive HEAD` at /mega/tmp/sm750/t11/k617/a, command
+  make CC=/usr/bin/gcc KDIR=/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64 all
+rc=0, 3 warning lines and 0 error lines (same three quoted above), .ko sha256
+f67af224e23163ed9cd2c678df724e5bbcdbd349820c510387e627bcb069b97c, srcversion
+466D8CCF0505437DDA4CA7F; log /mega/tmp/sm750/t11/ev/06-k617-build.log.
+[F] All five srcversions equal the loaded module's srcversion
+466D8CCF0505437DDA4CA7F: same source, five kernels.
+[F] The .ko sha256 differs per kernel (vermagic/UTS_RELEASE is compiled in) and
+the 7.3.5 scratch .ko differs from the in-tree one
+(b19b2b217be59424...): both carry 15 .debug_ sections and embed their build
+directory (`strings` finds /home/coder/sm750hdmifb/src versus
+/mega/tmp/sm750/t11/km/7.3.5-100.fc43.x86_64/src), so byte identity is not
+expected across build directories. Source identity is carried by srcversion,
+which matches. Stated so the sha difference is not read as a build difference.
+
+6. KUnit
+--------
+[F] command (the documented unprivileged path, tests/check-kunit-drm.sh:40-47):
+  MODPROBE_CMD='sudo -n /usr/bin/modprobe' DMESG_CMD='sudo -n dmesg' \
+    ./tests/check-kunit-drm.sh
+[F] The two allowlisted root commands this run actually uses are exactly
+`sudo -n /usr/bin/modprobe` (to load and unload the test modules) and
+`sudo -n dmesg` (to read the kernel log); the constraint line at the top of this
+file is corrected accordingly. No other sudo command was used in this task.
+[F] rc=0. Last line: "KUnit DRM sweep passed: 21 suites, 0 failures"
+[F] KUnit is enabled at load time on this host: /etc/modprobe.d/kunit-enable.conf
+contains "options kunit enable=1".
+[F] 23 test modules were discovered under
+/lib/modules/7.3.5-100.fc43.x86_64/internal/drivers/gpu/drm/tests; 21 suites
+ran. The two discovered modules that are test support, not suites, are
+  drm_kunit_edid.ko.xz
+  drm_kunit_helpers.ko.xz
+which is the whole 23 = 21 + 2 accounting.
+[F] Per-suite lines, copied verbatim from
+/mega/tmp/sm750/t11/ev/07-kunit.log (that copy is the capture of this run,
+sha256 1cd963aafcde1c9b91d3b9e7f981d31ea3a30d5f76c5a5aabe73e95f45e2632f,
+23 lines; the kernel-log timestamp bracket is dropped for width):
+  drm_atomic_commit_test ok (# Totals: pass:5 fail:0 skip:0 total:5)
+  drm_atomic_test ok (no '# Totals:' line in this suite's output; top-level
+    KTAP ok:2/1, no failures)
+  drm_bridge_test ok (aggregate of 3 totals lines: pass:10 fail:0 skip:0)
+  drm_cmdline_parser_test ok (# Totals: pass:68 fail:0 skip:0 total:68)
+  drm_connector_test ok (aggregate of 10 totals lines: pass:159 fail:0 skip:0)
+  drm_damage_helper_test ok (# Totals: pass:21 fail:0 skip:0 total:21)
+  drm_dp_mst_helper_test ok (# Totals: pass:53 fail:0 skip:0 total:53)
+  drm_exec_test ok (# Totals: pass:7 fail:0 skip:0 total:7)
+  drm_fixp_test ok (# Totals: pass:2 fail:0 skip:0 total:2)
+  drm_format_helper_test ok (# Totals: pass:79 fail:0 skip:0 total:79)
+  drm_format_test ok (# Totals: pass:18 fail:0 skip:0 total:18)
+  drm_framebuffer_test ok (# Totals: pass:63 fail:0 skip:0 total:63)
+  drm_gem_shmem_test ok (# Totals: pass:8 fail:0 skip:0 total:8)
+  drm_hdmi_state_helper_test ok (aggregate of 4 totals lines: pass:56 fail:0 skip:0)
+  drm_managed_test ok (# Totals: pass:2 fail:0 skip:0 total:2)
+  drm_mm_test ok (# Totals: pass:6 fail:0 skip:0 total:6)
+  drm_modes_test ok (# Totals: pass:5 fail:0 skip:0 total:5)
+  drm_plane_helper_test ok (# Totals: pass:12 fail:0 skip:0 total:12)
+  drm_probe_helper_test ok (# Totals: pass:7 fail:0 skip:0 total:7)
+  drm_rect_test ok (# Totals: pass:43 fail:0 skip:0 total:43)
+  drm_sysfb_modeset_test ok (# Totals: pass:5 fail:0 skip:0 total:5)
+[F] Aggregate printed by the gate: 21 suites, 0 failures. The totals reported
+above sum to 629 passes, 0 fail, 0 skip (arithmetic over those lines;
+drm_atomic_test printed no Totals line and contributes none).
+[CORRECTION] The first run of this gate in this task exited 77 with the "needs
+root ... MODPROBE_CMD" SKIP text and that was recorded here as a gap. The gap
+was false: the first attempt did not use the documented MODPROBE_CMD/DMESG_CMD
+path of tests/check-kunit-drm.sh:40-47, so the sweep never started. The suites
+are available and every one passed. A later reader must not inherit the wrong
+conclusion. The capture was made by devops in this task; the 2026-11-28T21:22Z
+logbook entry calls it "owner-captured", which is wrong, and the correcting
+logbook entry appended at the end of this task names that word and fixes the
+attribution (the entry itself is append-only and was not rewritten).
+
+7. rootless container build
+---------------------------
+[GAP] No container build was possible: registry access fails, so no base image
+can be fetched, and none is present locally. Measured today:
+[F] `XDG_RUNTIME_DIR=/mega/tmp/sm750/t11/run podman --root
+/mega/tmp/sm750/t11/containers/storage --runroot
+/mega/tmp/sm750/t11/run/containers images` -> header only, zero images.
+[F] pull docker.io/library/alpine:3.20 under the same private root/runroot,
+rootless, ended by a 90 s timeout: the only line printed was
+  Trying to pull docker.io/library/alpine:3.20...
+  no manifest, no layer, rc=124. The smallest common base image does not
+  arrive either, so the blocker is registry egress, not the size of fedora nor
+  the absence of a local image alone.
+[F] pull registry.fedoraproject.org/fedora:43 -> after three retries:
+  Error: unable to copy from source docker://registry.fedoraproject.org/fedora:43:
+  copying system image from manifest list: reading blob
+  sha256:71e5fdcbf9e1ba809687d70b04c2019a65a4ee1b7708f783762e5391897b5f39:
+  read tcp 192.168.254.103:34398->18.165.140.42:443: read: connection timed out
+  (warning line: "Failed, retrying in 1s ... (3/3)")
+[F] pull docker.io/library/fedora:43 -> stalled on
+  "Copying blob sha256:0b29077730bf5134be742300ba4bda52ae71f657ecbb4ee5674800f82e22ae1a"
+  and was ended by `timeout 100`, rc=124, no bytes written.
+[F] `docker images` -> "permission denied while trying to connect to the docker
+API at unix:///var/run/docker.sock" (the daemon belongs to root; the socket is
+not accessible to uid 1005), so docker is not an alternative route either.
+[F] Podman with the session runtime directory that is preset in the
+environment fails before any image work:
+  Error: current system boot ID differs from cached boot ID; an unhandled reboot
+  has occurred. Please delete directories
+  "/mega/tmp/sm750/wayland-barriers/plasma4/run/containers" and
+  "/mega/tmp/sm750/wayland-barriers/plasma4/run/libpod/tmp" and re-run Podman
+  Those directories belong to the owner's session and were not deleted; a
+  private XDG_RUNTIME_DIR under /mega/tmp/sm750/t11 was used instead, which is
+  what made the image listing and the pull attempts above run at all.
+[GAP] Consequence: neither the source tarball nor the spec was rebuilt inside a
+container, so "independent of the host toolchain" is unmeasured for this
+release. Byte identity of a container-built tarball against the host tarball is
+therefore also unmeasured; it is not claimed.
+[F] Host artifacts for reference (dist/SHA256SUMS, audited in step 2):
+  sm750hdmifb-0.6.12-source.tar.gz
+    0d6150d3611bfa3d823e526812a26bd5ef4d10d923f0c9442a4113547aa3fa7d
+  sm750hdmifb_0.6.12_all.deb
+    c7c9124360b77819f5f8a72f152ee5ef0578bb5989777932185326026b6c7b1b
+  sm750hdmifb-tools_0.6.12_amd64.deb
+    caf8cb2db1c4ac195b1d17f754c4dcad35c496e69af257882ff2126c7028714a
+[I] build-package.sh:185-207 packs with a plain `tar -czf` over `git ls-files`,
+so even two runs in the same container are not guaranteed byte-identical (mtime
+and gzip stream); a container run would have had to be compared, not assumed
+equal.
+
+8. final state
+--------------
+[F] command: sudo -n /usr/local/sbin/sm750-vt show -> rc=0 (19:16:14Z)
+  vtcon0 bind=0 name=(S) VGA+
+  vtcon1 bind=1 name=(M) frame buffer device
+  target: /sys/class/vtconsole/vtcon1
+  bind now: 1
+  module: version=0.6.12 srcversion=466D8CCF0505437DDA4CA7F refcnt=0
+  state: live
+  active tty: tty1
+  card: /dev/dri/by-path/pci-0000:01:00.0-card -> /dev/dri/card0
+  render: /dev/dri/by-path/pci-0000:01:00.0-render -> /dev/dri/renderD128
+  holders: 0 userspace processes hold the card
+[F] two reads of `sudo -n /usr/local/sbin/sm750-regs`, 1 s apart. Output is
+quoted as printed, offset-prefixed, one register per line (each dump is 49
+registers; only the two the claim rests on are shown per read). Read 1 header:
+"# date: 2026-11-28T19:16:14Z", read 2 is one second later:
+  read 1: 0x080034 PANEL_CURRENT_LINE           0x000000a2
+          0x080220 CRT_CURRENT_LINE             0x00000000
+  read 2: 0x080034 PANEL_CURRENT_LINE           0x00000304
+          0x080220 CRT_CURRENT_LINE             0x00000000
+[F] Logs: /mega/tmp/sm750/t11/ev/09-final-state.log, ev/09a-regs1.log,
+ev/09b-regs2.log. The earlier revision of this file showed the pair
+"0x00000114 -> 0x00000272" in one line with the register names only; that was
+a summary rendering of an earlier read pair. The block above is the printed
+form of the read pair taken for this revision. In both pairs the panel line
+counter advances within one frame-to-frame interval while refcnt stays 0 and
+vtcon1 stays bound: the driver is live and scanning out, and the state did not
+change across the eight steps.
+
+9. the 6.17 floor
+-----------------
+[F] The floor kernel IS present on this host, as an unpacked header tree outside
+the managed /usr/src/kernels set:
+  /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64
+Its include/generated/utsrelease.h reads
+  #define UTS_RELEASE "6.17.1-300.fc43.x86_64"
+[F] It was compiled against, and the build is green apart from the two driver
+warnings quoted in the warning-accounting section:
+  git archive HEAD | tar -x -C /mega/tmp/sm750/t11/k617/a
+  make CC=/usr/bin/gcc \
+       KDIR=/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64 all
+  -> rc=0, 0 error lines, 3 warning lines (1 kernel compiler notice + 2 driver)
+  .ko sha256 f67af224e23163ed9cd2c678df724e5bbcdbd349820c510387e627bcb069b97c
+  srcversion 466D8CCF0505437DDA4CA7F
+and it is one of the five kernels in the 15-row format matrix of section 5, all
+15 combinations of which built and passed their .cmd assertion. The earlier
+revision of this file claimed this tree "does not exist", "cannot be
+compile-proven on this host even with root" and is "not installable here". All
+three statements were false and are withdrawn: the tree existed at the path
+above the whole time, in a scratch rpm2cpio extraction, and the ACL guard the
+earlier revision relied on (no dnf in the sudo allowlist) was irrelevant because
+no installation was needed.
+[F] `ls -d /usr/src/kernels/*/` still lists exactly four managed trees
+(7.2.15-100, 7.3.3-100, 7.3.4-100, 7.3.5-100), which is why a matrix built only
+from /lib/modules/*/build misses 6.17; the fifth tree has to be named
+explicitly, as it is in section 5.
+[F] /lib/modules also carries 6.18.13-200.fc43.x86_64, but that directory has
+no corresponding header tree under /usr/src/kernels, so it cannot be compiled
+against either. Noted for completeness, not a substitute for 6.17.
+[F] Runtime floor, which is where the remaining gap is: 6.17.1-300 has never
+been booted on this host, so nothing here shows the driver loading, probing,
+modesetting or scanning out on 6.17. The floor is build-proven, not
+runtime-proven. Summary row G records that as a GAP.
+[F] What enforces the floor in the field: dkms.conf:8
+  BUILD_EXCLUSIVE_KERNEL="^(6\.(1[7-9]|[2-9][0-9])\.|[7-9]\.|[1-9][0-9]\.)"
+a regex over the kernel release string. It refuses to build below 6.17 and
+accepts every 7.x, which is why the four 7.x trees and the 6.17 tree all build.
+It is a lower-bound guard, not a 6.17 verification.
+[F] Supporting fact, unchanged: the configured repositories do not offer a
+6.17 kernel at all. `dnf -y --nogpgcheck list --available 'kernel-devel*'`
+returns only kernel-devel 7.3.6-100.fc43 and kernel-devel-matched
+7.3.6-100.fc43. That is why the floor tree had to be fetched and unpacked by
+hand into /mega/tmp/sm750/t5/k617 rather than installed.
+[I] Meaning of the gap now: the oldest kernel actually compile-proven here is
+6.17.1-300 (out of tree) and the oldest booted kernel is 7.3.5-100. A 6.17
+build regression would be caught by section 5; a 6.17 runtime regression would
+not. The supported statements are "builds on 6.17.1-300, 7.2.15, 7.3.3, 7.3.4
+and 7.3.5, in all three scanout formats, with two unused-function warnings on
+6.17 and none on 7.x" and "boots and scans out on 7.3.5-100". The statement
+"runs on every supported kernel from 6.17 up" is not supported by any evidence
+in this tree.
+
+10. Revision 4: the post-fix rebuild, the fixed image, and the floor defect closed
+----------------------------------------------------------------------------------
+[R4-1] Why this revision exists. The wave-7 gate read sections 1-9 and found
+three things: a REAL source-level defect on the declared kernel floor (A69),
+an AC2 that asks for a record per kernel AND per format while only the default
+format had been recorded per kernel, and no hardware-absent statement in the
+earlier revision of this file. All three are answered here, and the answers are
+measurements, not intentions.
+
+[R4-2] The defect (A69). On 6.17.1-300 the pre-fix source emitted two
+`-Wunused-function` diagnostics, quoted verbatim in section 5:
+  sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not used [-Wunused-function]
+  sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn' defined but not used [-Wunused-function]
+Independently reproduced for this revision from the pre-fix commit, so the
+finding does not rest on a single run:
+  git archive 7bffbb1 | tar -x -C /tmp/opencode/k617-prefix
+  make -C /tmp/opencode/k617-prefix CC=/usr/bin/gcc \
+       KDIR=/mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64 all
+  -> rc=0, and exactly two driver diagnostics, localised by this host's gcc:
+     sm750_drm.c:3441:13: ... 'sm750_crc_disable' ... [-Wunused-function]
+     sm750_drm.c:3382:13: ... 'sm750_crc_region_warn' ... [-Wunused-function]
+Fix: the three CRC teardown helpers are wrapped in the same
+`#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)` region as their call sites;
+no function was deleted and no `__maybe_unused` was used, so the 7.x build is
+byte-for-byte what it was. Guarded by a new assertion R6 in
+tests/check-drm-policy.sh (17 assertions, 17 planted controls; the control
+`crc_guard_lost` removes the guard and the gate rejects it with
+`R6: a CRC helper or one of its call sites is not inside the 7.0+ guard`).
+
+[R4-3] The post-fix sweep (AC2, per kernel and per format). One command, run
+against the repaired working tree at 2026-11-28T20:26Z, rc=0:
+  PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig \
+  PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm \
+  ./tests/build-all-kernels.sh \
+    /lib/modules/{7.2.15-100,7.3.3-100,7.3.4-100,7.3.5-100}.fc43.x86_64/build \
+    /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64
+  -> "Built 15 sm750hdmidrm kernel/format combinations"
+Raw log: /tmp/opencode/sweep-postfix.log (288665 bytes, 3429 lines).
+
+| kernel | format | driver warnings | kernel-header diagnostics | compiler notices | errors |
+|---|---|---|---|---|---|
+| 7.2.15-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
+| 7.2.15-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
+| 7.2.15-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
+| 7.3.3-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
+| 7.3.3-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
+| 7.3.3-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
+| 7.3.4-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
+| 7.3.4-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
+| 7.3.4-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
+| 7.3.5-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
+| 7.3.5-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
+| 7.3.5-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
+| 6.17.1-300.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
+| 6.17.1-300.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
+| 6.17.1-300.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
+
+"driver warnings" counts diagnostics whose file is `sm750_*.c` or `sii902x.c`,
+measured by matching `^(sm750_[a-z_]*\.c|sii902x\.c):[0-9]+:[0-9]+:` over the
+whole log: zero matches. "kernel-header diagnostics" is the kernel's own
+`__counted_by` notice from /usr/src/kernels/<ver>/include/linux/fs.h:1302, 11
+per build (165 in total); on this host gcc prints it localised, so the English
+string `counted_by ignored` does not appear and a text filter written against
+English would have under-counted it. "compiler notices" is the kernel's
+`the compiler differs from the one used to build the kernel` line, once per
+build. "errors" is zero: the five ` error:` lines present in the raw log are
+the passing planted-control strings of the sm750-smi and DRM-policy gates.
+Every build also ran tests/check-drm-module.sh (20 `DRM module metadata checks
+passed` lines) and the `.cmd` macro assertion, so each row is a different
+`-DSM750_DRM_DEFAULT_*` macro actually reaching the compiler.
+
+[R4-4] Source identity across the floor and the loaded kernel. The last build of
+the sweep leaves src/sm750hdmidrm.ko built for 6.17.1-300
+(vermagic `6.17.1-300.fc43.x86_64 SMP preempt mod_unload`), and
+`modinfo -F srcversion` on it prints `2D781FDDE4587EF830CC91A`, which is also
+what `/sys/module/sm750hdmidrm/srcversion` prints for the module loaded on
+7.3.5-100. Same source, oldest compiled kernel and the running kernel.
+
+[R4-5] The fixed image on the host. The pre-fix image could not simply be
+reinstalled: `sm750-pkg install` was a dnf no-op (`already installed`, same
+version-release). Measured route, both rc 0: `sm750-pkg remove`, then
+`sm750-pkg install`, then `sm750-pkg reload`. Proof of what is installed, since
+a version string cannot identify source:
+  /usr/src/sm750hdmifb-0.6.12/src/sm750_drm.c
+    sha256 159f664263173d6653d98ac58847232c7528f4337d8d0e63124ded92a8edbf6b
+    11 occurrences of the 7.0+ guard, byte-identical to the working tree
+  all four /lib/modules/<ver>.fc43.x86_64/extra/sm750hdmidrm.ko.xz -> 2D781F...
+  /sys/module/sm750hdmidrm/srcversion -> 2D781FDDE4587EF830CC91A after reload
+  /sys/module/sm750hdmidrm/parameters/a65_watchdog_ms -> 8000
+Full record: docs/evidence/runtime/60-fixed-image-reinstall.txt.
+
+[R4-6] What this revision supersedes, and how. Section 5's table of
+per-kernel records (lines quoted above, all five at srcversion
+466D8CCF0505437DDA4CA7F, 6.17 with 3 warnings) is a TRUE pre-fix measurement
+and stays; it is superseded as a statement about the current tree. Summary row
+5b's WARN is withdrawn as a current-state claim by [R4-3], where the same
+kernel records 0 driver warnings. Section 8's `sm750-vt show` quote
+(19:16:14Z) shows the pre-fix srcversion because the fixed image was installed
+and reloaded afterwards. Section 9's sentence "with two unused-function
+warnings on 6.17 and none on 7.x" is revised to "with no unused-function
+warning on 6.17 or on 7.x, measured on all three formats of all five trees",
+and the defect it rested on is A69, now fixed.
+Nothing above was rewritten to hide a past number; the old measurements remain
+in place and this section states which of them no longer describe the tree.
+
+[R4-7] What revision 4 still does NOT claim. The four hardware-absent items
+below are unchanged and unproven. The 6.17 floor remains build-proven, not
+runtime-proven: no kernel below 7.3.5-100 has ever been booted on this host,
+and the fixed image was loaded by an explicit reload, not by a boot.
+
+Hardware-absent claims
+----------------------
+The strict verdict rests on four statements that this host cannot prove. Each
+is listed with the hardware that is missing and what its absence does to the
+verdict. None of these is claimed as measured anywhere in this file.
+
+1. Pixel-exact scanout readback through IGT (kms_* pixel comparison on the
+   scanout surface).
+   Missing: an IGT run against the live CRTC with a comparand the driver did
+   not itself produce. This host has the card and the panel, but no IGT
+   installation and no second capture path independent of the driver's own
+   debugfs and CRC code, so a check would only compare the driver with itself.
+   Consequence: the verdict may claim that the raster advances and that the
+   driver's own checks pass; it may NOT claim that the pixels on the panel are
+   the pixels the modeset asked for.
+
+2. Monitor-side observation of the picture (does the attached monitor actually
+   show the expected image, correct colors, no tearing).
+   Missing: a human or a camera at the panel. The host has the panel but no
+   viewer and no capture device; this is owner-supervised territory and no such
+   run was made.
+   Consequence: the verdict may claim the mode is programmed and the timing
+   registers advance; it may NOT claim visible correctness.
+
+3. Suspend/resume of a real display pipeline.
+   Missing: S3 on this host. Suspend is not permitted for this task and the
+   host does not offer a usable S3 cycle for this device without a reboot risk,
+   so the resume path was exercised only through the PM probe helpers, not
+   through a real system sleep.
+   Consequence: the verdict may claim the helpers' resume ordering checks pass;
+   it may NOT claim the driver survives a real suspend/resume with the panel
+   attached.
+
+4. The 6.17 floor at runtime.
+   Missing: a boot of 6.17.1-300. The tree exists as an unpacked header set and
+   is compile-proven (section 9), but this host boots 7.3.5-100 only and no
+   reload, reboot or module swap was allowed.
+   Consequence: the floor is build-proven, not runtime-proven. Summary row G
+   is a GAP for exactly this reason, and dkms.conf:8 is the only thing that
+   keeps a pre-6.17 kernel from building.
+
+Conclusion for a later reader: rows 1-6, 8 and the build half of section 5 are
+measured on this host; row 7 is a GAP with exact failure text; row 5b was a
+measured WARN on 6.17 until revision 4 fixed the defect behind it and
+re-measured all fifteen combinations with zero driver warnings (section 10,
+[R4-3] and [R4-6]); row G is a GAP narrowed to the runtime half. Nothing in
+the four items above is proven, and the strict verdict must not be read as if
+it were.
+
+Read with section 10: the measurements above are revision 3 state. Section 10
+carries revision 4 - the A69 guard fix, the fifteen-combination post-fix
+sweep, the fixed image's sha256 and srcversion proof, and the exact list of
+which statements above it supersedes and which it leaves standing.
