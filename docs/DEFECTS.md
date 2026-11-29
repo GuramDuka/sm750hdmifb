@@ -152,7 +152,8 @@ after (working tree) form of every fixed item. All logs were produced unprivileg
 | A67 | S4 | The `pm_probe` helper reported `verdict: FAIL: no "pm probe:" result line in the log` on a cycle that had in fact succeeded: the driver reports a single command with the callback's own return code (`pm probe: suspend returned %d`) but reports `cycle` with one combined line (`pm probe: cycle suspend ok, resume ok`), and the helper's success patterns only knew the single-command form. Two more defects sat in the same block: `if ! printf ... >"$ATTR"; then rc=$?` stored 0 unconditionally, and the cycle depth check grepped for `pm probe: resume returned 0`, a line `cycle` never writes, so a passing verdict would have been overwritten by a second failure | fixed | `tools/sm750-pm-probe.sh` matches per command (suspend|resume on `returned 0`, cycle on the combined line), detects failure by `cycle suspend failed:`, `resume failed:` or `returned <n>`, and captures the write status from the write itself; `tests/check-pm-probe.sh` section k now pins the three driver result literals and the two failure fragments against `src/sm750_drm.c`, so a drift in either file fails the gate instead of turning a healthy run red at three in the morning. A pass is still not a system sleep: evidence 49 is the measurement that counts | `docs/evidence/runtime/50-pm-probe-cycle.txt` |
 | A68 | S4 | The static gate treated every newly installed kernel tree as new findings, so a green tree turned red without a code change. `tests/static/baseline/smatch.txt` keys each fingerprint on the kernel release (`<count> <release> <tool> <file> <function>`), and the gate compared one tree's counts against the whole baseline: after 7.3.5-100 was installed, `make CC=/usr/bin/gcc KDIR=/usr/src/kernels/7.3.5-100.fc43.x86_64 static` exited 2 with `static gate: FAIL` and `NEW smatch findings beyond the recorded baseline:` listing five `warn: shift has higher precedence than mask` warnings - `sii902x.c:843` in `sii902x_begin_control()` and `sm750_drm.c:1816`, `:1828`, `:1830`, `:1838` in `sm750_dma_init()` - that `docs/STATIC-ANALYSIS.md` ST-05..ST-09 already triage as `GENMASK_TYPE()` macro noise inside `DMA_BIT_MASK`, `GENMASK_ULL` and `GENMASK`. The documented cure `--update` was worse than the defect: it `cp`s the counts file over the baseline and drops every other tree, so the next kernel would re-open the same failure | fixed | `tests/check-static.sh` compares per tree: `tree_tools`/`is_tree_tool()` split the baseline by release, each tool is `comm -13`-ed against its own tree's counts (`:326-419`), a tree with no baseline line fails with `no baseline for kernel tree <version>: run ./tests/check-static.sh --update-kernel` (`:405`), and a genuine new finding still fails with `NEW <tool> findings beyond the recorded baseline for kernel tree <key>` (`:413`). The new `--update-kernel` merges only the analysed tree and prints the tree and the line count, while `--update` keeps its full-rewrite behaviour (`:59-66`); the baseline now carries 7.3.4-100 and 7.3.5-100 with counts 1 and 4 for the two files. Measured: `static gate: PASS` on 7.3.5-100 with `sparse[...]: exit 0, 0 warning(s)` and `smatch[...]: exit 0, 5 finding(s)`. Guards: the missing-baseline message fires only when the tree actually reports findings, and a copied tree with the 7.3.5 sii902x line removed fails while the identical 7.3.4 line is present, so one tree cannot mask another. Note `make` maps any failing recipe to exit 2, so `make static` can never return 1 - the gate script itself returns 1 | `docs/static/` baseline, `docs/STATIC-ANALYSIS.md` (baseline format, `### A new kernel tree`, ST-05..ST-09) |
 | A69 | S3 | On the declared kernel floor 6.17.1-300 the driver emitted two `-Wunused-function` diagnostics: `sm750_crc_region_warn` and `sm750_crc_disable` were defined outside any version guard while their only call sites sat inside the region opened by `#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`, so on 6.17 the callers were preprocessed out and the helpers compiled unreferenced. Found by the wave-7 gate of the strict-production plan, which rejected the claim "6.17 builds with no driver warning". Reproduced independently from the pre-fix commit `7bffbb1`: `gcc 15.3.1` reported `sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not used [-Wunused-function]` and `sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn' defined but not used [-Wunused-function]`, rc 0, in all three scanout formats. Not a build failure and no error line, but a real source-level defect that a stricter `-Werror` toolchain would turn into one | fixed | `src/sm750_drm.c:3376-3377` comment plus guard before `sm750_crc_region_warn`, `:3437` guard before `sm750_crc_stop`/`sm750_crc_disable` and its `#endif` at `:3451`; the guards wrap the helpers in the same region as their call sites (`:3584`, `:3638`), no function was deleted and no `__maybe_unused` was used so the 7.x object is unchanged. Guarded by assertion R6 in `tests/check-drm-policy.sh` (17 assertions, 17 planted controls; control `crc_guard_lost` strips a guard and the gate rejects it with `R6: a CRC helper or one of its call sites is not inside the 7.0+ guard`). Post-fix sweep, 5 kernels x 3 formats, rc 0, `Built 15 sm750hdmidrm kernel/format combinations`, zero driver diagnostics, zero kernel-header notices on every row, and only the kernel's own `the compiler differs` note on the three 6.17.1-300 builds; the raw log is recorded in the tree as `docs/evidence/builds/33-kernel-sweep-postfix-gcc.log` | evidence: `docs/evidence/strict/02-regression-matrix.txt` section 5 (the pre-fix diagnostics and their localisation) and section 10 revision 4 ([R4-2] the reproduction from `7bffbb1`, [R4-3] the fifteen-combination post-fix table, [R4-4] srcversion `2D781FDDE4587EF830CC91A` shared by the 6.17 build and the loaded module), `docs/evidence/runtime/60-fixed-image-reinstall.txt` (the fixed payload actually installed), `tests/check-drm-policy.sh` R6 |
-| A70 | S4 | The soak helper classified its whole gate log, so the lines a passing planted control prints (`negative control ...: rejected: FAIL: ...`, dozens in every healthy `make check` sweep) were read as gate failures: the `gates-recorded` criterion could never pass on a real host, which blocked the 24-48 h soak. Found while writing the gate file for the first T12 run. Two related defects surfaced with it: `tests/check-soak-helper.sh` never passed `--gates`, so its fixtures read the host default `/mega/tmp/sm750/soak/last-gate-results.txt` and inherited host state, and the gate printed `soak helper checks passed` before testing its own failure count, so a red run announced success (`FAIL gates-recorded: 3 sample(s) read gates=FAIL, 0 sample(s) had no gate log`) | fixed | `tools/sm750-soak.sh:gates_sample()` classifies `scan=$(grep -vE 'rejected:' "$GATES" 2>/dev/null || :)` - a rejected control is a gate passing - and still reads `FAIL|FAILED|ERROR|Traceback` first, so a real failure is not filtered away. `tests/check-soak-helper.sh` writes its own `gates.log` in the fixture (one passed line, one rejected negative control, one rejected planted control), passes `--gates` at every invocation, asserts that a rejected control leaves the gates column `PASS`, and adds a planted control in the inverse direction: a log carrying `FAIL: drm-policy: the CRC guard is unpinned` must fail the run with `gates-recorded`. The success line now prints only after the failure count is zero, and a failing run prints `soak helper checks FAILED (...)` on stderr and exits 1 | guards: `tests/check-soak-helper.sh` (177 assertions, 19 planted controls), invoked from `make check` through `tests/check-drm-policy.sh`, so the documented count of 18 recipe commands is unchanged | evidence: `docs/ROOT-ACTIONS.md` section 3.18 (the helper and its unprivileged read set) |
+| A70 | S4 | The soak helper classified its whole gate log, so the lines a passing planted control prints (`negative control ...: rejected: FAIL: ...`, dozens in every healthy `make check` sweep) were read as gate failures: the `gates-recorded` criterion could never pass on a real host, which blocked the 24-48 h soak. Found while writing the gate file for the first T12 run. Two related defects surfaced with it: `tests/check-soak-helper.sh` never passed `--gates`, so its fixtures read the host default `/mega/tmp/sm750/soak/last-gate-results.txt` and inherited host state, and the gate printed `soak helper checks passed` before testing its own failure count, so a red run announced success (`FAIL gates-recorded: 3 sample(s) read gates=FAIL, 0 sample(s) had no gate log`) | fixed | `tools/sm750-soak.sh:gates_sample()` classifies `scan=$(grep -vE 'rejected:' "$GATES" 2>/dev/null || :)` - a rejected control is a gate passing - and still reads `FAIL|FAILED|ERROR|Traceback` first, so a real failure is not filtered away. `tests/check-soak-helper.sh` writes its own `gates.log` in the fixture (one passed line, one rejected negative control, one rejected planted control), passes `--gates` at every invocation, asserts that a rejected control leaves the gates column `PASS`, and adds a planted control in the inverse direction: a log carrying `FAIL: drm-policy: the CRC guard is unpinned` must fail the run with `gates-recorded`. The success line now prints only after the failure count is zero, and a failing run prints `soak helper checks FAILED (...)` on stderr and exits 1 | guards: `tests/check-soak-helper.sh` (203 assertions, 20 planted controls), invoked from `make check` through `tests/check-drm-policy.sh`, so the documented count of 18 recipe commands is unchanged | evidence: `docs/ROOT-ACTIONS.md` section 3.18 (the helper and its unprivileged read set) |
+| A71 | S4 | `tools/sm750-soak.sh status DIR` could not report on a running chunk: the command required `verdict.json` and exited 1 with `verdict.json is missing; is that a finished run?` for any soak that had not finished, which is exactly the case the documented workflow asks for. `docs/ROOT-ACTIONS.md` section 3.18 tells the owner to run `status` between the six-hour blocks, so the progress check failed precisely when it was needed, and a mistyped path also returned 1, which collides with the exit code that means "the soak did not pass". Found within a minute of starting chunk 1 of T12 | fixed | `status_cmd()` keeps the finished-run path byte-for-byte and falls back to a progress block built from the atomic `state.json` when `verdict.json` is absent: schema, budget, observed, elapsed and longest-block seconds, one line per session with id, boot id, start, end and end reason, whether a session is still open, the gap count and the number of the latest sample. A live chunk prints that block, then `in progress`, and exits 0. A directory holding neither file exits 2 and names both, because a wrong path is operator error and never a verdict. The state file is renamed into place and `samples.tsv` is append-only, so a live chunk is read without a lock and without a JSON parser: one `sed` helper, one `awk` pass | guards: `tests/check-soak-helper.sh` (203 assertions, 20 planted controls) - static arm `h.` pins the dispatch, the progress block, `in progress`, the observed and budget seconds and the neither-file message, and the runtime arm starts a 20 s run, asserts there is no `verdict.json`, reads the live status, checks a missing directory for exit 2 and an unchanged finished run for exit 0 or 1; control `status-no-progress` removes `status_progress` and is rejected | evidence: `docs/ROOT-ACTIONS.md` section 3.18, `docs/evidence/soak/` |
 
 ## Deferred and accepted items in detail
 
@@ -2125,7 +2126,7 @@ unpinned` must fail the run with `gates-recorded`. The success line moved
 behind the failure test, and a red run now prints
 `soak helper checks FAILED (...)` on stderr before exiting 1.
 
-Gate: `soak helper checks passed (177 assertions, 19 planted controls)`,
+Gate: `soak helper checks passed (203 assertions, 20 planted controls)`,
 invoked from `make check` through `tests/check-drm-policy.sh`, so the
 documented 18 recipe commands do not change. No version bump: helper, gate and
 documentation only, the driver payload is identical to 0.6.12.
@@ -2133,3 +2134,58 @@ documentation only, the driver payload is identical to 0.6.12.
 Evidence: `docs/ROOT-ACTIONS.md` section 3.18 (the helper, its unprivileged
 read set and the gate file the owner refreshes), `tests/check-soak-helper.sh`,
 `tools/sm750-soak.sh`.
+
+### A71 - `status` could not report on a soak that was still running (fixed)
+
+The checkpointed soak exists because the machine cannot stay powered on for a
+continuous day, so the owner runs six-hour blocks and has to be able to look at
+the accumulated evidence between them. `docs/ROOT-ACTIONS.md` section 3.18
+therefore documents `status` as the progress check. The first version of
+`status_cmd()` required `verdict.json`, which only exists once the last block
+has finished, and answered anything else with
+
+```
+sm750-soak: /mega/tmp/sm750/soak/t12/verdict.json is missing; is that a
+finished run?
+```
+
+and exit 1. Two things were wrong with that. The progress check failed in the
+only situation where it matters, and exit 1 there means "the soak did not
+pass", so a mistyped path was indistinguishable from a red verdict. It was
+found a minute after chunk 1 started, by running the documented command against
+the live state directory.
+
+Fix: the finished-run path is unchanged, byte for byte. When `verdict.json` is
+absent the command reads the atomic `state.json` and prints a progress block:
+
+```
+schema .............. 1
+budget_seconds ...... 21600
+observed_seconds .... 1680
+elapsed_seconds ..... 1680
+max_block_seconds ... 1680
+sessions ............ 1
+  session 1: boot 8186d69b-..., start 2026-11-29T15:22:32Z, end null, end_reason null
+open session ........ yes, session 1 has end null
+gaps ................ 0
+latest sample ....... 28
+in progress
+```
+
+then exits 0. A directory holding neither file exits 2 and names both, because
+a wrong path is operator error. No lock and no JSON parser are needed: the
+state file is renamed into place with `mv -f`, and `samples.tsv` is
+append-only, so one `sed` helper reads a scalar and one `awk` pass counts the
+rows.
+
+Gate: `soak helper checks passed (203 assertions, 20 planted controls)`. The
+static arm pins the dispatch and every field of the progress block, the runtime
+arm starts a twenty-second run, asserts that no `verdict.json` exists, reads the
+live status, checks that a missing directory exits 2 without the old
+"finished run" wording, and that a finished run still exits 0 on PASS and 1 on
+a non-PASS verdict. The planted control `status-no-progress` replaces
+`status_progress` with `:` and is rejected. No version bump: helper, gate and
+documentation only, the driver payload is identical to 0.6.12.
+
+Evidence: `docs/ROOT-ACTIONS.md` section 3.18, `tools/sm750-soak.sh`,
+`tests/check-soak-helper.sh`.

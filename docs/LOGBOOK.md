@@ -5643,3 +5643,62 @@ reboots; a single window is no longer required.
 T12 is not closed by this entry. The checkpointed soak has to run: six-hour
 chunks, resume after a reboot, `note-stop` before every planned shutdown. A65
 stays open with a negative reproduction, T13 and T14 remain.
+### 2026-11-29T16:05Z | orchestrator | A71: `status` could not read a soak that was still running
+
+Chunk 1 of the T12 soak started at 15:22:32Z with a budget of 21600 s and a
+sixty-second interval, and the very first progress check failed. `status` is
+what the owner is told to run between blocks, and it answered
+
+```
+sm750-soak: /mega/tmp/sm750/soak/t12/verdict.json is missing; is that a
+finished run?
+```
+
+with exit 1, because `status_cmd()` required `verdict.json`, which only exists
+after the last block. Two separate mistakes sat in one line: the progress check
+worked only when there was no progress to check, and exit 1 - the code meaning
+"the soak did not pass" - was returned for a mistyped path as well.
+
+The fix keeps the finished-run path byte for byte and adds a progress block
+read from the atomic `state.json`, then `in progress`, then exit 0:
+
+```
+schema .............. 1
+budget_seconds ...... 21600
+observed_seconds .... 1680
+elapsed_seconds ..... 1680
+max_block_seconds ... 1680
+sessions ............ 1
+  session 1: boot 8186d69b-..., start 2026-11-29T15:22:32Z, end null, end_reason null
+open session ........ yes, session 1 has end null
+gaps ................ 0
+latest sample ....... 28
+in progress
+```
+
+A directory holding neither file now exits 2 and names both, which is what an
+operator error deserves. No lock and no JSON parser are needed: `state.json` is
+renamed into place with `mv -f` and `samples.tsv` is append-only, so one `sed`
+helper reads a scalar and one `awk` pass counts rows.
+
+- Gate: `soak helper checks passed (203 assertions, 20 planted controls)`, up
+  from 177 and 19. Static arm `h.` pins the dispatch and every field of the
+  progress block; the runtime arm starts a twenty-second run, asserts that no
+  `verdict.json` exists, reads the live status, checks a missing directory for
+  exit 2 without the old wording, and checks that a finished run still exits 0
+  on PASS and 1 on a non-PASS verdict. New control `status-no-progress` replaces
+  `status_progress` with `:` and is rejected.
+- Docs: `docs/ROOT-ACTIONS.md` section 3.18 now states that `status` works
+  mid-chunk and that exit 2 means the directory is wrong, never a verdict;
+  `docs/DEFECTS.md` carries A71 as row and section, taking the ledger to 70 rows
+  and README to "70, from A01 to A71"; `docs/TEST-STRATEGY.md` S32 and the A70
+  row and section quote the new gate counts.
+- Plan of record: decision 40 appended by line-splicing a single `  - "..." `
+  scalar before `assumptions:`, `yaml.safe_load` reads 40 decisions and 14
+  tasks, `git diff --stat` shows one insertion.
+- No version bump: helper, gate, plan and documentation only. The driver
+  payload stays byte-identical to 0.6.12, srcversion `2D781FDDE4587EF830CC91A`.
+
+Chunk 1 was untouched by all of this: read-only status, samples still growing,
+`refcnt` 0, `faults+=0` in every sample. T12 is still open, and T13 and T14
+remain.

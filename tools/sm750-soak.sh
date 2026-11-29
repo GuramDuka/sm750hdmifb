@@ -111,9 +111,12 @@
 # `--outdir DIR` is a documented alias for `--state DIR`.
 #
 # Exit codes:
-#   0  the run finished and its verdict is PASS
+#   0  the run finished and its verdict is PASS, or `status` read a state
+#      directory whose run is still in progress
 #   1  the run finished (or was interrupted) and its verdict is not PASS
-#   2  usage error, or a non-empty state directory without --resume
+#   2  usage error, a non-empty state directory without --resume, or `status`
+#      on a directory that holds neither state.json nor verdict.json (a wrong
+#      directory is an operator error, not a failed soak)
 #   3  environment problem before the first sample: no device directory, no
 #      loaded module, an unusable state directory, or a refused location
 set -eu
@@ -186,8 +189,13 @@ usage: sm750-soak run [--state DIR] [--resume] [--accept-unknown-end]
              (alias --outdir), default /mega/tmp/sm750/soak/<UTC stamp>.
   note-stop  write a planned-stop marker into an active state directory, so
              the running session ends planned.
-  status     print the verdict line and the summary of a run; exit 0 when it
-             is PASS.
+  status     print the verdict line and the summary of a finished run; exit 0
+             when it is PASS, 1 otherwise. A state directory without
+             verdict.json but with state.json (a chunk still running, or a run
+             between chunks) prints a progress block from state.json and the
+             latest sample of samples.tsv, then `in progress`, and exits 0. A
+             directory holding neither file exits 2: that is a wrong path, not
+             a failed soak.
 
 Options:
   --state DIR       persistent state directory. A first chunk creates it; a
@@ -211,7 +219,8 @@ switches a VT, never unshares /dev/input, never starts a graphical server and
 never signals a process. A verdict needs at least two samples: one reading
 cannot separate a transient from a failure.
 
-Exit codes: 0 PASS/complete, 1 not PASS, 2 usage, 3 environment problem.
+Exit codes: 0 PASS/complete or in progress, 1 not PASS, 2 usage or a wrong
+state directory, 3 environment problem.
 EOF
 	exit 2
 }
@@ -506,6 +515,15 @@ evaluate() {
 }
 json_str() {
 	printf '"%s"' "${1:-}"
+}
+
+# json_num FILE KEY - the first integer value of KEY in FILE, or `unknown` when
+# the key is absent or the file is unreadable. state.json is one flat key per
+# line, so a first match is enough and no JSON parser is needed.
+json_num() {
+	v=$(sed -n "s/.*\"$2\": \([0-9][0-9]*\).*/\1/p" "$1" 2>/dev/null |
+		head -n 1) || v=
+	printf '%s' "${v:-unknown}"
 }
 
 # write_state - rewrite state.json atomically. The JSON is built into a
@@ -806,24 +824,69 @@ parse_run_opts() {
 	return 0
 }
 
+# status_progress DIR - the progress block for a state directory whose run has
+# not written verdict.json yet, so `status` is usable between chunks. It reads
+# state.json and the tail of samples.tsv only; both are safe to read while a
+# chunk appends (state.json is renamed into place, samples.tsv is append-only).
+status_progress() {
+	dir=$1
+	st=$dir/state.json
+	printf 'schema .............. %s\n' "$(json_num "$st" schema)"
+	printf 'budget_seconds ...... %s\n' "$(json_num "$st" budget_seconds)"
+	printf 'observed_seconds .... %s\n' "$(json_num "$st" observed_seconds)"
+	printf 'elapsed_seconds ..... %s\n' "$(json_num "$st" elapsed_seconds)"
+	printf 'max_block_seconds ... %s\n' "$(json_num "$st" max_block_seconds)"
+	awk '
+	/"id": .*"boot_id":/ {
+		line = $0
+		id = line; sub(/.*"id": /, "", id); sub(/,.*/, "", id)
+		boot = line; sub(/.*"boot_id": "/, "", boot); sub(/".*/, "", boot)
+		start = line; sub(/.*"start": "/, "", start); sub(/".*/, "", start)
+		end = line; sub(/.*"end": /, "", end); sub(/,.*/, "", end)
+		why = line; sub(/.*"end_reason": /, "", why); sub(/,.*/, "", why)
+		gsub(/"/, "", end)
+		gsub(/"/, "", why)
+		n++
+		shown[n] = sprintf("  session %s: boot %s, start %s, end %s, end_reason %s", id, boot, start, end, why)
+		if (end == "null") openid = id
+	}
+	END {
+		printf "sessions ............ %d\n", n + 0
+		for (i = 1; i <= n; i++) print shown[i]
+		printf "open session ........ %s\n", (openid == "" ? "no" : "yes, session " openid " has end null")
+	}' "$st" 2>/dev/null || true
+	gaps=$(grep -c -F '"reason": "between-sessions"' "$st" 2>/dev/null) || gaps=0
+	printf 'gaps ................ %s\n' "${gaps:-0}"
+	last=$(tail -n 1 "$dir/samples.tsv" 2>/dev/null | cut -f 1) || last=
+	case ${last:-} in
+	'' | '#'*) last=none ;;
+	esac
+	printf 'latest sample ....... %s\n' "$last"
+}
+
 status_cmd() {
 	dir=${1:-}
 	[ -n "$dir" ] || usage
-	[ -r "$dir/verdict.json" ] || {
-		echo "$PROG: $dir/verdict.json is missing; is that a finished run?" >&2
-		exit 1
-	}
-	line=$(grep -F '"verdict":' "$dir/verdict.json" 2>/dev/null | head -n 1) ||
-		line=
-	[ -n "$line" ] || line='  "verdict": "unknown"'
-	printf '%s\n' "$line" | sed 's/^[[:space:]]*//'
-	if [ -r "$dir/summary.txt" ]; then
-		sed 's/^/  /' "$dir/summary.txt"
+	if [ -r "$dir/verdict.json" ]; then
+		line=$(grep -F '"verdict":' "$dir/verdict.json" 2>/dev/null | head -n 1) ||
+			line=
+		[ -n "$line" ] || line='  "verdict": "unknown"'
+		printf '%s\n' "$line" | sed 's/^[[:space:]]*//'
+		if [ -r "$dir/summary.txt" ]; then
+			sed 's/^/  /' "$dir/summary.txt"
+		fi
+		case $line in
+		*'"PASS"'*) exit 0 ;;
+		*) exit 1 ;;
+		esac
 	fi
-	case $line in
-	*'"PASS"'*) exit 0 ;;
-	*) exit 1 ;;
-	esac
+	if [ -r "$dir/state.json" ]; then
+		status_progress "$dir"
+		printf 'in progress\n'
+		exit 0
+	fi
+	echo "$PROG: $dir holds neither state.json nor verdict.json; pass the state directory of a soak run, not a guess" >&2
+	exit 2
 }
 
 note_stop_cmd() {

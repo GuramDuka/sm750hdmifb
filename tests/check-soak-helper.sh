@@ -19,6 +19,10 @@
 # constructs is planted into a copy of the helper and the static arm must
 # reject the copy with a non-zero exit status and a message on stderr.
 #
+# `status` is checked three ways: a chunk still running must print its progress
+# block and exit 0, a directory holding neither file must exit 2, and a
+# finished run must keep its verdict line and its exit status unchanged.
+#
 # Usage:
 #   ./tests/check-soak-helper.sh              full gate
 #   ./tests/check-soak-helper.sh --single F   static arm on one file, exit 1
@@ -211,6 +215,34 @@ check_static() { # check_static FILE
 		"g: --accept-unknown-end must set the override"
 	has "$code" 'firstref[sid]' \
 		"g: the refcount baseline must be per session"
+
+	# h. `status` must read a chunk that is still running, not only a finished
+	# run: ROOT-ACTIONS 3.18 tells the owner to run it between chunks, which is
+	# exactly when verdict.json does not exist yet.
+	has "$code" '[ -r "$dir/verdict.json" ]' \
+		"h: status must dispatch on the finished-run verdict file"
+	has "$code" '[ -r "$dir/state.json" ]' \
+		"h: status must fall back to state.json while the run is in progress"
+	has "$code" 'status_progress "$dir"' \
+		"h: an in-progress state dir must print a progress block"
+	has "$code" 'in progress' \
+		"h: an in-progress state dir must say so and exit 0"
+	has "$code" 'observed_seconds' \
+		"h: the progress block must print observed_seconds"
+	has "$code" 'budget_seconds' \
+		"h: the progress block must print budget_seconds"
+	has "$code" 'elapsed_seconds' \
+		"h: the progress block must print elapsed_seconds"
+	has "$code" 'max_block_seconds' \
+		"h: the progress block must print max_block_seconds"
+	has "$code" 'end_reason' \
+		"h: the progress block must print each session end reason"
+	has "$code" 'samples.tsv' \
+		"h: the progress block must read the latest sample number"
+	has "$code" 'open session' \
+		"h: the progress block must say whether a session is open"
+	has "$code" 'holds neither state.json nor verdict.json' \
+		"h: a directory with neither file must name both files, not blame the soak"
 	return 0
 }
 
@@ -332,6 +364,7 @@ repl = {
     "no-accept": ('ACCEPT_UNKNOWN=1', 'ACCEPT_UNKNOWN=0'),
     "global-refcount": ('firstref[sid]', 'firstref[0]'),
     "gap-coverage": ('complete + 0 == 1', '1 == 1'),
+    "status-no-progress": ('status_progress "$dir"', ':'),
 }
 if mode in repl:
     old, new = repl[mode]
@@ -718,6 +751,76 @@ rc=$?
 [ "$(verdict_of "$ub")" = PASS ] && ok ||
 	fail "unknown end: --accept-unknown-end must clear INCOMPLETE to PASS"
 
+# `status` must read a chunk that is still running. ROOT-ACTIONS 3.18 tells the
+# owner to run it between chunks, and that is exactly when verdict.json does
+# not exist: the check that is needed most must not fail then.
+"$helper" run --root "$root" --state "$scratch/progress" --duration 20 \
+	--interval 1 --gates "$root/gates.log" >/dev/null 2>&1 &
+prog_pid=$!
+sleep 3
+[ -r "$scratch/progress/verdict.json" ] &&
+	fail "status in progress: the fixture window must still be running"
+prog_out=$("$helper" status "$scratch/progress" 2>&1)
+prog_rc=$?
+kill -TERM "$prog_pid" 2>/dev/null
+wait "$prog_pid" 2>/dev/null
+[ "$prog_rc" -eq 0 ] && ok ||
+	fail "status in progress: a live state dir must exit 0, saw $prog_rc, said '$prog_out'"
+case $prog_out in
+*observed_seconds*) ok ;;
+*) fail "status in progress: the progress block must print observed_seconds, saw '$prog_out'" ;;
+esac
+case $prog_out in
+*budget_seconds*20*) ok ;;
+*) fail "status in progress: the progress block must print the stored budget 20, saw '$prog_out'" ;;
+esac
+case $prog_out in
+*'in progress'*) ok ;;
+*) fail "status in progress: the progress block must end with in progress, saw '$prog_out'" ;;
+esac
+case $prog_out in
+*'end null'*) ok ;;
+*) fail "status in progress: an open session must be reported as end null, saw '$prog_out'" ;;
+esac
+case $prog_out in
+*'"verdict"'*) fail "status in progress: no verdict may be printed before the run finished" ;;
+*) ok ;;
+esac
+
+# A directory that holds neither file is an operator error, not a failed soak:
+# exit 2 with a message naming both files, so it is not mistaken for a verdict.
+miss_out=$("$helper" status "$scratch/no-such-state" 2>&1)
+miss_rc=$?
+[ "$miss_rc" -eq 2 ] && ok ||
+	fail "status missing dir: a directory with no state must exit 2, saw $miss_rc"
+case $miss_out in
+*'neither state.json nor verdict.json'*) ok ;;
+*) fail "status missing dir: the message must name both files, saw '$miss_out'" ;;
+esac
+case $miss_out in
+*'finished run?'*) fail "status missing dir: a missing directory is not an unfinished soak" ;;
+*) ok ;;
+esac
+
+# A finished run keeps its old shape: the verdict line first, then the summary,
+# and the exit status of that verdict.
+fin_out=$("$helper" status "$scratch/ok" 2>/dev/null)
+rc=$?
+[ "$rc" -eq 0 ] && ok || fail "status finished: a PASS run must still exit 0, saw $rc"
+fin_first=$(printf '%s\n' "$fin_out" | head -n 1)
+case $fin_first in
+'"verdict": "PASS"'*) ok ;;
+*) fail "status finished: the first line must be the verdict line, saw '$fin_first'" ;;
+esac
+case $fin_out in
+*'criteria .....'*) ok ;;
+*) fail "status finished: the summary must still be printed under the verdict" ;;
+esac
+"$helper" status "$gapstate" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 1 ] && ok ||
+	fail "status finished: a finished run that is not PASS must exit 1, saw $rc"
+
 # ---------------------------------------------------------------------------
 # Planted controls: the static arm must reject each forbidden construct.
 # ---------------------------------------------------------------------------
@@ -736,6 +839,7 @@ control no-limitations
 control no-accept
 control global-refcount
 control gap-coverage
+control status-no-progress
 
 if [ "$failures" -ne 0 ]; then
 	printf 'soak helper checks FAILED (%s failure(s) in %s assertions, %s planted controls)\n' \

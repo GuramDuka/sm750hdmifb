@@ -2397,9 +2397,25 @@ tools/sm750-soak.sh note-stop /mega/tmp/sm750/soak/t12
 tools/sm750-soak.sh run --state /mega/tmp/sm750/soak/t12 --resume --duration 86400 \
   --interval 60 --gates /mega/tmp/sm750/soak/last-gate-results.txt
 
-# read the verdict at any time
+# read the verdict at any time: a progress block while the chunk runs, the
+# verdict once the final chunk has written it
 tools/sm750-soak.sh status /mega/tmp/sm750/soak/t12
 ```
+
+`status DIR` works mid-chunk and after the final chunk. While the run is in
+progress - between chunks, or with a chunk still sampling - no `verdict.json`
+exists yet, so `status` prints a progress block read from `state.json` and the
+tail of `samples.tsv`: the schema, the stored `budget_seconds`,
+`observed_seconds`, `elapsed_seconds`, `max_block_seconds`, one line per session
+with its boot id, start, end and end reason, the number of between-session
+gaps, the latest sample number, and whether a session is still open (`end
+null`). It ends with `in progress` and exits 0, so the check this section tells
+the owner to run between chunks cannot fail merely because the run is not
+finished. Once the final chunk has written `verdict.json`, `status` prints the
+verdict line and the summary and exits 0 for PASS, 1 otherwise. A directory
+that holds neither `state.json` nor `verdict.json` exits 2: that is the wrong
+path, an operator error, not a failed soak, so exit 2 must never be read as a
+verdict.
 
 `--state DIR` names the persistent state directory; `--outdir` is an alias. A
 first chunk creates it. A non-empty state directory without `--resume` exits 2,
@@ -2468,9 +2484,10 @@ Ctrl-C, a terminal hangup or `TERM` closes the current session and writes a
 verdict; it is never PASS unless the coverage and other criteria are already
 met.
 
-Exit codes: 0 PASS, 1 FAIL or INCOMPLETE, 2 usage, 3 environment problem before
-the first sample (no PCI device directory, no loaded module, an unusable or
-refused output directory).
+Exit codes: 0 PASS or an in-progress `status` read, 1 FAIL or INCOMPLETE, 2
+usage or a `status` directory holding neither file, 3 environment problem
+before the first sample (no PCI device directory, no loaded module, an unusable
+or refused output directory).
 
 The gate `tests/check-soak-helper.sh` pins the properties above and runs the
 helper against a fixture root with no card and no root; it plants each

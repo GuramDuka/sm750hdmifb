@@ -76,7 +76,7 @@ packaged tarball.
 | Measure | Value |
 | --- | --- |
 | Driver source | 11252 lines of C and headers under `src/` |
-| Defect findings tracked | 69, from A01 to A70, each with a disposition |
+| Defect findings tracked | 70, from A01 to A71, each with a disposition |
 | Acceptance criteria | 6 PASS, 0 FAIL, 1 GAP - the gap is pixel-level capture at the panel, which needs a human or capture hardware |
 | Project gates | 37 gate scripts, 18 commands in `make check`, seven opt-in verification targets with planted-defect controls |
 | Kernel and format matrix | 15 combinations, five kernel trees (6.17.1-300 floor plus 7.2.15, 7.3.3, 7.3.4, 7.3.5) x three scanout formats |
