@@ -5570,3 +5570,76 @@ The 24-48 h soak stays deferred at the owner's instruction, so this entry closes
 - No version bump: helper, gate, plan and documentation only. The driver payload remains byte-identical to 0.6.12, srcversion `2D781FDDE4587EF830CC91A`.
 
 Still open before T12 can close the strict bar: the soak itself, the T13 reviewer pass over the acceptance report, and T14 publish. A65 stays open with a negative reproduction.
+### 2026-11-29T18:10Z | orchestrator | T12 respecified: the soak is now checkpointed in six-hour blocks
+
+The owner cannot leave the machine powered on for a continuous 24 hours, so T12
+changed shape rather than being dropped. Asked whether the soak could be split
+into persistent checkpoints, he first chose 2-4 hour pieces and then corrected
+that to six hours. The observed budget stays 24 hours, accumulated across
+reboots; a single window is no longer required.
+
+- `tools/sm750-soak.sh` grew from 700 to 1075 lines. New interface:
+  `run --state DIR` (alias `--outdir`), `--resume`, `--accept-unknown-end`,
+  `note-stop DIR`, `status DIR`. A first chunk creates the state directory; a
+  non-empty directory without `--resume` exits 2 rather than overwriting
+  evidence.
+- `state.json` is written as `state.json.tmp` and moved into place with
+  `mv -f`, so a power cut cannot leave a half-written state. It carries
+  `schema`, `created`, `budget_seconds`, `observed_seconds`, `elapsed_seconds`,
+  `max_block_seconds`, `sessions[]`, `gaps[]`, `epochs` and `panel_changes`.
+- `samples.tsv` is append-only and now has 31 columns: the 29 it had plus
+  `session_id` and `boot_id`. A resumed chunk appends; it never rewrites.
+- Session ends are classified `planned` (closed by `note-stop`), `clean` or
+  `unknown` (the boot died with the session open). An `unknown` end forces
+  `INCOMPLETE` unless `--accept-unknown-end` is given explicitly.
+- PASS requires `observed_seconds >= budget_seconds`, zero failures in every
+  session and every session end `planned` or `clean`. Gaps between sessions are
+  excluded from the observed time, so a resume can never inflate the budget.
+- Three criteria changed meaning, and the changes are deliberate:
+  `module-refcount` admits 0..16 and fails only above the first sample of its
+  own session plus one, because a loaded driver with no fbcon binding and no
+  open client legitimately holds no reference; `counters-monotonic` became
+  `counters-epochs`, because a `b8_*` counter dropping means a new epoch, not a
+  regression; dmesg faults are counted only from the current boot, so the
+  previous boot's lines cannot be charged to this session.
+- `verdict.json` now carries `max_block_seconds` and a generated
+  `limitations[]`: the longest continuous block, the session and boot counts,
+  that powered-off intervals have no evidence, and that degradation across
+  reboots cannot be excluded. The continuity limitation is stated rather than
+  hidden.
+- `tests/check-soak-helper.sh` grew from 533 to 747 lines, to 177 assertions
+  and 19 planted controls. Eight controls are new: `append-samples`,
+  `state-inplace`, `no-observed`, `no-epoch`, `no-limitations`, `no-accept`,
+  `global-refcount`, `gap-coverage`. One control was replaced on purpose: the
+  old `expect_fail "counters"` demanded that a counter decrease fail the run,
+  which the epoch rule now forbids, so it became a PASS-with-epochs assertion.
+  No other assertion was weakened or removed.
+- Documentation: `docs/ROOT-ACTIONS.md` 3.18 rewritten around the chunk recipe
+  (first chunk, `note-stop`, then `--resume`), the four maintained files, the
+  eleven criteria in their revised form, the PASS rule and the exit codes.
+  `docs/TEST-STRATEGY.md` S32 and the `docs/DELIVERABLES.md` soak row gained the
+  multi-session path and the new counts. The A70 counts moved from 118/12 to
+  177/19 in `docs/DEFECTS.md` (row and section). The historical logbook entries
+  that mention 12 controls were left untouched, because AGENTS.md forbids
+  rewriting an entry.
+- Plan of record: decision 39 spliced into
+  `docs/plan/20261127-sm750-strict-production/plan.yaml` as one single-line
+  scalar before `assumptions:`. A PyYAML round trip had already been rejected
+  once for rewriting the whole file, so the entry was spliced by line and
+  `git diff --stat` confirms a single insertion. `yaml.safe_load` reads 39
+  decisions and 14 tasks.
+- Two failed insertion attempts are worth recording: a python heredoc passed
+  through `bash -c` died twice on an apostrophe inside single quotes, and an
+  assert on a long anchor string failed because the prose did not match the
+  file byte for byte. The successful attempt anchored on the literal
+  `assumptions:` line and the `  - "` prefix.
+- Sweep green with the rootless libdrm environment, which `make check` requires
+  and which is easy to forget: `make check` rc 0 (18 recipe commands),
+  `./build-package.sh` rc 0, `./tests/audit-release.sh` rc 0. Gate record
+  rebuilt at `/mega/tmp/sm750/soak/last-gate-results.txt`.
+- No version bump: helper, gate, plan and documentation only. The driver
+  payload stays byte-identical to 0.6.12, srcversion `2D781FDDE4587EF830CC91A`.
+
+T12 is not closed by this entry. The checkpointed soak has to run: six-hour
+chunks, resume after a reboot, `note-stop` before every planned shutdown. A65
+stays open with a negative reproduction, T13 and T14 remain.

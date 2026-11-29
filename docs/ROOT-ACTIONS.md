@@ -2382,41 +2382,78 @@ never starts a graphical server and never signals a process. It reads
 `/usr/local/sbin/sm750-regs`, and new kernel log lines from `dmesg` (or
 `journalctl -k -b` when `dmesg` is restricted).
 
-Run a soak for a day, then read it back:
+Run a soak in checkpointed chunks (the T12 window is 24 h observed, split into
+6 h blocks so the machine can be powered off between them):
 
 ```sh
-/usr/local/sbin/sm750-soak run --duration 86400 --interval 60
-/usr/local/sbin/sm750-soak status /mega/tmp/sm750/soak/<UTC stamp>
+# first chunk (6 h)
+tools/sm750-soak.sh run --state /mega/tmp/sm750/soak/t12 --duration 21600 --interval 60 \
+  --gates /mega/tmp/sm750/soak/last-gate-results.txt
+
+# before a planned reboot or shutdown, mark the session clean
+tools/sm750-soak.sh note-stop /mega/tmp/sm750/soak/t12
+
+# after reboot, continue the same state until 24 h observed is reached
+tools/sm750-soak.sh run --state /mega/tmp/sm750/soak/t12 --resume --duration 86400 \
+  --interval 60 --gates /mega/tmp/sm750/soak/last-gate-results.txt
+
+# read the verdict at any time
+tools/sm750-soak.sh status /mega/tmp/sm750/soak/t12
 ```
 
-`run` writes three files into a fresh directory (default
-`/mega/tmp/sm750/soak/<UTC stamp>`; an existing directory is refused, and so is
-any path outside `/mega/tmp/sm750`):
+`--state DIR` names the persistent state directory; `--outdir` is an alias. A
+first chunk creates it. A non-empty state directory without `--resume` exits 2,
+naming `--resume` or a fresh directory, so a stray rerun cannot overwrite
+evidence. `--resume` appends samples, closes any session the last boot left open
+(a `note-stop` marker makes it `planned`, otherwise it becomes `unknown`), and
+keeps the stored budget.
 
-- `samples.tsv` - the header row plus one row per sample, 29 tab-separated
-  columns: sample number, timestamp, epoch, present flag, the panel cell
-  (`mode:refresh_hz:crtc:hpd:rxsense:link_state`), VRAM used and total, the
-  meminfo total, refcount, module version, resident module size, MemAvailable,
-  `vblank_count`, `PANEL_CURRENT_LINE`, the crc cell, the eleven `b8_*`
-  counters, the recorded gate result, and the kernel-log line and fault deltas.
-- `verdict.json` - `verdict`, `complete`, the window, the sample counts, the
-  eleven criteria with their counts and the failed criterion names, for a
-  report to cite directly.
+`run` writes and maintains these files in the state directory (never outside
+`/mega/tmp/sm750`):
+
+- `state.json` - schema, created time, `budget_seconds`, `observed_seconds`,
+  `elapsed_seconds`, `max_block_seconds`, sessions, gaps, epoch boundaries and
+  panel changes. Written atomically as `state.json.tmp` then `mv -f`.
+- `samples.tsv` - the header row plus one row per sample, 31 tab-separated
+  columns: the 29 original columns (`#sample ts epoch present panel_cell
+  vram_used vram_total vram_total_meminfo refcnt version module_size
+  mem_avail_kb vblank panel_line crc b8_mode_attempts b8_mode_failures
+  b8_mode_retries b8_stage_failures b8_i2c_write_timeouts b8_i2c_recoveries
+  b8_ready_expired b8_ddc_grant_timeouts b8_edid_reads b8_edid_failures
+  b8_epoch_s gates dmesg_lines dmesg_faults`) followed by `session_id` and
+  `boot_id`.
+- `verdict.json` - `verdict`, `complete`, observed/elapsed/max-block time,
+  session and boot counts, the per-criterion counts and failed names, and a
+  `limitations[]` array that states the longest continuous block, the number of
+  sessions and boots, that powered-off intervals carry no evidence, and that
+  degradation across reboots cannot be excluded by this run.
 - `summary.txt` - the same verdict as text, with each criterion and its counts.
 
-The eleven criteria: `card-present` (the PCI device directory existed in every
-sample), `panel-vblank` (`vblank_count` present and never decreasing, and
+The criteria: `card-present` (the PCI device directory existed in every sample);
+`panel-vblank` (`vblank_count` present and never decreasing, and
 `PANEL_CURRENT_LINE` moving - a stalled vblank window is recorded, not failed,
-because an idle pipe freezes `vblank_count` through DRM core's
-`vblankoffdelay`), `vram-range` (`vram_used_bytes` within `vram_total_bytes`,
-which must equal `mem_info_vram_total`), `module-refcount` (1..16 and never
-above the first sample plus one), `module-identity` (the module version never
-changed), `module-size` (the resident size never changed), `mem-floor`
-(`MemAvailable` never below `--mem-floor`, default 65536 kB, so an unattended
-run cannot starve the machine), `log-quiet` (zero new driver fault lines and
-zero new kernel-wide severe lines), `counters-monotonic` (no `b8_*` counter
-decreased), `gates-recorded` (no sample read `gates=FAIL`) and `coverage` (at
-least two samples and the requested window completed).
+because an idle pipe freezes `vblank_count` through DRM core's `vblankoffdelay`);
+`vram-range` (`vram_used_bytes` within `vram_total_bytes`, which must equal
+`mem_info_vram_total`); `module-refcount` (0..16 and never above the first
+sample of its own session plus one - zero is legitimate when no fbcon and no
+client holds a reference, and the criterion exists to catch leaks, not to
+demand a holder; refcount is baselined per session because a reboot resets it);
+`module-identity` (the module version never changed); `module-size` (the
+resident size never changed); `mem-floor` (`MemAvailable` never below
+`--mem-floor`, default 65536 kB, so an unattended run cannot starve the
+machine); `log-quiet` (zero new driver fault lines and zero new kernel-wide
+severe lines, counted only from the current boot); `counters-epochs` (a `b8_*`
+counter decrease is recorded as a new epoch, not a failure, because counters
+reset across module reload and reboot); `gates-recorded` (no sample read
+`gates=FAIL`); and `coverage` (at least two samples and the observed time
+reached the budget).
+
+Panel changes are recorded, not failed. A gap between sessions is excluded from
+`observed_seconds` and reported. PASS requires `observed_seconds >=
+budget_seconds`, zero failures in every session, and every session end
+`planned` or `clean`. A session the last boot left open without a `note-stop`
+marker becomes `unknown` and forces `INCOMPLETE` unless `--accept-unknown-end`
+is passed explicitly.
 
 Point `--gates` at the log of a gate sweep the owner refreshes while the soak
 runs, for example
@@ -2427,12 +2464,13 @@ that path is the default. A sample that finds no such file records
 A fault line that was already in the kernel buffer before the window began
 cannot fail a run: the helper counts deltas from a baseline taken before the
 first sample, so an old fault is not attributed to the soak. A run cut short by
-Ctrl-C, a terminal hangup or `TERM` writes a verdict with `complete: false`,
-fails `coverage` and exits with the signal's status; it is never PASS.
+Ctrl-C, a terminal hangup or `TERM` closes the current session and writes a
+verdict; it is never PASS unless the coverage and other criteria are already
+met.
 
-Exit codes: 0 PASS, 1 FAIL, 2 usage, 3 environment problem before the first
-sample (no PCI device directory, no loaded module, an unusable or refused
-output directory).
+Exit codes: 0 PASS, 1 FAIL or INCOMPLETE, 2 usage, 3 environment problem before
+the first sample (no PCI device directory, no loaded module, an unusable or
+refused output directory).
 
 The gate `tests/check-soak-helper.sh` pins the properties above and runs the
 helper against a fixture root with no card and no root; it plants each

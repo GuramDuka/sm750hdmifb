@@ -185,6 +185,32 @@ check_static() { # check_static FILE
 		"f: the fixture root option must exist so the gate needs no card"
 	has "$body" 'fixture' \
 		"f: the fixture root must be documented as a test-only option"
+	# g. Persistent, checkpointed runs.
+	has "$body" '--state' "g: the state directory option must exist"
+	has "$body" '--resume' "g: a checkpointed run must be resumable"
+	has "$body" '--accept-unknown-end' \
+		"g: the unknown-end override must be explicit"
+	has "$body" 'note-stop' "g: a planned stop marker must exist"
+	has "$body" 'state.json.tmp' \
+		"g: the state file must be written through a temp file"
+	has "$body" 'mv -f "$tmp" "$OUT/state.json"' \
+		"g: the state file must be replaced atomically"
+	has "$body" '"max_block_seconds"' \
+		"g: the verdict must record the longest block"
+	has "$body" '"observed_seconds"' \
+		"g: the verdict must record in-session time"
+	has "$body" '"limitations"' "g: the verdict must state its limitations"
+	has "$body" '\"epochs\"' "g: a counter epoch must be recorded"
+	has "$body" '\"panel_changes\"' "g: a panel cell change must be recorded"
+	has "$body" 'session_id' "g: samples must carry the session id"
+	has "$body" 'boot_id' "g: samples must carry the boot id"
+	has "$body" 'journalctl -k -b' \
+		"g: the kernel log must be read from the current boot only"
+	has "$body" '>>"$SAMPLES"' "g: samples must be append-only"
+	has "$code" 'ACCEPT_UNKNOWN=1' \
+		"g: --accept-unknown-end must set the override"
+	has "$code" 'firstref[sid]' \
+		"g: the refcount baseline must be per session"
 	return 0
 }
 
@@ -192,7 +218,7 @@ build_fixture() { # build_fixture DIR
 	local dir=$1 dev mod
 	dev=$dir/sys/bus/pci/devices/0000:01:00.0
 	mod=$dir/sys/module/sm750hdmidrm
-	mkdir -p "$dev" "$mod" "$dir/proc"
+	mkdir -p "$dev" "$mod" "$dir/proc" "$dir/proc/sys/kernel/random"
 	printf '1024x768\n' >"$dev/active_mode"
 	printf '75.00\n' >"$dev/active_mode_refresh_hz"
 	printf '0\n' >"$dev/active_crtc"
@@ -223,6 +249,7 @@ build_fixture() { # build_fixture DIR
 		printf 'MemAvailable:    2000000 kB\n'
 	} >"$dir/proc/meminfo"
 	printf 'kernel: fixture boot\n' >"$dir/dmesg.log"
+	printf 'fixture-boot-a\n' >"$dir/proc/sys/kernel/random/boot_id"
 	# A gate log with the shape every real gate run has: the passing summaries
 	# plus the rejected planted controls, whose lines carry the word FAIL.
 	{
@@ -296,6 +323,23 @@ planted = {
     "signal": '\n\tkill -TERM 12345\n',
     "coverage": None,
 }
+repl = {
+    "append-samples": ('>>"$SAMPLES"', '>"$SAMPLES"'),
+    "state-inplace": ('mv -f "$tmp" "$OUT/state.json"', ':'),
+    "no-observed": ('"observed_seconds"', '"observed"'),
+    "no-epoch": ('\\"epochs\\"', '\\"epoch\\"'),
+    "no-limitations": ('"limitations"', '"limits"'),
+    "no-accept": ('ACCEPT_UNKNOWN=1', 'ACCEPT_UNKNOWN=0'),
+    "global-refcount": ('firstref[sid]', 'firstref[0]'),
+    "gap-coverage": ('complete + 0 == 1', '1 == 1'),
+}
+if mode in repl:
+    old, new = repl[mode]
+    if old not in text:
+        sys.stderr.write("plant %s: marker not found\n" % mode)
+        sys.exit(1)
+    open(path, "w").write(text.replace(old, new))
+    sys.exit(0)
 if mode == "coverage":
     new = text.replace("n >= 2", "n >= 1")
     if new == text:
@@ -375,8 +419,8 @@ samples=$(awk 'NR > 1 { n++ } END { print n + 0 }' "$scratch/ok/samples.tsv" 2>/
 cols=$(awk -F'\t' 'NR == 1 { print NF }' "$scratch/ok/samples.tsv" 2>/dev/null)
 rows=$(awk -F'\t' -v c="$cols" 'NF != c { bad++ } END { print bad + 0 }' \
 	"$scratch/ok/samples.tsv" 2>/dev/null)
-[ "${cols:-0}" -eq 29 ] && ok ||
-	fail "healthy fixture: samples.tsv must carry 29 columns, saw ${cols:-0}"
+[ "${cols:-0}" -eq 31 ] && ok ||
+	fail "healthy fixture: samples.tsv must carry 31 columns (29 original plus session_id and boot_id), saw ${cols:-0}"
 [ "${rows:-1}" -eq 0 ] && ok ||
 	fail "healthy fixture: $rows sample row(s) do not carry $cols columns"
 crc=$(awk -F'\t' 'NR == 2 { print $15 }' "$scratch/ok/samples.tsv" 2>/dev/null)
@@ -464,6 +508,8 @@ printf 'MemAvailable:       1024 kB\n' >"$scratch/root-mem/proc/meminfo"
 run_fixture "$scratch/root-mem" "$scratch/mem" >/dev/null 2>&1
 expect_fail "mem-floor" "$scratch/mem" "$?" mem-floor
 
+# A b8 counter that goes down marks a new driver-side epoch (the counters are
+# cumulative since the last re-init), so it is recorded rather than failed.
 cp -a "$root" "$scratch/root-b8"
 printf '0\n' >"$scratch/root-b8/sys/bus/pci/devices/0000:01:00.0/b8_edid_reads"
 printf '5\n' >"$scratch/root-b8/sys/bus/pci/devices/0000:01:00.0/b8_mode_attempts"
@@ -474,7 +520,19 @@ b8_pid=$!
 sleep 1
 printf '0\n' >"$scratch/root-b8/sys/bus/pci/devices/0000:01:00.0/b8_mode_attempts"
 wait "$b8_pid"
-expect_fail "counters" "$scratch/b8" "$?" counters-monotonic
+rc=$?
+[ "$rc" -eq 0 ] && ok ||
+	fail "b8 epoch: a counter decrease must not fail the run, saw exit $rc"
+[ "$(verdict_of "$scratch/b8")" = PASS ] && ok ||
+	fail "b8 epoch: a counter decrease must leave the verdict PASS"
+case $(failed_of "$scratch/b8") in
+*counters-monotonic*) fail "b8 epoch: a counter decrease must not fail counters-monotonic" ;;
+*) ok ;;
+esac
+grep -q '"epochs"' "$scratch/b8/state.json" && ok ||
+	fail "b8 epoch: state.json must record an epochs array"
+grep -q 'b8_mode_attempts' "$scratch/b8/state.json" && ok ||
+	fail "b8 epoch: the epoch must name the b8 counter that decreased"
 
 # An interrupted run is never PASS, and it exits with the signal's status.
 "$helper" run --root "$root" --outdir "$scratch/cut" \
@@ -512,6 +570,154 @@ cp -a "$root" "$scratch/root-gates"
 run_fixture "$scratch/root-gates" "$scratch/gates" >/dev/null 2>&1
 expect_fail "gates" "$scratch/gates" "$?" gates-recorded
 
+# A state dir that already holds a run must not be reused unless --resume is
+# named: a silent reuse would truncate the append-only sample file.
+"$helper" run --root "$root" --state "$scratch/ok" --duration 1 --interval 1 \
+	--gates "$root/gates.log" >"$scratch/reuse.msg" 2>&1
+rc=$?
+[ "$rc" -eq 2 ] && ok ||
+	fail "state: a non-empty state dir without --resume must exit 2, saw $rc"
+grep -q -- '--resume' "$scratch/reuse.msg" && ok ||
+	fail "state: the refusal must name the --resume flag"
+
+# A planned stop and a resume must extend the same run: samples append, the
+# stored budget wins, and the powered-off gap is not counted as observed time.
+persist=$scratch/persist
+"$helper" run --root "$root" --state "$persist" --duration 4 --interval 1 \
+	--gates "$root/gates.log" >/dev/null 2>&1 &
+p_pid=$!
+sleep 2
+"$helper" note-stop "$persist" >/dev/null 2>&1
+wait "$p_pid"
+rows1=$(awk 'END { print (NR > 1 ? NR - 1 : 0) }' "$persist/samples.tsv")
+first1=$(awk 'NR == 2' "$persist/samples.tsv")
+[ "${rows1:-0}" -ge 2 ] && ok ||
+	fail "resume: the first session must append samples before the planned stop"
+grep -q '"end_reason": "planned"' "$persist/state.json" && ok ||
+	fail "note-stop: the open session must close as planned"
+sleep 2
+"$helper" run --resume --root "$root" --state "$persist" --duration 999 \
+	--interval 1 --gates "$root/gates.log" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 0 ] && ok ||
+	fail "resume: a resumed run that reaches the budget must exit 0, saw $rc"
+[ "$(verdict_of "$persist")" = PASS ] && ok ||
+	fail "resume: a resumed run that reaches the budget must be PASS"
+rows2=$(awk 'END { print (NR > 1 ? NR - 1 : 0) }' "$persist/samples.tsv")
+[ "${rows2:-0}" -gt "${rows1:-0}" ] && ok ||
+	fail "resume: the resumed session must append, not truncate (was ${rows1:-0}, now ${rows2:-0})"
+[ "$(grep -c '^#sample' "$persist/samples.tsv")" -eq 1 ] && ok ||
+	fail "resume: the sample header must appear exactly once"
+first2=$(awk 'NR == 2' "$persist/samples.tsv")
+[ "$first2" = "$first1" ] && ok ||
+	fail "resume: the first session's first row must be preserved verbatim"
+budget2=$(sed -n 's/.*"budget_seconds": \([0-9]*\).*/\1/p' "$persist/state.json")
+[ "${budget2:-0}" -eq 4 ] && ok ||
+	fail "resume: the stored budget must win over --duration, saw ${budget2:-none}"
+obs=$(sed -n 's/.*"observed_seconds": \([0-9]*\).*/\1/p' "$persist/state.json")
+ela=$(sed -n 's/.*"elapsed_seconds": \([0-9]*\).*/\1/p' "$persist/state.json")
+span_sum=$(awk -F'\t' 'NR > 1 { id=$30+0; if (!(id in f)) f[id]=$3; l[id]=$3 } END { s=0; for (k in f) { d=l[k]-f[k]; if (d > 0) s+=d } print s }' "$persist/samples.tsv")
+[ "${obs:-0}" -eq "${span_sum:-1}" ] && ok ||
+	fail "gap: observed_seconds must equal the in-session spans (observed ${obs:-?}, spans ${span_sum:-?})"
+[ "${obs:-9}" -lt "${ela:-0}" ] && ok ||
+	fail "gap: observed_seconds must exclude the powered-off gap (observed ${obs:-?}, elapsed ${ela:-?})"
+[ "${obs:-0}" -ge 4 ] && ok ||
+	fail "resume: the resumed run must reach the budget, saw ${obs:-?}"
+grep -q '"reason": "between-sessions"' "$persist/state.json" && ok ||
+	fail "gap: state.json must record the between-session gap"
+gaps=$(sed -n 's/.*"seconds": \([0-9]*\).*/\1/p' "$persist/state.json" | head -n 1)
+[ "${gaps:-0}" -ge 1 ] && ok ||
+	fail "gap: the recorded gap must be at least one second, saw ${gaps:-?}"
+sess=$(sed -n 's/.*"session_count": \([0-9]*\).*/\1/p' "$persist/verdict.json")
+[ "${sess:-0}" -eq 2 ] && ok ||
+	fail "resume: the state must record two sessions, saw ${sess:-?}"
+
+# A budget met only by adding a powered-off gap must FAIL: observed time is
+# the sum of the in-session spans, never the wall clock between them.
+gapstate=$scratch/gap-budget
+"$helper" run --root "$root" --state "$gapstate" --duration 6 --interval 1 \
+	--gates "$root/gates.log" >/dev/null 2>&1 &
+g1=$!
+sleep 2
+kill -TERM "$g1" 2>/dev/null
+wait "$g1"
+sleep 3
+"$helper" run --resume --root "$root" --state "$gapstate" --interval 1 \
+	--gates "$root/gates.log" >/dev/null 2>&1 &
+g2=$!
+sleep 2
+kill -TERM "$g2" 2>/dev/null
+wait "$g2"
+rc=$?
+[ "$rc" -ne 0 ] && ok ||
+	fail "gap budget: a run that only meets the budget across a gap must exit non-zero"
+[ "$(verdict_of "$gapstate")" = FAIL ] && ok ||
+	fail "gap budget: the verdict must be FAIL, not PASS"
+case $(failed_of "$gapstate") in
+*coverage*) ok ;;
+*) fail "gap budget: coverage must be the failed criterion" ;;
+esac
+gobs=$(sed -n 's/.*"observed_seconds": \([0-9]*\).*/\1/p' "$gapstate/state.json")
+gela=$(sed -n 's/.*"elapsed_seconds": \([0-9]*\).*/\1/p' "$gapstate/state.json")
+[ "${gobs:-9}" -lt 6 ] && ok ||
+	fail "gap budget: observed_seconds must stay under the budget, saw ${gobs:-?}"
+[ "${gela:-0}" -ge 6 ] && ok ||
+	fail "gap budget: elapsed_seconds must cover the budget once the gap is counted, saw ${gela:-?}"
+
+# A reboot starts a new session, so the refcount baseline must reset: a
+# reference held after the reboot is not a leak against the first boot.
+cp -a "$root" "$scratch/root-reboot"
+printf '0\n' >"$scratch/root-reboot/sys/module/sm750hdmidrm/refcnt"
+"$helper" run --root "$scratch/root-reboot" --state "$scratch/reboot" \
+	--duration 4 --interval 1 --gates "$scratch/root-reboot/gates.log" \
+	>/dev/null 2>&1 &
+r1=$!
+sleep 2
+kill -TERM "$r1" 2>/dev/null
+wait "$r1"
+printf '2\n' >"$scratch/root-reboot/sys/module/sm750hdmidrm/refcnt"
+printf 'fixture-boot-b\n' >"$scratch/root-reboot/proc/sys/kernel/random/boot_id"
+"$helper" run --resume --root "$scratch/root-reboot" --state "$scratch/reboot" \
+	--interval 1 --gates "$scratch/root-reboot/gates.log" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 0 ] && ok ||
+	fail "reboot refcount: a per-session baseline must keep the run passing, saw exit $rc"
+[ "$(verdict_of "$scratch/reboot")" = PASS ] && ok ||
+	fail "reboot refcount: the verdict must be PASS after a reboot start"
+case $(failed_of "$scratch/reboot") in
+*module-refcount*) fail "reboot refcount: the leak detector must reset its baseline per session" ;;
+*) ok ;;
+esac
+boots=$(sed -n 's/.*"boot_count": \([0-9]*\).*/\1/p' "$scratch/reboot/verdict.json")
+[ "${boots:-0}" -eq 2 ] && ok ||
+	fail "reboot refcount: the state must record two boots, saw ${boots:-?}"
+
+# An end with no marker and no clean shutdown is unknown: it can only be
+# INCOMPLETE, and only --accept-unknown-end may turn that into a PASS.
+ub=$scratch/unknown
+"$helper" run --root "$root" --state "$ub" --duration 4 --interval 1 \
+	--gates "$root/gates.log" >/dev/null 2>&1 &
+u1=$!
+sleep 2
+kill -9 "$u1" 2>/dev/null
+wait "$u1" 2>/dev/null
+"$helper" run --resume --root "$root" --state "$ub" --interval 1 \
+	--gates "$root/gates.log" >/dev/null 2>&1
+rc=$?
+[ "$rc" -ne 0 ] && ok ||
+	fail "unknown end: an unknown session end must not exit 0"
+[ "$(verdict_of "$ub")" = INCOMPLETE ] && ok ||
+	fail "unknown end: the verdict must be INCOMPLETE, saw '$(verdict_of "$ub")'"
+grep -q '"end_reason": "unknown"' "$ub/state.json" && ok ||
+	fail "unknown end: the reconciled session must be recorded as unknown"
+"$helper" run --resume --accept-unknown-end --root "$root" --state "$ub" \
+	--interval 1 --gates "$root/gates.log" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 0 ] && ok ||
+	fail "unknown end: --accept-unknown-end must let a complete run exit 0, saw $rc"
+[ "$(verdict_of "$ub")" = PASS ] && ok ||
+	fail "unknown end: --accept-unknown-end must clear INCOMPLETE to PASS"
+
 # ---------------------------------------------------------------------------
 # Planted controls: the static arm must reject each forbidden construct.
 # ---------------------------------------------------------------------------
@@ -522,6 +728,14 @@ control dev-input
 control compositor
 control signal
 control coverage
+control append-samples
+control state-inplace
+control no-observed
+control no-epoch
+control no-limitations
+control no-accept
+control global-refcount
+control gap-coverage
 
 if [ "$failures" -ne 0 ]; then
 	printf 'soak helper checks FAILED (%s failure(s) in %s assertions, %s planted controls)\n' \
