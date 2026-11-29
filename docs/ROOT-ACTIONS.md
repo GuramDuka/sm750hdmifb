@@ -2437,6 +2437,11 @@ output directory).
 The gate `tests/check-soak-helper.sh` pins the properties above and runs the
 helper against a fixture root with no card and no root; it plants each
 forbidden construct and each out-of-range field to prove the checks are not
-vacuous. A 5-minute dry run on this host, with its sample count and an explicit
+vacuous. One property of the gate file is worth knowing before refreshing it:
+a healthy sweep prints dozens of rejected controls, each carrying `FAIL`, and
+the helper ignores every line containing `rejected:` because such a line is a
+gate passing - only a line that reports a real failure counts as
+`gates=FAIL`. Capture the whole sweep, controls included; do not filter it by
+hand. A 5-minute dry run on this host, with its sample count and an explicit
 statement of what such a short window cannot prove, is
 `docs/evidence/soak/01-dry-run.txt`.

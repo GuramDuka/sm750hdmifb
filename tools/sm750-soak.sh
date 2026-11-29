@@ -46,7 +46,12 @@
 #                     runs regardless
 #   vram-range        vram_used_bytes <= vram_total_bytes and vram_total_bytes
 #                     equals mem_info_vram_total in every sample
-#   module-refcount   1..16 in every sample and never more than first + 1
+#   module-refcount   0..16 in every sample and never more than first + 1.
+#                     Zero is legitimate and expected on an idle host: the driver
+#                     takes no reference of its own, and with no fbdev client and
+#                     no open DRM file there is nothing to count. The criterion
+#                     exists to catch a leak, so a rising value is the failure,
+#                     not a low one.
 #   module-identity   the module version never changed (a reload is a new
 #                     driver instance, so the run no longer measures one)
 #   module-size       the resident module size never changed
@@ -276,12 +281,17 @@ gates_sample() {
 		printf '%s' 'unavailable:no-gate-log'
 		return 0
 	fi
-	if grep -qE '(^|[[:space:]])(FAIL|FAILED|ERROR|Traceback)(:|[[:space:]]|$)' \
-		"$GATES" 2>/dev/null; then
+	# A gate that plants a defect prints the rejected control, and those lines
+	# carry the words FAIL or ERROR. They are a gate passing, so they cannot be
+	# read as a gate failing; only a line that reports a real failure counts.
+	scan=$(grep -vE 'rejected:' "$GATES" 2>/dev/null || :)
+	if printf '%s\n' "$scan" |
+		grep -qE '(^|[[:space:]])(FAIL|FAILED|ERROR|Traceback)(:|[[:space:]]|$)' \
+			2>/dev/null; then
 		printf '%s' 'FAIL'
-	elif grep -qE '(^|[[:space:]])ok:' "$GATES" 2>/dev/null; then
+	elif printf '%s\n' "$scan" | grep -qE '(^|[[:space:]])ok:' 2>/dev/null; then
 		printf '%s' 'PASS'
-	elif grep -qF 'passed' "$GATES" 2>/dev/null; then
+	elif printf '%s\n' "$scan" | grep -qF 'passed' 2>/dev/null; then
 		printf '%s' 'PASS'
 	else
 		printf '%s' 'unavailable:no-gate-marker'
@@ -386,7 +396,7 @@ evaluate() {
 		if ($7 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ && $7 + 0 != $8 + 0) vrbad++
 		if ($9 ~ /^[0-9]+$/) {
 			if (firstref == "") firstref = $9
-			if ($9 + 0 < 1 || $9 + 0 > 16) refbad++
+			if ($9 + 0 < 0 || $9 + 0 > 16) refbad++
 			if ($9 + 0 > firstref + 1) refbad++
 		}
 		if (firstver == "") firstver = $10
@@ -408,7 +418,7 @@ evaluate() {
 		printf "card-present\t%d\t%d of %d samples found the PCI device directory\n", (miss == 0 ? 1 : 0), n - miss, n
 		printf "panel-vblank\t%d\tpresent in %d of %d samples, advanced %d over the window, %d decrease(s), longest stall %d sample(s), PANEL_CURRENT_LINE took %d distinct value(s) (an idle pipe freezes vblank_count by design)\n", ((n > 0 && vb == n && vdec == 0 && pln > 1) ? 1 : 0), vb, n, (firstvb == "" ? 0 : lastvb - firstvb), vdec, maxstall, pln
 		printf "vram-range\t%d\t%d sample(s) out of range or inconsistent\n", (vrbad == 0 ? 1 : 0), vrbad
-		printf "module-refcount\t%d\t%d sample(s) outside 1..16 or above first+1\n", (refbad == 0 ? 1 : 0), refbad
+		printf "module-refcount\t%d\t%d sample(s) outside 0..16 or above first+1\n", (refbad == 0 ? 1 : 0), refbad
 		printf "module-identity\t%d\t%d sample(s) carried a different module version\n", (verbad == 0 ? 1 : 0), verbad
 		printf "module-size\t%d\t%d sample(s) carried a different resident module size\n", (sizebad == 0 ? 1 : 0), sizebad
 		printf "mem-floor\t%d\t%d sample(s) below MemAvailable %d kB\n", (membad == 0 ? 1 : 0), membad, floor

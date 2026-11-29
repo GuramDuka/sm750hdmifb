@@ -223,6 +223,14 @@ build_fixture() { # build_fixture DIR
 		printf 'MemAvailable:    2000000 kB\n'
 	} >"$dir/proc/meminfo"
 	printf 'kernel: fixture boot\n' >"$dir/dmesg.log"
+	# A gate log with the shape every real gate run has: the passing summaries
+	# plus the rejected planted controls, whose lines carry the word FAIL.
+	{
+		printf 'DRM mode policy checks passed (17 runtime-guard assertions, 17 planted controls)\n'
+		printf "negative control x11-primarygpu-reintroduced: rejected: FAIL: PrimaryGPU must not appear\n"
+		printf "planted control 'field-without-getter' rejected: FAIL: no getter\n"
+		printf 'Release audit passed\n'
+	} >"$dir/gates.log"
 	# A moving panel line: the raster runs whether or not vblank is counted,
 	# so this is what keeps the liveness check honest on an idle pipe.
 	cat >"$dir/sm750-regs" <<'REGS'
@@ -240,7 +248,8 @@ CRC
 run_fixture() { # run_fixture ROOT OUTDIR [extra args...]
 	local root=$1 out=$2
 	shift 2
-	"$helper" run --root "$root" --outdir "$out" --duration 2 --interval 1 "$@"
+	"$helper" run --root "$root" --outdir "$out" --duration 2 --interval 1 \
+		--gates "$root/gates.log" "$@"
 	return $?
 }
 
@@ -395,7 +404,8 @@ rc=$?
 # A driver fault line logged during the window must fail it.
 cp -a "$root" "$scratch/root-live"
 "$helper" run --root "$scratch/root-live" --outdir "$scratch/live" \
-	--duration 3 --interval 1 >/dev/null 2>&1 &
+	--duration 3 --interval 1 --gates "$scratch/root-live/gates.log" \
+	>/dev/null 2>&1 &
 live_pid=$!
 sleep 1
 printf 'kernel: sm750hdmidrm 0000:01:00.0: flip_done timed out\n' \
@@ -418,6 +428,37 @@ printf '17\n' >"$scratch/root-ref/sys/module/sm750hdmidrm/refcnt"
 run_fixture "$scratch/root-ref" "$scratch/ref" >/dev/null 2>&1
 expect_fail "refcount" "$scratch/ref" "$?" module-refcount
 
+# The refcount criterion is a leak detector, not a busy check. An idle host
+# legitimately holds no reference at all - the driver takes none of its own,
+# and with no fbdev client and no open DRM file there is nothing to count - so
+# a run with refcnt 0 must pass. Pinning only the upper bound would let the
+# helper fail the very host a 24 h soak is supposed to run on.
+cp -a "$root" "$scratch/root-ref-idle"
+printf '0\n' >"$scratch/root-ref-idle/sys/module/sm750hdmidrm/refcnt"
+run_fixture "$scratch/root-ref-idle" "$scratch/ref-idle" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 0 ] && ok ||
+	fail "idle refcount: a loaded driver holding no reference must pass, saw $rc"
+[ "$(verdict_of "$scratch/ref-idle")" = PASS ] && ok ||
+	fail "idle refcount: the verdict must be PASS with refcnt 0"
+
+# A leak is what the criterion exists to catch, so a value that climbs past
+# first + 1 during the window must still fail even though it stays under 16.
+cp -a "$root" "$scratch/root-ref-leak"
+printf '0\n' >"$scratch/root-ref-leak/sys/module/sm750hdmidrm/refcnt"
+"$helper" run --root "$scratch/root-ref-leak" --outdir "$scratch/ref-leak" \
+	--duration 3 --interval 1 --gates "$scratch/root-ref-leak/gates.log" \
+	>/dev/null 2>&1 &
+leak_pid=$!
+sleep 1
+printf '3\n' >"$scratch/root-ref-leak/sys/module/sm750hdmidrm/refcnt"
+wait "$leak_pid"
+rc=$?
+[ "$rc" -ne 0 ] && ok ||
+	fail "leaking refcount: a value climbing past first + 1 must fail the run"
+[ "$(failed_of "$scratch/ref-leak")" = module-refcount ] && ok ||
+	fail "leaking refcount: the verdict must name module-refcount"
+
 cp -a "$root" "$scratch/root-mem"
 printf 'MemAvailable:       1024 kB\n' >"$scratch/root-mem/proc/meminfo"
 run_fixture "$scratch/root-mem" "$scratch/mem" >/dev/null 2>&1
@@ -427,7 +468,8 @@ cp -a "$root" "$scratch/root-b8"
 printf '0\n' >"$scratch/root-b8/sys/bus/pci/devices/0000:01:00.0/b8_edid_reads"
 printf '5\n' >"$scratch/root-b8/sys/bus/pci/devices/0000:01:00.0/b8_mode_attempts"
 "$helper" run --root "$scratch/root-b8" --outdir "$scratch/b8" \
-	--duration 3 --interval 1 >/dev/null 2>&1 &
+	--duration 3 --interval 1 --gates "$scratch/root-b8/gates.log" \
+	>/dev/null 2>&1 &
 b8_pid=$!
 sleep 1
 printf '0\n' >"$scratch/root-b8/sys/bus/pci/devices/0000:01:00.0/b8_mode_attempts"
@@ -436,7 +478,7 @@ expect_fail "counters" "$scratch/b8" "$?" counters-monotonic
 
 # An interrupted run is never PASS, and it exits with the signal's status.
 "$helper" run --root "$root" --outdir "$scratch/cut" \
-	--duration 30 --interval 1 >/dev/null 2>&1 &
+	--duration 30 --interval 1 --gates "$root/gates.log" >/dev/null 2>&1 &
 cut_pid=$!
 sleep 2
 kill -TERM "$cut_pid" 2>/dev/null
@@ -450,6 +492,26 @@ case $(failed_of "$scratch/cut") in
 *) fail "interrupt: the verdict must fail on coverage" ;;
 esac
 
+# The gate log every real host produces carries the rejected planted controls,
+# and those lines contain the word FAIL. They are gates passing, so they must
+# not turn the gates criterion red. A gate that really failed still must.
+gates_col=$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "gates") print i }' \
+	"$scratch/ok/samples.tsv" 2>/dev/null)
+grep -q 'rejected:' "$root/gates.log" && ok ||
+	fail "gates: the fixture log must carry a rejected planted control"
+bad=$(awk -F'\t' -v c="${gates_col:-0}" 'NR > 1 && $c != "PASS" { n++ } END { print n + 0 }' \
+	"$scratch/ok/samples.tsv" 2>/dev/null)
+[ "${bad:-1}" -eq 0 ] && ok ||
+	fail "gates: a rejected planted control must not read as a gate failure, ${bad:-?} sample(s) not PASS"
+
+cp -a "$root" "$scratch/root-gates"
+{
+	printf 'DRM mode policy checks passed (17 runtime-guard assertions, 17 planted controls)\n'
+	printf 'FAIL: drm-policy: the CRC guard is unpinned\n'
+} >"$scratch/root-gates/gates.log"
+run_fixture "$scratch/root-gates" "$scratch/gates" >/dev/null 2>&1
+expect_fail "gates" "$scratch/gates" "$?" gates-recorded
+
 # ---------------------------------------------------------------------------
 # Planted controls: the static arm must reject each forbidden construct.
 # ---------------------------------------------------------------------------
@@ -461,9 +523,11 @@ control compositor
 control signal
 control coverage
 
-printf 'soak helper checks passed (%s assertions, %s planted controls)\n' \
-	"$assertions" "$controls"
 if [ "$failures" -ne 0 ]; then
+	printf 'soak helper checks FAILED (%s failure(s) in %s assertions, %s planted controls)\n' \
+		"$failures" "$assertions" "$controls" >&2
 	exit 1
 fi
+printf 'soak helper checks passed (%s assertions, %s planted controls)\n' \
+	"$assertions" "$controls"
 exit 0

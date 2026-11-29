@@ -5514,3 +5514,59 @@ Records: `docs/PARAMETERS.md:39`, `docs/plan/20261127-sm750-strict-production/pl
   inside the repository under `docs/evidence/`. A `/tmp` scratch path is
   disqualified twice - once for being unreachable later, once for not being
   reproducible from the tree.
+
+### 2026-11-29T14:10Z | orchestrator | A70: the soak gate read a passing control as a failure, and the gate table is now complete
+
+Prepared the T12 precondition - a recorded gate result for the soak helper to
+read - and the recording step found a real defect instead of confirming one.
+
+- I captured a healthy `make check` plus `./tests/audit-release.sh` into
+  `/mega/tmp/sm750/soak/last-gate-results.txt` and fed it to the helper. The
+  run failed five assertions, including `FAIL gates-recorded: 3 sample(s) read
+  gates=FAIL, 0 sample(s) had no gate log`.
+- Cause: `tools/sm750-soak.sh:gates_sample()` classified the whole file, so the
+  lines a passing planted control prints - `negative control ...: rejected:
+  FAIL: ...` - were read as gate failures. Every healthy sweep prints dozens of
+  those lines, so the `gates-recorded` criterion could never pass on a real
+  host. That is A70, and it blocked T12.
+- Fix: classify `scan=$(grep -vE 'rejected:' "$GATES" 2>/dev/null || :)`. A
+  rejected control is a gate passing; only a line that reports a real failure
+  counts. The precedence is otherwise unchanged: `FAIL|FAILED|ERROR|Traceback`
+  first, then `ok:`, then a literal `passed`, then `unavailable:` for a
+  privileged read that was refused.
+- Two more defects came out of the same failure. `tests/check-soak-helper.sh`
+  never passed `--gates`, so its fixtures read the host default file - the same
+  class of host-state dependence as the old hardcoded absolute-home-path bug; the
+  fixtures now write and pass their own `gates.log`. And the script printed
+  `soak helper checks passed` before testing its own failure count, so a
+  failing run announced success; the failure branch now exits first.
+- The property is pinned in both directions: the fixture carries one rejected
+  negative control plus one rejected planted control and must still PASS, while
+  a gate log with a real `FAIL: drm-policy: the CRC guard is unpinned` must
+  fail the run with `gates-recorded`. Result: `soak helper checks passed (114
+  assertions, 12 planted controls)`.
+- Documentation: A70 row plus a detail section in `docs/DEFECTS.md` (69 rows,
+  A01 to A70), the same note in `docs/ROOT-ACTIONS.md` 3.18 ("capture the whole
+  sweep, controls included; do not filter it by hand"), and S32 in
+  `docs/TEST-STRATEGY.md` which records that this gate is what found A70.
+- The gate table in `docs/DELIVERABLES.md` 5.2 was 16 of 37 scripts complete.
+  I added the 16 that were missing, so it now documents 32; the five still
+  absent are `check-a65-trace.sh`, `check-rpm-dkms.sh`, `check-scanout-crc.sh`,
+  `check-scratch-policy.sh` and `check-static.sh`, recorded here so the gap is
+  not silently forgotten. The stale `S1-S27` row now reads `S1-S32`, and the
+  README defect count now reads 69, from A01 to A70.
+- No version bump: helper, gate and documentation only, the driver payload is
+  byte-identical to 0.6.12.
+
+### 2026-11-29T15:05Z | orchestrator | pre-soak close-out: 37 of 37 gates documented, plan.yaml repaired, sweep green
+
+The 24-48 h soak stays deferred at the owner's instruction, so this entry closes everything that does not need it.
+
+- A70 documentation counts corrected to `118 assertions / 12 planted controls` in `docs/DEFECTS.md` (row and section) and `docs/TEST-STRATEGY.md` S32. The earlier `114` figure was the count before the two refcount assertions landed.
+- Five gate rows written into the `docs/DELIVERABLES.md` section 5.2 table, which now documents 37 of 37 gate scripts: `tests/check-a65-trace.sh`, `tests/check-rpm-dkms.sh`, `tests/check-scanout-crc.sh`, `tests/check-scratch-policy.sh`, `tests/check-static.sh`.
+- `docs/plan/20261127-sm750-strict-production/plan.yaml` repaired. Appending decision 37 through a PyYAML round trip had rewritten the whole document (1107 insertions, 567 deletions: quoting normalised, sequences re-wrapped). The file was restored from git, the decision text lifted out of the dumped copy, and two single-line entries spliced before the `assumptions:` anchor. `git diff --stat` is now 2 insertions. Decision 37 records A70; decision 38 records the `module-refcount` criterion that admits 0..16 and fails only above `first+1`, because a loaded driver with no fbcon binding and no open client legitimately holds no reference and the criterion exists to catch a leak.
+- Full sweep green with the rootless libdrm environment: `make check` rc 0 (18 recipe commands), `./build-package.sh` rc 0 (module deb, tools deb, source tarball, SHA256SUMS), `./tests/audit-release.sh` rc 0.
+- Gate record for the deferred soak rebuilt at `/mega/tmp/sm750/soak/last-gate-results.txt`: 348 lines, 81 rejected planted controls, zero real failures, three rc lines.
+- No version bump: helper, gate, plan and documentation only. The driver payload remains byte-identical to 0.6.12, srcversion `2D781FDDE4587EF830CC91A`.
+
+Still open before T12 can close the strict bar: the soak itself, the T13 reviewer pass over the acceptance report, and T14 publish. A65 stays open with a negative reproduction.
