@@ -48,7 +48,7 @@ Summary
 | 3 | git diff --check | 0 | PASS |
 | 4 | make static (opt-in analyser gate) | 0 | PASS |
 | 5 | kernel x format build matrix, 5 trees x 3 formats | 0 (15/15) | PASS (15/15 built, every .cmd assertion held) |
-| 5b | warning-free claim on 6.17.1-300 | n/a | WARN (2 driver warnings per format on 6.17; 0 on all four 7.x) |
+| 5b | warning-free claim on 6.17.1-300 | 0 | PASS (re-measured 2026-11-29 with the qualified compiler: 0 driver warnings in all 15 combinations; the pre-fix WARN is [R4-3] history) |
 | 6 | tests/check-kunit-drm.sh (documented MODPROBE_CMD/DMESG_CMD path) | 0 | PASS (21 suites, 0 failures) |
 | 7 | rootless container build of tarball + spec | n/a | GAP (base image download times out) |
 | 8 | final state: vt show + 2x regs | 0 | PASS (PANEL_CURRENT_LINE 0x0a2 -> 0x304) |
@@ -112,7 +112,7 @@ files are not covered by `git diff`).
 [F] Read Makefile:54-60. The target is:
   # (comment) Opt-in static analysis (sparse, smatch, cppcheck, coccinelle, pahole)
   static:
-  	./tests/check-static.sh
+	./tests/check-static.sh
 [F] command: make CC=/usr/bin/gcc KDIR=/usr/src/kernels/7.3.5-100.fc43.x86_64 static
 [F] rc=0. Complete output, verbatim (log 04-static.log, 17:43:42Z):
   static gate: sparse smatch cppcheck coccinelle pahole
@@ -451,10 +451,10 @@ hand into /mega/tmp/sm750/t5/k617 rather than installed.
 6.17.1-300 (out of tree) and the oldest booted kernel is 7.3.5-100. A 6.17
 build regression would be caught by section 5; a 6.17 runtime regression would
 not. The supported statements are "builds on 6.17.1-300, 7.2.15, 7.3.3, 7.3.4
-and 7.3.5, in all three scanout formats, with two unused-function warnings on
-6.17 and none on 7.x" and "boots and scans out on 7.3.5-100". The statement
-"runs on every supported kernel from 6.17 up" is not supported by any evidence
-in this tree.
+and 7.3.5, in all three scanout formats, with no driver diagnostics of any
+kind on any of the five trees" and "boots and scans out on 7.3.5-100". The
+statement "runs on every supported kernel from 6.17 up" is not supported by any
+evidence in this tree.
 
 10. Revision 4: the post-fix rebuild, the fixed image, and the floor defect closed
 ----------------------------------------------------------------------------------
@@ -486,43 +486,55 @@ tests/check-drm-policy.sh (17 assertions, 17 planted controls; the control
 `R6: a CRC helper or one of its call sites is not inside the 7.0+ guard`).
 
 [R4-3] The post-fix sweep (AC2, per kernel and per format). One command, run
-against the repaired working tree at 2026-11-28T20:26Z, rc=0:
+against the repaired working tree at 2026-11-29T08:39Z, rc=0:
+  CC=/usr/bin/gcc \
   PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig \
   PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm \
   ./tests/build-all-kernels.sh \
     /lib/modules/{7.2.15-100,7.3.3-100,7.3.4-100,7.3.5-100}.fc43.x86_64/build \
     /mega/tmp/sm750/t5/k617/usr/src/kernels/6.17.1-300.fc43.x86_64
   -> "Built 15 sm750hdmidrm kernel/format combinations"
-Raw log: /tmp/opencode/sweep-postfix.log (288665 bytes, 3429 lines).
+Raw log in the repository: docs/evidence/builds/33-kernel-sweep-postfix-gcc.log
+(1640 lines). CC is set explicitly to the qualified compiler that section 5
+admits; the PATH gcc 14.4.1 run is not evidence.
 
 | kernel | format | driver warnings | kernel-header diagnostics | compiler notices | errors |
 |---|---|---|---|---|---|
-| 7.2.15-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
-| 7.2.15-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
-| 7.2.15-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
-| 7.3.3-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
-| 7.3.3-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
-| 7.3.3-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
-| 7.3.4-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
-| 7.3.4-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
-| 7.3.4-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
-| 7.3.5-100.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
-| 7.3.5-100.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
-| 7.3.5-100.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
-| 6.17.1-300.fc43.x86_64 | rgb565-bbdither | 0 | 11 | 1 | 0 |
-| 6.17.1-300.fc43.x86_64 | xrgb8888 | 0 | 11 | 1 | 0 |
-| 6.17.1-300.fc43.x86_64 | rgb565 | 0 | 11 | 1 | 0 |
+| 7.2.15-100.fc43.x86_64 | rgb565-bbdither | 0 | 0 | 0 | 0 |
+| 7.2.15-100.fc43.x86_64 | xrgb8888 | 0 | 0 | 0 | 0 |
+| 7.2.15-100.fc43.x86_64 | rgb565 | 0 | 0 | 0 | 0 |
+| 7.3.3-100.fc43.x86_64 | rgb565-bbdither | 0 | 0 | 0 | 0 |
+| 7.3.3-100.fc43.x86_64 | xrgb8888 | 0 | 0 | 0 | 0 |
+| 7.3.3-100.fc43.x86_64 | rgb565 | 0 | 0 | 0 | 0 |
+| 7.3.4-100.fc43.x86_64 | rgb565-bbdither | 0 | 0 | 0 | 0 |
+| 7.3.4-100.fc43.x86_64 | xrgb8888 | 0 | 0 | 0 | 0 |
+| 7.3.4-100.fc43.x86_64 | rgb565 | 0 | 0 | 0 | 0 |
+| 7.3.5-100.fc43.x86_64 | rgb565-bbdither | 0 | 0 | 0 | 0 |
+| 7.3.5-100.fc43.x86_64 | xrgb8888 | 0 | 0 | 0 | 0 |
+| 7.3.5-100.fc43.x86_64 | rgb565 | 0 | 0 | 0 | 0 |
+| 6.17.1-300.fc43.x86_64 | rgb565-bbdither | 0 | 0 | 1 | 0 |
+| 6.17.1-300.fc43.x86_64 | xrgb8888 | 0 | 0 | 1 | 0 |
+| 6.17.1-300.fc43.x86_64 | rgb565 | 0 | 0 | 1 | 0 |
 
 "driver warnings" counts diagnostics whose file is `sm750_*.c` or `sii902x.c`,
 measured by matching `^(sm750_[a-z_]*\.c|sii902x\.c):[0-9]+:[0-9]+:` over the
-whole log: zero matches. "kernel-header diagnostics" is the kernel's own
-`__counted_by` notice from /usr/src/kernels/<ver>/include/linux/fs.h:1302, 11
-per build (165 in total); on this host gcc prints it localised, so the English
-string `counted_by ignored` does not appear and a text filter written against
-English would have under-counted it. "compiler notices" is the kernel's
-`the compiler differs from the one used to build the kernel` line, once per
-build. "errors" is zero: the five ` error:` lines present in the raw log are
-the passing planted-control strings of the sm750-smi and DRM-policy gates.
+whole log: zero matches. "kernel-header diagnostics" is zero on every row with
+the qualified compiler: with /usr/bin/gcc 15.3.1 the kernel headers produce no
+`__counted_by` notice at all, so the kernel-header column is 0. The earlier
+revision of this table reported 11 per build (165 in total, attributed to
+/usr/src/kernels/<ver>/include/linux/fs.h:1302); that measurement came from the
+PATH gcc 14.4.1 run that section 5 disqualifies, its raw log lived under
+/tmp/opencode and no longer exists, and the attribution was wrong even for that
+run - the notices were split across fs.h, memcontrol.h and irqdomain.h. The
+figure is withdrawn; this table is the record. "compiler notices" is the
+kernel's own `the compiler differs from the one used to build the kernel` line,
+which appears only for the three 6.17.1-300 builds because its build tree was
+produced by a compiler other than /usr/bin/gcc; it is a kernel note, not a
+driver diagnostic. "errors" is zero: the five ` error:` lines present in the
+raw log are the passing planted-control strings of the sm750-smi gate
+(`planted control 'field-without-getter' rejected: ... sm750-smi: internal
+error: field table entry 27 has no getter or metadata` at log lines 310, 636,
+962, 1288 and 1617).
 Every build also ran tests/check-drm-module.sh (20 `DRM module metadata checks
 passed` lines) and the `.cmd` macro assertion, so each row is a different
 `-DSM750_DRM_DEFAULT_*` macro actually reaching the compiler.

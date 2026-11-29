@@ -5472,3 +5472,45 @@ Records: `docs/PARAMETERS.md:39`, `docs/plan/20261127-sm750-strict-production/pl
   this host's gcc prints diagnostics in Russian, so any log classifier that
   matches English warning text will silently count zero. Both were caught only
   by re-running the build and by matching `file:line:col:` instead of words.
+
+### 2026-11-29T09:10Z | orchestrator | T11 gate 2: the sweep record, and a gate for whitespace itself
+- The wave gate rejected the T11 evidence on record integrity, not on code. It
+  read the fifteen-combination table, saw that its raw log lived at
+  `/tmp/opencode/sweep-postfix.log` and no longer existed, saw that the build
+  had used the PATH gcc 14.4.1 rather than the qualified compiler, and saw that
+  the `kernel-header diagnostics` column reported 11 per build attributed to
+  `include/linux/fs.h:1302`. All three were correct findings.
+- The sweep was re-run under the admitted compiler, `CC=/usr/bin/gcc`, one
+  command over five kernel trees and three scanout formats, rc 0, log now
+  inside the repository at `docs/evidence/builds/33-kernel-sweep-postfix-gcc.log`
+  (1640 lines). Measured result: fifteen combinations, zero driver
+  diagnostics, and zero kernel-header diagnostics on every row - with gcc
+  15.3.1 the kernel headers emit no `__counted_by` notice at all, so the
+  earlier 11-per-build figure is withdrawn rather than re-derived.
+- Correction to this same file, entry `2026-11-28T20:45Z`: its sentence "The
+  165 `-Wattributes` lines are the kernel's own `__counted_by` notice from
+  `/usr/src/kernels/<ver>/include/linux/fs.h:1302` (11 per build)" is wrong in
+  two ways. The count does not reproduce under the qualified compiler (it is
+  zero), and even in the disqualified run the notices were split across
+  `fs.h`, `memcontrol.h` and `irqdomain.h` rather than all coming from
+  `fs.h:1302`. The corrected statement is the one in
+  `docs/evidence/strict/02-regression-matrix.txt` [R4-3]; the old wording stays
+  in place in this log as the record of what was claimed before the gate.
+- `docs/evidence/strict/02-regression-matrix.txt` revision 4 now carries the
+  admissible table, withdraws summary row 5b's WARN, and revises section 9's
+  "with two unused-function warnings on 6.17" to "with no driver diagnostics of
+  any kind on any of the five trees", because A69 is fixed.
+- New gate `tests/check-whitespace.sh` with baseline
+  `tests/static/whitespace-baseline.txt`: it pins the 18 pre-existing
+  whitespace offenders in tracked files to their measured counts and requires
+  zero everywhere else, and it has a `self_test()` that plants three bad files
+  and demands exactly three offenders. The gap it closes is real - `git diff
+  --check` failed on this very revision while `make check` was green, because
+  no gate ran it.
+- The gate is invoked from `tests/check-drm-policy.sh` rather than added to
+  `Makefile`, so the documented count of 18 `make check` recipe commands does
+  not change; the gate-script census does rise from 36 to 37.
+- Rule worth keeping: a measurement is evidence only when its raw log survives
+  inside the repository under `docs/evidence/`. A `/tmp` scratch path is
+  disqualified twice - once for being unreachable later, once for not being
+  reproducible from the tree.

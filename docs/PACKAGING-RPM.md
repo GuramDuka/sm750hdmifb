@@ -69,7 +69,7 @@ tar -C . -czf "$topdir/SOURCES/sm750hdmifb-0.6.11-source.tar.gz" \
 rpmbuild -ba --define "_topdir $topdir" packaging/sm750hdmifb.spec
 ```
 
-Artifacts (156 tracked files in the tarball, 36 files in the module RPM):
+Artifacts (158 tracked files in the tarball, 36 files in the module RPM):
 
 ```
 /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-0.6.11-1.fc43.src.rpm

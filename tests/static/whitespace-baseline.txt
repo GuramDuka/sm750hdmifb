@@ -1,0 +1,23 @@
+# Lines ending in whitespace or putting a space before a tab, per tracked file.
+# Format: <count><TAB><path>. Only files measured as non-zero are listed;
+# every other tracked file must stay at zero. A pinned file may only shrink.
+# The entries below are frozen transcripts captured before the gate existed;
+# they are historical records and are not rewritten to satisfy a later rule.
+1	docs/evidence/audit/identity-and-range.txt
+1	docs/evidence/baseline/05-modinfo.txt
+16	docs/evidence/builds/28-static-determinism.log
+1	docs/evidence/packaging/0.5.9/01-rpmbuild.log
+1	docs/evidence/packaging/0.5.9/02-rpm-qp-scripts.log
+1	docs/evidence/packaging/0.5.9/03-rpm-qlp.log
+1	docs/evidence/packaging/0.5.9/04-rpm-qpR.log
+3	docs/evidence/packaging/0.5.9/05-dkms-sandbox.log
+1	docs/evidence/packaging/0.5.9/06-posttrans-missing-headers.log
+1	docs/evidence/runtime/11-preconditions.txt
+1	docs/evidence/runtime/12-rpmbuild-0.6.0.txt
+2	docs/evidence/runtime/13-module-reload.txt
+1	docs/evidence/runtime/14-modetest-connector-0.6.0.txt
+4	docs/evidence/runtime/15-modetest-properties-0.6.0.txt
+3	docs/evidence/runtime/17-a27-fix-build.txt
+2	docs/evidence/runtime/18-a27-fix-install.txt
+8	docs/evidence/runtime/20-rollback.txt
+3	docs/evidence/runtime/22-dkms-stale-purge.txt

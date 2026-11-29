@@ -17,8 +17,8 @@ guard fix.  dnf refused to replace it, because the version and release were
 already installed:
 
     sudo -n /usr/local/sbin/sm750-pkg install
-    Пакет "sm750hdmifb-0.6.12-1.fc43.noarch" уже установлен.
-    Нечего делать.
+    [dnf, translated from the localised original] Package "sm750hdmifb-0.6.12-1.fc43.noarch" is already installed.
+    [dnf, translated from the localised original] Nothing to do.
     install rc=0
 
 Measured state after that no-op install, before the reinstall:
@@ -52,7 +52,7 @@ worktree build as the installed build would have been false.
        packaging/sm750hdmifb-tools.spec
     -> first attempt rc=1:
        sm750hdmifb-tools: pkg-config cannot find libdrm; install libdrm-devel
-       ошибка: Неверный код возврата из /var/tmp/rpm-tmp.9NboYk (%build)
+       [rpm, translated from the localised original] error: Bad exit status from /var/tmp/rpm-tmp.9NboYk (%build)
     -> same command with the PKG_CONFIG prefix, rc=0:
        sm750hdmifb-tools-0.6.12-1.fc43.x86_64.rpm  28949 bytes
 

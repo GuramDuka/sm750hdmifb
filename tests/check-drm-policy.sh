@@ -757,4 +757,12 @@ control pm_no_suspend_entry plant_pm_no_suspend_entry
 control pm_no_resume_complete plant_pm_no_resume_complete
 control pm_silent_failure plant_pm_silent_failure
 
+# T11 gate 2 finding: nothing in the tree ran `git diff --check`, so a revision
+# that failed it still passed `make check`. tests/check-whitespace.sh closes
+# that hole: it pins the 18 pre-existing whitespace offenders in tracked files
+# to their measured counts, requires zero everywhere else, and self-tests its
+# classifier against three planted bad files. It is invoked from here, so the
+# documented count of 18 `make check` recipe commands is unchanged.
+./tests/check-whitespace.sh
+
 echo "DRM mode policy checks passed ($guard_count runtime-guard assertions, $control_count planted controls)"
