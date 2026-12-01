@@ -310,6 +310,18 @@ test "$stage_count" -ge 6 || {
 # controls; it is invoked from here, so the documented count of 18 `make check`
 # recipe commands is unchanged.
 ./tests/check-a65-trace.sh
+# The identical-frame fast path in src/sm750_drm.c: a staged frame whose client
+# content matches the last presented frame must cost no dither, no upload, no
+# DMA and no address flip, and must still complete the commit so the client's
+# vblank callback fires. The gate pins the snapshot allocation, the row-by-row
+# memcmp over the scanout width, the full-frame and backbuffer_ready
+# preconditions, the refresh after a successful present, the generation guard
+# that keeps a stale refresh out, the invalidation at every site that writes
+# VRAM behind the client's back, and the frames_skipped counter. Source-level,
+# with seven planted controls including a skip that forgets the vblank event;
+# it is invoked from here, so the documented count of 18 `make check` recipe
+# commands is unchanged.
+./tests/check-identical-frame.sh "$source_file"
 # T6 of the strict-production plan: tools/sm750-soak.sh, the owner-installable
 # soak helper (ROOT-ACTIONS.md 3.18). It samples the panel state, the GAP-B8
 # counters, the module refcount, VRAM use, resident memory, kernel-log delta
@@ -471,7 +483,7 @@ runtime_guard_properties() {
 		failed=1
 	fi
 
-	arm_event=$(guard_fn "$file" 'static void sm750_arm_vblank_event(')
+	arm_event=$(guard_fn "$file" 'static void sm750_arm_vblank_event(' 1)
 	checked=$((checked + 1))
 	get_line=$(grep -nF 'drm_crtc_vblank_get(&pipe->crtc)' <<<"$arm_event" |
 		head -n 1 | cut -d: -f1)

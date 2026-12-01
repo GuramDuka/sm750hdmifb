@@ -5702,3 +5702,65 @@ helper reads a scalar and one `awk` pass counts rows.
 Chunk 1 was untouched by all of this: read-only status, samples still growing,
 `refcnt` 0, `faults+=0` in every sample. T12 is still open, and T13 and T14
 remain.
+
+### 2026-12-01T10:50Z | orchestrator | A72: the worker stops re-uploading frames that did not change
+
+The owner reported it as a load symptom rather than a measurement: logging in
+on the SM750 made `kworker sm750 shadow` visibly busy on an idle machine. Two
+`sm750-crc dump` reads five seconds apart hashed the same frame to
+`crc32 0xc383f8ea`, so the worker was not behind - it was repeating work that
+changed nothing.
+
+`staging_timing=1` gave the number: one staged frame every ~500 ms, not sixty
+per second, each with `upload_us` 24117-26180 of dither plus `memcpy_toio` of
+4147200 B and `flip_us` 8197-11932 polling `SM750_DRM_FB_ADDRESS`. That is
+~34 ms twice a second, which is the 52-58 jiffies per 10 s that `ps` showed.
+`vblank_count` rising by 600 per 10 s was kwin waiting on vblanks, so the
+first guess - the worker cannot keep up with the refresh - was wrong in the
+opposite direction.
+
+Cause: no change detection. `sm750_shadow_source_rect_locked()` compares
+against a snapshot only when `double_shadow` is on (`src/sm750_drm.c:2432`,
+`:2523`) and `sm750_begin_staged_frame()` forces the snapshot invalid, so with
+the default `double_shadow=N` every present uploads the whole frame.
+
+Fix, shipped as 0.6.13: a `client_frame_snapshot` that always exists,
+`sm750_client_frame_repeatable()` comparing row by row under `async_lock` only
+after `backbuffer_ready` and full-frame damage, and a skip branch that arms the
+vblank event so kwin's commit callback still fires. The refresh is conditioned
+on `async_generation`, so a generation move during the upload invalidates
+instead of storing a frame that may not be on the panel; a stale snapshot can
+cost one redundant upload and can never skip a frame that did change.
+Invalidation is explicit at pipe enable, mode set, `pm_resume`, the test card,
+the flip timeout, the `backbuffer_mirror` fallback, a partial upload and the
+`queue_damage` reseed.
+
+Measured on the panel with kwin on card0 at refcount 6: `frames_skipped` +21
+per 10 s, zero `staging-bench` lines, kworker 5 jiffies per 10 s (~0.5 % of one
+core, a tenfold drop), `PANEL_FB_ADDRESS 0x003f4800`, `PANEL_CURRENT_LINE`
+advancing and the scanout crc unchanged across three seconds. Real changes
+still upload, and cheaper: 1796 of them during the desktop start at
+`upload_us` 8496-9408 and `flip_us` 3613-4145, about 12.5 ms each.
+
+Not proven: that a hand-dragged, scrolled or menu-driven desktop shows no
+artefact. That needs the owner at the console and is the one measurement the
+fix cannot make for itself.
+
+Also recorded in the same sweep, A73: the DMA1 upload path is unreachable in
+RGB565. `sm750_shadow_upload_one()` (`src/sm750_drm.c:1867`) engages the engine
+only at or above `shadow_dma_min_bytes` 4096, and an RGB565 row is 3840 B at
+1920 pixels and 1536 B at 1024, so every upload takes the `memcpy_toio`
+fallback and the batching machine is dead code in the only format this board
+uses - `dma_bytes=0 batches=0` on every `staging-bench` line, at both
+resolutions. Kept open with the threshold unchanged: a 4096 B minimum can only
+be met by a row wider than the panel, and moving it without hardware that can
+exercise the engine would trade a documented dead path for an unexercised live
+one.
+
+Gate: `identical-frame checks passed (7 assertions, 7 planted controls)`,
+invoked from `tests/check-drm-policy.sh` so `make check` keeps its 18 recipe
+commands; `tests/check-sysfs-attributes.sh` pins `frames_skipped` in the
+counter group. Ledger is now 71 rows A01-A72 with the header census corrected;
+docs counts moved to 71 defects, 38 gate scripts and 67 runtime transcripts;
+`docs/TEST-STRATEGY.md` gained S33 and `docs/DELIVERABLES.md` the gate and
+evidence rows. Evidence: `docs/evidence/runtime/61-identical-frame-hardware-proof.txt`.

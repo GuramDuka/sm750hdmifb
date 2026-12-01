@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.12
+%global dkms_version  0.6.13
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.12
+Version:        0.6.13
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -357,6 +357,20 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.13-1
+- Release 0.6.13: a client frame identical to the one already on the panel is
+  no longer uploaded. The shadow worker keeps a snapshot of the pixels it last
+  presented, compares the queued frame against it row by row, and on a match
+  skips the dither, the 4 MB upload and the FB_ADDRESS flip while still
+  completing the commit through the vblank event. A repeated frame cost about
+  34 ms (25 ms upload plus 8-12 ms flip wait) at roughly two frames per second
+  on a static 1920x1080 desktop; the comparison costs well under 1 ms. The
+  snapshot is invalidated on mode set, pipe enable, resume, test-card paint,
+  flip timeout, partial upload and async reseed, and a generation counter that
+  moved during an upload invalidates instead of refreshing, so a stale
+  snapshot costs one full upload and can never skip a real change.
+- New sysfs attribute frames_skipped beside the b8 counters exposes how many
+  frames took the skip path.
 * Sat Nov 28 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.12-1
 - Release 0.6.12: the A65 teardown watchdog reports a stuck teardown by
   name; A65 stays open.

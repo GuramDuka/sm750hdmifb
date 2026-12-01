@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.12"
+#define SM750_DRM_VERSION "0.6.13"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 12
+#define DRIVER_PATCHLEVEL 13
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -537,6 +537,12 @@ struct sm750_drm_device {
 	u32 *dither_source_line;
 	u32 *shadow_source_snapshot;
 	u32 *async_source;
+	/*
+	 * The client frame the panel last presented, one row per row of
+	 * async_source. A staged upload whose source matches it changes
+	 * nothing on screen, so it is skipped.
+	 */
+	u32 *client_frame_snapshot;
 	u16 *rgb565_scanout_snapshot;
 	u32 *softscale_output_line;
 	u32 *xrgb_output_line;
@@ -580,6 +586,9 @@ struct sm750_drm_device {
 	unsigned int dma_active_index;
 	struct drm_rect async_damage[SM750_DRM_MAX_DAMAGE_RECTS];
 	unsigned int async_damage_count;
+	/* Bumped by every copy into async_source; a snapshot refresh that sees
+	 * it move cannot claim the copied frame reached the panel. */
+	u32 async_generation;
 	u32 shadow_source_width;
 	u32 shadow_source_height;
 	u32 shadow_source_pitch;
@@ -607,6 +616,8 @@ struct sm750_drm_device {
 	atomic64_t b8_mode_retries;
 	atomic64_t b8_stage_failures[ARRAY_SIZE(sm750_mode_stage_names)];
 	atomic64_t b8_counters_epoch_s;
+	/* Staged frames that cost nothing because the client repeated itself. */
+	atomic64_t frames_skipped;
 	bool phase_falling;
 	bool shadow_scanout;
 	bool rgb565;
@@ -629,6 +640,7 @@ struct sm750_drm_device {
 	u32 dma_irq_mask_saved;
 	bool shadow_write_pending;
 	bool async_source_valid;
+	bool client_frame_snapshot_valid;
 	bool async_stopping;
 	bool connected_edid_valid;
 	bool monitor_disconnected;
@@ -2609,6 +2621,86 @@ static bool sm750_damage_is_full_frame(struct sm750_drm_device *sdev,
 		       rects[0].y2 >= sdev->shadow_source_height;
 }
 
+/* Defined with the vblank plumbing below; the skip path finishes the commit. */
+static void sm750_arm_vblank_event(struct drm_simple_display_pipe *pipe);
+
+/*
+ * The snapshot describes the panel only until something else writes VRAM or
+ * rebuilds async_source. Every such site clears it, so a stale snapshot costs
+ * one full upload and can never skip a real change.
+ */
+static void
+sm750_invalidate_client_frame_snapshot(struct sm750_drm_device *sdev)
+{
+	WRITE_ONCE(sdev->client_frame_snapshot_valid, false);
+}
+
+/* Compare the queued client frame with the frame the panel presented. */
+static bool sm750_client_frame_identical(struct sm750_drm_device *sdev)
+{
+	size_t bytes = (size_t)sdev->shadow_source_width * sizeof(u32);
+	unsigned int y;
+
+	if (!sdev->client_frame_snapshot ||
+	    !READ_ONCE(sdev->client_frame_snapshot_valid))
+		return false;
+	for (y = 0; y < sdev->shadow_source_height; y++) {
+		if (memcmp(sdev->async_source +
+			   (size_t)y * SM750_DRM_MAX_WIDTH,
+			   sdev->client_frame_snapshot +
+			   (size_t)y * SM750_DRM_MAX_WIDTH, bytes))
+			return false;
+	}
+	return true;
+}
+
+/*
+ * Only a complete frame can be skipped: the rows a partial damage rect leaves
+ * alone say nothing about what the client now wants there.
+ */
+static bool sm750_client_frame_repeatable(struct sm750_drm_device *sdev,
+					  const struct drm_rect *rects,
+					  unsigned int count)
+{
+	bool identical;
+
+	if (!sdev->backbuffer_ready ||
+	    !sm750_damage_is_full_frame(sdev, rects, count))
+		return false;
+	mutex_lock(&sdev->async_lock);
+	identical = sm750_client_frame_identical(sdev);
+	mutex_unlock(&sdev->async_lock);
+	return identical;
+}
+
+/*
+ * Record the frame the panel now shows. A commit that landed mid-upload may
+ * have changed async_source after its row was written, so only a generation
+ * that held still makes the copy equivalent to what was uploaded.
+ */
+static void sm750_refresh_client_frame_snapshot(struct sm750_drm_device *sdev,
+						u32 generation)
+{
+	size_t bytes = (size_t)sdev->shadow_source_width * sizeof(u32);
+	unsigned int y;
+
+	if (!sdev->client_frame_snapshot)
+		return;
+	mutex_lock(&sdev->async_lock);
+	if (sdev->async_generation != generation) {
+		mutex_unlock(&sdev->async_lock);
+		sm750_invalidate_client_frame_snapshot(sdev);
+		return;
+	}
+	for (y = 0; y < sdev->shadow_source_height; y++)
+		memcpy(sdev->client_frame_snapshot +
+		       (size_t)y * SM750_DRM_MAX_WIDTH,
+		       sdev->async_source +
+		       (size_t)y * SM750_DRM_MAX_WIDTH, bytes);
+	WRITE_ONCE(sdev->client_frame_snapshot_valid, true);
+	mutex_unlock(&sdev->async_lock);
+}
+
 static bool sm750_begin_staged_frame(struct sm750_drm_device *sdev,
 				     const struct drm_rect *rects,
 				     unsigned int count)
@@ -2663,6 +2755,8 @@ static bool sm750_present_staged_frame(struct sm750_drm_device *sdev)
 		sdev->shadow_upload_offset = sdev->scanout_offset;
 		sdev->shadow_source_snapshot_valid = false;
 		sdev->rgb565_scanout_snapshot_valid = false;
+		/* The mirror fallback writes behind the client's back. */
+		sm750_invalidate_client_frame_snapshot(sdev);
 		return false;
 	}
 
@@ -2788,6 +2882,8 @@ static void sm750_async_copy_rect_locked(struct sm750_drm_device *sdev,
 		else
 			iosys_map_memcpy_from(destination, src, source_offset, size);
 	}
+	/* Any copy into async_source makes a "this is on the panel" copy stale. */
+	sdev->async_generation++;
 }
 
 static bool sm750_async_seed_source(struct sm750_drm_device *sdev,
@@ -2811,6 +2907,8 @@ static bool sm750_async_seed_source(struct sm750_drm_device *sdev,
 				      state->fb->pitches[0], &full);
 	sdev->async_damage_count = 0;
 	sdev->async_source_valid = true;
+	/* Seeded from scratch: no presented frame to compare against yet. */
+	sm750_invalidate_client_frame_snapshot(sdev);
 	mutex_unlock(&sdev->async_lock);
 	return true;
 }
@@ -2821,6 +2919,7 @@ static void sm750_async_shadow_work(struct work_struct *work)
 			struct sm750_drm_device, shadow_work);
 	struct drm_rect rects[SM750_DRM_MAX_DAMAGE_RECTS];
 	unsigned int count;
+	u32 generation;
 	unsigned int i;
 	bool staged;
 
@@ -2837,9 +2936,22 @@ static void sm750_async_shadow_work(struct work_struct *work)
 		memcpy(rects, sdev->async_damage,
 		       count * sizeof(*rects));
 		sdev->async_damage_count = 0;
+		generation = sdev->async_generation;
 		mutex_unlock(&sdev->async_lock);
 
 		mutex_lock(&sdev->shadow_lock);
+		if (sm750_client_frame_repeatable(sdev, rects, count)) {
+			mutex_unlock(&sdev->shadow_lock);
+			atomic64_inc(&sdev->frames_skipped);
+			/*
+			 * Nothing was uploaded and the scanout address did
+			 * not move, so finish the commit here: the event is
+			 * armed for the next vblank unless the commit tail
+			 * already did it, in which case this is a no-op.
+			 */
+			sm750_arm_vblank_event(&sdev->pipe);
+			continue;
+		}
 		staged = sm750_begin_staged_frame(sdev, rects, count);
 		for (i = 0; i < count; i++)
 			sm750_shadow_source_rect_locked(sdev, NULL,
@@ -2853,6 +2965,12 @@ static void sm750_async_shadow_work(struct work_struct *work)
 					SM750_DRM_MAX_WIDTH * sizeof(u32), true,
 					&rects[i]);
 			sm750_shadow_finish_uploads(sdev);
+		} else if (staged) {
+			/* The panel now shows this frame; remember it. */
+			sm750_refresh_client_frame_snapshot(sdev, generation);
+		} else {
+			/* A partial upload leaves the rest of the panel unknown. */
+			sm750_invalidate_client_frame_snapshot(sdev);
 		}
 		mutex_unlock(&sdev->shadow_lock);
 	}
@@ -2887,6 +3005,8 @@ static bool sm750_async_queue_damage(struct sm750_drm_device *sdev,
 		sdev->async_damage[0] = full;
 		sdev->async_damage_count = 1;
 		sdev->async_source_valid = true;
+		/* First frame after a reseed: force the upload. */
+		sm750_invalidate_client_frame_snapshot(sdev);
 	} else {
 		for (i = 0; i < count; i++) {
 			sm750_async_copy_rect_locked(sdev, &shadow->data[0],
@@ -3922,6 +4042,8 @@ static void sm750_test_pattern_rect(struct sm750_drm_device *sdev,
 	 * stale: a later client commit must re-upload every span. */
 	sdev->shadow_source_snapshot_valid = false;
 	sdev->rgb565_scanout_snapshot_valid = false;
+	/* The card wrote VRAM behind the client's back. */
+	sm750_invalidate_client_frame_snapshot(sdev);
 }
 
 /* Guards and geometry in one place: the full painter and the animation tick
@@ -4368,6 +4490,9 @@ static void sm750_pipe_enable(struct drm_simple_display_pipe *pipe,
 			plane_state->fb->pitches[0] : 0;
 		sdev->shadow_source_snapshot_valid = false;
 		sdev->rgb565_scanout_snapshot_valid = false;
+		/* New geometry and a full upload: nothing on the old panel
+		 * can describe what this pipe will show. */
+		sm750_invalidate_client_frame_snapshot(sdev);
 		if (sdev->softscale_active &&
 		    sdev->softscale_source_width != 2560) {
 			ret = sm750_dither_scale_map_init(sdev->dither_scale_map,
@@ -5545,6 +5670,23 @@ static ssize_t b8_counters_epoch_s_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(b8_counters_epoch_s);
 
+/*
+ * How many staged frames cost nothing because the client sent the frame the
+ * panel already shows.
+ */
+static ssize_t frames_skipped_show(struct device *dev,
+				   struct device_attribute *attr,
+				   char *buf)
+{
+	struct sm750_drm_device *sdev = dev_get_drvdata(dev);
+
+	if (!sdev)
+		return -ENODEV;
+	return sysfs_emit(buf, "%llu\n",
+			  (unsigned long long)atomic64_read(&sdev->frames_skipped));
+}
+static DEVICE_ATTR_RO(frames_skipped);
+
 
 /*
  * pm_probe drives the two system-PM callbacks directly. System sleep cannot
@@ -5667,6 +5809,7 @@ static struct attribute *sm750_attrs[] = {
 	&dev_attr_b8_edid_reads.attr,
 	&dev_attr_b8_edid_failures.attr,
 	&dev_attr_b8_counters_epoch_s.attr,
+	&dev_attr_frames_skipped.attr,
 	&dev_attr_pm_probe.attr,
 	NULL,
 };
@@ -5825,6 +5968,12 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 			sdev->async_source = kvcalloc(
 				(size_t)SM750_DRM_MAX_WIDTH * SM750_DRM_MAX_HEIGHT,
 				sizeof(*sdev->async_source), GFP_KERNEL);
+		/* Same shape as async_source: only the staged path skips frames. */
+		if (async_updates)
+			sdev->client_frame_snapshot = kvcalloc(
+				(size_t)SM750_DRM_MAX_WIDTH * SM750_DRM_MAX_HEIGHT,
+				sizeof(*sdev->client_frame_snapshot),
+				GFP_KERNEL);
 		sdev->softscale_output_line = devm_kmalloc_array(&pdev->dev,
 			SM750_DITHER_SCALE_MAX_SAMPLES,
 			sizeof(*sdev->softscale_output_line), GFP_KERNEL);
@@ -5844,6 +5993,7 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 		    (double_shadow && sdev->rgb565 &&
 		     !sdev->rgb565_scanout_snapshot) ||
 		    (async_updates && !sdev->async_source) ||
+		    (async_updates && !sdev->client_frame_snapshot) ||
 		    !sdev->softscale_output_line || !sdev->xrgb_output_line ||
 		    (sdev->hardware_cursor &&
 		     (!sdev->cursor_source || !sdev->cursor_image)))
@@ -5866,6 +6016,13 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 			ret = devm_add_action_or_reset(&pdev->dev,
 					sm750_free_shadow_buffer,
 					sdev->async_source);
+			if (ret)
+				return ret;
+		}
+		if (sdev->client_frame_snapshot) {
+			ret = devm_add_action_or_reset(&pdev->dev,
+					sm750_free_shadow_buffer,
+					sdev->client_frame_snapshot);
 			if (ret)
 				return ret;
 		}
@@ -6155,6 +6312,8 @@ static int sm750_pm_resume(struct device *dev)
 		drm_err(&sdev->drm, "pm: resume failed: %d\n", ret);
 		return ret;
 	}
+	/* VRAM came back unknown: no previous frame can describe the panel. */
+	sm750_invalidate_client_frame_snapshot(sdev);
 	ret = drm_mode_config_helper_resume(&sdev->drm);
 	if (ret) {
 		drm_err(&sdev->drm, "pm: resume failed: %d\n", ret);

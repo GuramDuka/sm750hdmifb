@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 # Defect dispositions
 
-One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the forty-four
-found later that are enumerated here - `A25` to `A30` and `A32` to `A70`, 69 rows
+One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the forty-seven
+found later that are enumerated here - `A25` to `A30` and `A32` to `A72`, 71 rows
 in table 1 - (`A31` is not a defect and is recorded in
 the detail sections below instead of in this table):
 `A25`, in the kernel log of the running 0.5.9 build, `A26`, in the IGT
@@ -154,6 +154,8 @@ after (working tree) form of every fixed item. All logs were produced unprivileg
 | A69 | S3 | On the declared kernel floor 6.17.1-300 the driver emitted two `-Wunused-function` diagnostics: `sm750_crc_region_warn` and `sm750_crc_disable` were defined outside any version guard while their only call sites sat inside the region opened by `#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`, so on 6.17 the callers were preprocessed out and the helpers compiled unreferenced. Found by the wave-7 gate of the strict-production plan, which rejected the claim "6.17 builds with no driver warning". Reproduced independently from the pre-fix commit `7bffbb1`: `gcc 15.3.1` reported `sm750_drm.c:3441:13: warning: 'sm750_crc_disable' defined but not used [-Wunused-function]` and `sm750_drm.c:3382:13: warning: 'sm750_crc_region_warn' defined but not used [-Wunused-function]`, rc 0, in all three scanout formats. Not a build failure and no error line, but a real source-level defect that a stricter `-Werror` toolchain would turn into one | fixed | `src/sm750_drm.c:3376-3377` comment plus guard before `sm750_crc_region_warn`, `:3437` guard before `sm750_crc_stop`/`sm750_crc_disable` and its `#endif` at `:3451`; the guards wrap the helpers in the same region as their call sites (`:3584`, `:3638`), no function was deleted and no `__maybe_unused` was used so the 7.x object is unchanged. Guarded by assertion R6 in `tests/check-drm-policy.sh` (17 assertions, 17 planted controls; control `crc_guard_lost` strips a guard and the gate rejects it with `R6: a CRC helper or one of its call sites is not inside the 7.0+ guard`). Post-fix sweep, 5 kernels x 3 formats, rc 0, `Built 15 sm750hdmidrm kernel/format combinations`, zero driver diagnostics, zero kernel-header notices on every row, and only the kernel's own `the compiler differs` note on the three 6.17.1-300 builds; the raw log is recorded in the tree as `docs/evidence/builds/33-kernel-sweep-postfix-gcc.log` | evidence: `docs/evidence/strict/02-regression-matrix.txt` section 5 (the pre-fix diagnostics and their localisation) and section 10 revision 4 ([R4-2] the reproduction from `7bffbb1`, [R4-3] the fifteen-combination post-fix table, [R4-4] srcversion `2D781FDDE4587EF830CC91A` shared by the 6.17 build and the loaded module), `docs/evidence/runtime/60-fixed-image-reinstall.txt` (the fixed payload actually installed), `tests/check-drm-policy.sh` R6 |
 | A70 | S4 | The soak helper classified its whole gate log, so the lines a passing planted control prints (`negative control ...: rejected: FAIL: ...`, dozens in every healthy `make check` sweep) were read as gate failures: the `gates-recorded` criterion could never pass on a real host, which blocked the 24-48 h soak. Found while writing the gate file for the first T12 run. Two related defects surfaced with it: `tests/check-soak-helper.sh` never passed `--gates`, so its fixtures read the host default `/mega/tmp/sm750/soak/last-gate-results.txt` and inherited host state, and the gate printed `soak helper checks passed` before testing its own failure count, so a red run announced success (`FAIL gates-recorded: 3 sample(s) read gates=FAIL, 0 sample(s) had no gate log`) | fixed | `tools/sm750-soak.sh:gates_sample()` classifies `scan=$(grep -vE 'rejected:' "$GATES" 2>/dev/null || :)` - a rejected control is a gate passing - and still reads `FAIL|FAILED|ERROR|Traceback` first, so a real failure is not filtered away. `tests/check-soak-helper.sh` writes its own `gates.log` in the fixture (one passed line, one rejected negative control, one rejected planted control), passes `--gates` at every invocation, asserts that a rejected control leaves the gates column `PASS`, and adds a planted control in the inverse direction: a log carrying `FAIL: drm-policy: the CRC guard is unpinned` must fail the run with `gates-recorded`. The success line now prints only after the failure count is zero, and a failing run prints `soak helper checks FAILED (...)` on stderr and exits 1 | guards: `tests/check-soak-helper.sh` (203 assertions, 20 planted controls), invoked from `make check` through `tests/check-drm-policy.sh`, so the documented count of 18 recipe commands is unchanged | evidence: `docs/ROOT-ACTIONS.md` section 3.18 (the helper and its unprivileged read set) |
 | A71 | S4 | `tools/sm750-soak.sh status DIR` could not report on a running chunk: the command required `verdict.json` and exited 1 with `verdict.json is missing; is that a finished run?` for any soak that had not finished, which is exactly the case the documented workflow asks for. `docs/ROOT-ACTIONS.md` section 3.18 tells the owner to run `status` between the six-hour blocks, so the progress check failed precisely when it was needed, and a mistyped path also returned 1, which collides with the exit code that means "the soak did not pass". Found within a minute of starting chunk 1 of T12 | fixed | `status_cmd()` keeps the finished-run path byte-for-byte and falls back to a progress block built from the atomic `state.json` when `verdict.json` is absent: schema, budget, observed, elapsed and longest-block seconds, one line per session with id, boot id, start, end and end reason, whether a session is still open, the gap count and the number of the latest sample. A live chunk prints that block, then `in progress`, and exits 0. A directory holding neither file exits 2 and names both, because a wrong path is operator error and never a verdict. The state file is renamed into place and `samples.tsv` is append-only, so a live chunk is read without a lock and without a JSON parser: one `sed` helper, one `awk` pass | guards: `tests/check-soak-helper.sh` (203 assertions, 20 planted controls) - static arm `h.` pins the dispatch, the progress block, `in progress`, the observed and budget seconds and the neither-file message, and the runtime arm starts a 20 s run, asserts there is no `verdict.json`, reads the live status, checks a missing directory for exit 2 and an unchanged finished run for exit 0 or 1; control `status-no-progress` removes `status_progress` and is rejected | evidence: `docs/ROOT-ACTIONS.md` section 3.18, `docs/evidence/soak/` |
+| A72 | S3 | The shadow worker spent ~5 % of one core re-uploading a frame that had not changed. On a static desktop `kworker/u133:0-sm750-shadow` (pid 382) burned 52-58 jiffies per 10 s while the client frame was byte-identical between presents (two `sm750-crc dump` reads five seconds apart both hashed to `crc32 0xc383f8ea`), and `vblank_count` advanced by 600 per 10 s because kwin was only waiting on vblanks, not presenting new content. With `staging_timing=1` the driver logged one staged frame every ~500 ms, never 60 per second, each costing `upload_us` 24117-26180 of dither plus `memcpy_toio` of 4147200 B and `flip_us` 8197-11932 of polling `SM750_DRM_FB_ADDRESS`: ~34 ms of work for a frame nobody could see change. Cause: no change detection. `sm750_shadow_source_rect_locked()` passes `snapshot = double_shadow ? ... : NULL` (`src/sm750_drm.c:2432`, `:2523`) and `sm750_begin_staged_frame()` forces `shadow_source_snapshot_valid = false`, so with the default `double_shadow=N` every present uploads the whole frame | fixed in 0.6.13 | an identical-frame fast path: `client_frame_snapshot` holds the last presented frame, `sm750_client_frame_repeatable()` compares the queued frame row by row under `async_lock` after `backbuffer_ready` and a full-frame damage check, and the worker then skips dither, upload and flip while still arming the vblank event so the client's commit callback always fires. `sm750_refresh_client_frame_snapshot()` refreshes the snapshot only if `async_generation` did not move during the upload and otherwise invalidates, so a stale snapshot costs one redundant upload and can never cause a false skip; explicit invalidation is called from pipe enable, mode set, `pm_resume`, the test card, the flip timeout, a partial upload and the `queue_damage` reseed. `sm750_invalidate_client_frame_snapshot` is also reachable through the `frames_skipped` counter, a `DEVICE_ATTR_RO` next to the GAP-B8 counters | guards: `tests/check-identical-frame.sh` (7 assertions, 7 planted controls: snapshot never refreshed, skip without the vblank event, skip uncounted, test-card invalidation removed, wrong buffer compared, skip when the frame differs, partial frame skipped) invoked from `tests/check-drm-policy.sh` so `make check` keeps its 18 recipe commands; `tests/check-sysfs-attributes.sh` pins `frames_skipped` in the counter group (12 monitoring attributes, 11 GAP-B8 counters, 9 planted controls). Measured after the fix, kwin holding card0 at refcnt 6: `frames_skipped` +21 per 10 s, zero `staging-bench` lines, kworker 5 jiffies per 10 s (~0.5 % of one core), `PANEL_FB_ADDRESS 0x003f4800` and `scanout crc32 0xc383f8ea` unchanged across 3 s; during the desktop start 1796 real uploads at `upload_us` 8496-9408 and `flip_us` 3613-4145, ~12.5 ms per changed frame | `docs/evidence/runtime/61-identical-frame-hardware-proof.txt` |
+| A73 | S4 | The DMA1 upload path is unreachable in the only scanout format this board uses. `sm750_shadow_upload_one()` (`src/sm750_drm.c:1867`) only engages the engine above `shadow_dma_min_bytes` (4096), and an RGB565 row is `width * 2` bytes: 3840 B at 1920 pixels and 1536 B at 1024, so every upload takes the `memcpy_toio` fallback and the whole batching machine is dead code. Every `staging-bench` line from 0.6.12 through 0.6.13 carries `dma_bytes=0 batches=0`, at both resolutions and in both the static and the changing-frame case. The path would not have helped even if it had been reachable on this host: the DMA1 completion IRQ is not delivered (`DMA1 IRQ was not delivered; reverting to completion polling`, `src/sm750_drm.c`), so the batching loop substitutes a microsecond busy-poll for the MMIO copy | diagnosed; not fixed - no functional loss, the fallback is correct | the threshold and the row size contradict each other by construction: a 4096 B minimum can only be met by a wider-than-panel row, so the condition documents an engine the driver can never use for its own scanout. Recorded rather than papered over, because the honest statement is that the fallback is the only path and the batching code is unexercised, and because the same threshold silently shadows the asynchronous shadow queue's design intent. Any change here needs a measurement on a panel whose row is wide enough, which this host does not have | `docs/evidence/runtime/61-identical-frame-hardware-proof.txt` (sections 1 and 2b) |
 
 ## Deferred and accepted items in detail
 
@@ -2189,3 +2191,109 @@ documentation only, the driver payload is identical to 0.6.12.
 
 Evidence: `docs/ROOT-ACTIONS.md` section 3.18, `tools/sm750-soak.sh`,
 `tests/check-soak-helper.sh`.
+### A72 - the shadow worker re-uploaded frames nobody could see change (fixed)
+
+The owner reported it as a symptom, not a measurement: the SM750 desktop had
+just started logging in on the panel, and `kworker sm750 shadow` was visibly
+busy on a machine that was doing nothing. `ps` put
+`kworker/u133:0-sm750-shadow` at 52-58 jiffies per 10 s, roughly 5 % of one
+core, and two `sm750-crc dump` reads five seconds apart hashed the same frame
+to `crc32 0xc383f8ea`. So the worker was not behind; it was doing work that
+changed nothing.
+
+`staging_timing=1` turned the guess into a number. One staged frame every
+~500 ms - not sixty per second - each with
+
+```
+staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25923 flip_us=8197 ok=1
+```
+
+That is 25-26 ms of dithering plus `memcpy_toio` of 4 MB, then 8-12 ms polling
+`SM750_DRM_FB_ADDRESS`, per present. At two presents per second the worker
+burned ~34 ms twice a second, which is exactly the ~5 % that `ps` showed.
+`vblank_count` rising by 600 per 10 s was kwin waiting on vblanks, not kwin
+presenting, which is why the first guess - "the worker cannot keep up with
+60 Hz" - was wrong in the opposite direction.
+
+The cause was structural rather than accidental. `sm750_shadow_source_rect_locked()`
+compares the queued frame against a snapshot only when `double_shadow` is on
+(`snapshot = double_shadow ? ... : NULL`, `src/sm750_drm.c:2432`, `:2523`), and
+`sm750_begin_staged_frame()` forces `shadow_source_snapshot_valid = false`.
+With the default `double_shadow=N` there is no snapshot at all, so every
+present is a blind full-frame upload.
+
+The fix is a snapshot that always exists. `client_frame_snapshot` keeps the
+last frame the panel actually received;
+`sm750_client_frame_repeatable()` compares the queued frame against it row by
+row under `async_lock`, but only after `backbuffer_ready` and after the damage
+rectangle has been found to cover the whole frame, so a partial update is
+never skipped. On a match the worker releases `shadow_lock`, counts the skip
+and arms the vblank event - the client's commit callback fires either way,
+which is what makes the shortcut invisible to kwin - and touches no pixel.
+On a difference the existing path runs unchanged and
+`sm750_refresh_client_frame_snapshot()` stores the new frame, but only if
+`async_generation` has not moved during the upload; a generation move means
+the frame under the snapshot may be stale, so the snapshot is invalidated
+instead. A stale snapshot can therefore cost one redundant upload, and can
+never skip a frame that did change.
+
+Invalidation is explicit at every point where the buffer under the snapshot
+stops describing the panel: pipe enable and mode set (the scanout moves),
+`pm_resume` (VRAM may not have been preserved), the test card (the driver
+paints over the frame), a flip poll timeout and the `backbuffer_mirror`
+fallback (the presented frame is no longer the one recorded), a partial
+upload, and the asynchronous `queue_damage` reseed.
+
+Measured on the panel after 0.6.13, with kwin holding card0 at refcount 6:
+`frames_skipped` advanced by 21 in 10 s, zero `staging-bench` lines were
+printed, the worker took 5 jiffies per 10 s (~0.5 % of one core, a tenfold
+drop), `PANEL_FB_ADDRESS` read `0x003f4800` with `PANEL_CURRENT_LINE`
+advancing and the scanout crc unchanged across three seconds - the correct
+result for a static frame.
+
+Real changes still cost real work, and less of it: during the login and
+desktop start the driver made 1796 uploads at `upload_us` 8496-9408 and
+`flip_us` 3613-4145, about 12.5 ms per changed frame against ~34 ms before.
+
+What this does not prove, stated plainly: that a hand-dragged, scrolled or
+menu-driven desktop shows no artefact. That needs the owner at the console,
+and it is the one measurement the fix cannot make for itself. Nor is the
+12.5 ms known to be the floor - dither time and MMIO time are not reported
+separately.
+
+Gate: `identical-frame checks passed (7 assertions, 7 planted controls)`. The
+controls are the useful half: a snapshot that is never refreshed, a skip that
+forgets the vblank event, an uncounted skip, a removed test-card invalidation,
+a comparison against the wrong buffer, a skip when the frame differs, and a
+partial frame skipped. No version bump was needed for the helper-only parts;
+the driver change shipped as 0.6.13.
+
+Evidence: `docs/evidence/runtime/61-identical-frame-hardware-proof.txt`.
+
+### A73 - the DMA1 upload path is unreachable in RGB565 (diagnosed, not fixed)
+
+Found in the same `staging-bench` output that exposed A72: every line, at both
+resolutions, carried `dma_bytes=0 batches=0`.
+
+`sm750_shadow_upload_one()` (`src/sm750_drm.c:1867`) engages the engine only
+for an upload at or above `shadow_dma_min_bytes`, 4096 B. An RGB565 row is
+`width * 2` bytes - 3840 B at 1920 pixels and 1536 B at 1024 - so on this
+board no row can reach the threshold and every upload takes the
+`memcpy_toio` fallback. The batching machine below the threshold is dead code
+in the only format the hardware is used with.
+
+It would not have paid for itself here even if it had been reachable: the
+DMA1 completion interrupt is not delivered on this host (`DMA1 IRQ was not
+delivered; reverting to completion polling`), so the batching loop falls back
+to a microsecond busy-poll, trading an MMIO copy for a spin.
+
+This is recorded as a defect rather than fixed, and the disposition is the
+point: the fallback is correct, the driver loses no function, and a 4096 B
+minimum can only be met by a row wider than this panel has, so the condition
+documents an engine this driver cannot use for its own scanout. Changing the
+threshold without a panel wide enough to exercise the engine would trade a
+documented dead path for an unexercised live one. Any future work here needs
+hardware whose row meets the threshold, which this host does not have.
+
+Evidence: `docs/evidence/runtime/61-identical-frame-hardware-proof.txt`,
+sections 1 and 2b.

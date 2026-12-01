@@ -18,8 +18,9 @@
 #   - vblank_count to read DRM core's counter rather than keep a second one.
 #
 # GAP-B8 counters (docs/evidence/gap-b8/02-counter-design.txt section 8): the
-# eleven b8_* attributes are held to the same show-function shape, and each one
-# must have an increment site on the path it claims to count. A counter whose
+# eleven b8_* attributes and frames_skipped are held to the same show-function
+# shape, and each one must have an increment site on the path it claims to
+# count. A counter whose
 # attribute exists but whose increment is absent, or sits off the retry path,
 # is decoration: it reads zero forever and no soak can tell it from an idle
 # build. That is what the b8 control below plants.
@@ -55,7 +56,8 @@ active_crtc vblank_count crc_supported"
 # GAP-B8 counters, one read-only attribute each, on the same marked group.
 counter_attributes="b8_mode_attempts b8_mode_failures b8_mode_retries \
 b8_stage_failures b8_i2c_write_timeouts b8_i2c_recoveries b8_ready_expired \
-b8_ddc_grant_timeouts b8_edid_reads b8_edid_failures b8_counters_epoch_s"
+b8_ddc_grant_timeouts b8_edid_reads b8_edid_failures b8_counters_epoch_s \
+frames_skipped"
 
 all_attributes="$attributes $counter_attributes"
 
@@ -71,7 +73,8 @@ b8_ready_expired;sii902x_b8_count_inc(SM750_SII902X_B8_READY_EXPIRED)
 b8_ddc_grant_timeouts;sii902x_b8_count_inc(SM750_SII902X_B8_DDC_GRANT_TIMEOUTS)
 b8_edid_reads;sii902x_b8_count_inc(SM750_SII902X_B8_EDID_READS)
 b8_edid_failures;sii902x_b8_count_inc(SM750_SII902X_B8_EDID_FAILURES)
-b8_counters_epoch_s;ktime_get_boottime_seconds()"
+b8_counters_epoch_s;ktime_get_boottime_seconds()
+frames_skipped;atomic64_inc(&sdev->frames_skipped)"
 
 begin_marker='BEGIN sysfs monitoring attributes'
 end_marker='END sysfs monitoring attributes'
@@ -138,13 +141,13 @@ check_group() {
 		"$file" >/dev/null ||
 		fail "$file does not define sm750_attr_group"
 
-	# Twelve monitoring attributes, the eleven GAP-B8 counters and the
-	# write-only pm_probe diagnostic (defect A66), which is deliberately not
-	# one of the names above: it is not read by sm750-smi and must never be
-	# read-only.
+	# Twelve monitoring attributes, the eleven GAP-B8 counters, the
+	# frames_skipped counter and the write-only pm_probe diagnostic (defect
+	# A66), which is deliberately not one of the names above: it is not read
+	# by sm750-smi and must never be read-only.
 	count=$(grep -F '&dev_attr_' <<<"$region" | wc -l)
-	[ "$count" -eq 24 ] ||
-		fail "sm750_attr_group lists $count attributes, expected 12 monitoring attributes plus 11 GAP-B8 counters plus pm_probe"
+	[ "$count" -eq 25 ] ||
+		fail "sm750_attr_group lists $count attributes, expected 12 monitoring attributes plus 11 GAP-B8 counters plus frames_skipped plus pm_probe"
 	extra=$(grep -oE '&dev_attr_[a-z0-9_]+\.attr,' <<<"$region" |
 		sed 's/^&dev_attr_//; s/\.attr,$//' |
 		while IFS= read -r name; do
@@ -486,4 +489,4 @@ control counter_show_sleeps "b8_ready_expired_show() sleeps" plant_counter_show_
 control counter_show_spin_lock "b8_i2c_recoveries_show() takes a spin or rtnl lock" plant_counter_spin_lock
 control increment_off_retry_path "outside the attempt loop" plant_moved_increment
 
-echo "Sysfs attribute checks passed (12 monitoring attributes, 11 GAP-B8 counters, 9 planted controls)"
+echo "Sysfs attribute checks passed (12 monitoring attributes, 11 GAP-B8 counters, frames_skipped, 9 planted controls)"

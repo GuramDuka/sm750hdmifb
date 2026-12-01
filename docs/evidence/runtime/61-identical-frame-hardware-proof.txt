@@ -1,0 +1,90 @@
+Identical-frame fast path: hardware proof of the shadow-worker cost fix
+=====================================================================
+Date:      2026-12-01
+Kernel:    7.3.5-100.fc43.x86_64
+Driver:    0.6.13, srcversion E27E289858F5BC0C451215F
+Panel:     HDMI-A-1, 1920x1080 at 60.00 Hz, pixel clock 148500 kHz
+Client:    kwin_wayland on card0, frame buffer 1024x768, softscale off
+Measured:  by the orchestrator, read-only commands only
+Purpose:   prove that a repeated client frame no longer costs a full
+           dither + MMIO upload + flip poll, and that a real change still
+           reaches the panel.
+
+1. The cost before the fix (0.6.12, same host, same session)
+-----------------------------------------------------------
+`staging-bench` is printed per staged frame only when
+`staging_timing=1`.  Five consecutive lines, 0.5 s apart:
+
+  staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25923 flip_us=8197 ok=1
+  staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=26059 flip_us=8173 ok=1
+  staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25272 flip_us=9065 ok=1
+  staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25683 flip_us=8617 ok=1
+  staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=24117 flip_us=11932 ok=1
+
+One staged frame every ~500 ms, never 60 per second, and the client frame
+was byte-identical between presents: two `sm750-crc dump` reads five
+seconds apart both hashed to crc32 0xc383f8ea.  The shadow worker therefore
+spent ~25-26 ms per present dithering and writing 4 MB, plus ~8-12 ms
+polling SM750_DRM_FB_ADDRESS, for a frame nobody could see change.
+
+kworker accounting over the same session:
+
+  kworker/u133:0-sm750-shadow (pid 382)   52-58 jiffies per 10 s
+  vblank_count                            +600 per 10 s (kwin waiting,
+                                          not presenting)
+
+`dma_bytes=0 batches=0` on every line: an RGB565 row is 1920 * 2 = 3840 B,
+below `shadow_dma_min_bytes` (4096), so `sm750_shadow_upload_one()`
+(src/sm750_drm.c:1867) always takes the memcpy_toio fallback.  The DMA1
+batching path is unreachable in the format that is actually used; recorded
+separately as A73.
+
+2. The cost after the fix (0.6.13)
+----------------------------------
+2a. Static desktop, 10 s window, measured with kwin holding card0
+    (refcnt 6, holders 4):
+
+  frames_skipped        21   (+2.1 per second)
+  staging-bench lines    0   (not one real upload)
+  kworker pid 382        5 jiffies per 10 s   (was 52-58, ~10x less,
+                                              ~0.5 % of one core)
+  PANEL_FB_ADDRESS       0x003f4800           (a frame is still on the panel)
+  PANEL_CURRENT_LINE     0x0000033c           (raster advancing)
+  PANEL_DISPLAY_CTRL     0x0f010105
+  PANEL_FB_WIDTH         0x0f000f00
+  scanout crc32          0xc383f8ea, unchanged across 3 s
+  frames_skipped (total) 2545 since load
+
+A static frame that keeps the same crc32 across three seconds is the correct
+result: the content did not change, so the driver skips the upload and still
+completes each client commit through the vblank event.
+
+2b. Real changes still reach the panel.  During the login and desktop start
+    the driver made 1796 real uploads, each ~12.5 ms instead of ~34 ms:
+
+  staging-bench rows=16 frame_bytes=1572864 dma_bytes=0 batches=0 upload_us=8598 flip_us=4035 ok=1
+  staging-bench rows=16 frame_bytes=1572864 dma_bytes=0 batches=0 upload_us=9408 flip_us=3613 ok=1
+
+`frame_bytes=1572864` is 1024x768x2, the client frame buffer of this session,
+while the scanout staging area is still 1920x1080x2 (4147200 B, see the
+scanout offset of the pre-fix lines).  `dma_bytes=0 batches=0` again: at
+1024x768 a row is 1536 B, still under the 4096 B threshold.
+
+3. What this does and does not prove
+------------------------------------
+Proved: a repeated identical client frame costs no dither, no MMIO upload and
+no flip poll; the worker drops from ~5 % of one core to ~0.5 %; a real change
+still uploads and the panel still scans.
+
+Not proved: that a desktop dragged and scrolled by hand shows no artefact
+(requires the owner at the console), and that the 12.5 ms per changed frame
+is the floor (dither time and MMIO time are not reported separately).
+
+4. State left behind
+--------------------
+`staging_timing` was set to 1 by the owner for this measurement and is asked
+back to 0 afterwards; the parameter is a diagnostic and is not meant to stay
+on.  No other sysfs parameter was changed.  The module was reloaded once,
+through the documented path (sm750-vt off, sm750-pkg install, sm750-vt on),
+and the console came back in KD_TEXT with a non-zero scanout
+(crc32 0x759a798c, not the all-zero frame 0xe20eea22).
