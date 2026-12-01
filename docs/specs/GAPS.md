@@ -120,3 +120,18 @@ DS-1 is an encrypted PDF (owner password set; permissions deny copying) and
 carries a 2012 Silicon Motion copyright. `pdftotext` extraction works, but the
 file is not redistributable, which is the reason it is hashed rather than
 stored. Status: closed by policy. This directory keeps only text.
+
+## GAP-9: no programmable gamma anywhere in the register file
+
+`PANEL_DISPLAY_CTRL` bit 3 (`DISPLAY_CTRL_GAMMA`, `src/ddk750_reg.h:572`,
+datasheet page 148) is an enable bit for a fixed curve in the panel path, not a
+LUT: DS-1 revision 1.4 defines no gamma table register for the panel, CRT or
+video path, and the reconstructed vendor VBIOS in `vbios-re/` never sets the
+bit. Per-channel correction therefore cannot be delegated to the hardware and
+lives in software, in the RGB565 bbdither tables built by
+`sm750_color_build_tables()` (`src/sm750_color.h`). The consequence to remember
+is that the correction is only reachable in the dithered 16-bit format: an
+`xrgb8888` scanout bypasses it entirely.
+
+Status: closed by the datasheet. Not a defect and not expected to change; the
+`panel_gamma` parameter stays opt-in because the vendor path never enabled it.

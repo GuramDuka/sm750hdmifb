@@ -6,46 +6,22 @@
 
 #include "sm750_dither.h"
 
-static const u8 bbdither8[64] = {
-	18, 52, 21, 60, 28,  7, 48, 32, 35,  6, 41, 10, 36, 56, 14, 61,
-	27, 57, 24, 53, 17, 31, 49,  3, 45, 11, 37,  2, 46,  8, 33, 30,
-	16, 50, 22, 59, 25, 54, 20, 58, 40,  5, 42, 12, 39,  4, 43,  9,
-	26, 63, 23, 51, 19, 62, 15, 55, 47, 13, 38,  0, 44, 29, 34,  1,
-};
-
 int sm750_dither_init(struct sm750_dither *ctx,
-		      unsigned int green_gain_percent)
+		      const struct sm750_color *color)
 {
 	unsigned int sharpen_index;
-	unsigned int position;
 
-	if (!ctx || green_gain_percent > 100)
+	if (!ctx || !color)
 		return -EINVAL;
 
-	for (position = 0; position < 64; position++) {
-		unsigned int threshold = bbdither8[position];
-		unsigned int value;
+	/*
+	 * Per channel, before quantisation: gain percent, brightness offset,
+	 * contrast about the 128 pivot, then one clamp to 0..255.  The curve
+	 * and its fixed order live in sm750_color_tone().
+	 */
+	sm750_color_build_tables(ctx->quantise5, ctx->quantise5_blue,
+				 ctx->quantise6_green, color);
 
-		for (value = 0; value < 256; value++) {
-			unsigned int divisor6 = 255 * 100;
-			unsigned int scaled5 = value * 31;
-			unsigned int scaled6 = value * 63 * green_gain_percent;
-			unsigned int q5 = scaled5 / 255;
-			unsigned int q6 = scaled6 / divisor6;
-			unsigned int rem5 = scaled5 % 255;
-			unsigned int rem6 = scaled6 % divisor6;
-			unsigned int midpoint5 = (2 * threshold + 1) * 255;
-			unsigned int midpoint6 =
-				(2 * threshold + 1) * divisor6;
-
-			if (rem5 * 128 > midpoint5 && q5 < 31)
-				q5++;
-			if (rem6 * 128 > midpoint6 && q6 < 63)
-				q6++;
-			ctx->quantise5[position][value] = q5;
-			ctx->quantise6_green[position][value] = q6;
-		}
-	}
 	for (sharpen_index = 0;
 	     sharpen_index < SM750_DITHER_SHARPEN_LUT_SIZE;
 	     sharpen_index++) {
@@ -63,16 +39,17 @@ int sm750_dither_init(struct sm750_dither *ctx,
 }
 
 static __always_inline u16 sm750_dither_pixel(
-			      const u8 *quantise5,
+			      const u8 *quantise5_red,
+			      const u8 *quantise5_blue,
 			      const u8 *quantise6_green, u32 pixel,
 			      unsigned int x_phase)
 {
 	unsigned int offset = (x_phase & 7U) << 8;
 	unsigned int red =
-		quantise5[offset + ((pixel >> 16) & 0xffU)];
+		quantise5_red[offset + ((pixel >> 16) & 0xffU)];
 	unsigned int green =
 		quantise6_green[offset + ((pixel >> 8) & 0xffU)];
-	unsigned int blue = quantise5[offset + (pixel & 0xffU)];
+	unsigned int blue = quantise5_blue[offset + (pixel & 0xffU)];
 
 	return (red << 11) | (green << 5) | blue;
 }
@@ -227,6 +204,8 @@ void sm750_dither_xrgb8888_to_rgb565(
 		unsigned int dither_row = ((y_origin + y) & 7U) << 3;
 		const u8 *quantise5 = (const u8 *)ctx->quantise5 +
 			(dither_row << 8);
+		const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
+			(dither_row << 8);
 		const u8 *quantise6_green =
 			(const u8 *)ctx->quantise6_green + (dither_row << 8);
 		unsigned int x;
@@ -234,7 +213,7 @@ void sm750_dither_xrgb8888_to_rgb565(
 		for (x = 0; x < width; x++) {
 			u32 pixel = src[x];
 
-			dst[x] = sm750_dither_pixel(quantise5,
+			dst[x] = sm750_dither_pixel(quantise5, quantise5_blue,
 				quantise6_green, pixel, x_origin + x);
 		}
 		src += src_stride;
@@ -252,6 +231,8 @@ void sm750_dither_scale_5_to_4_xrgb8888_to_rgb565(
 	unsigned int dither_row = (y_origin & 7U) << 3;
 	const u8 *quantise5 = (const u8 *)ctx->quantise5 +
 		(dither_row << 8);
+	const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
+		(dither_row << 8);
 	const u8 *quantise6_green = (const u8 *)ctx->quantise6_green +
 		(dither_row << 8);
 	struct sm750_scale_5_state state;
@@ -261,8 +242,8 @@ void sm750_dither_scale_5_to_4_xrgb8888_to_rgb565(
 	for (x = dst_x1; x < dst_x2; x++) {
 		u32 pixel = sm750_scale_5_next(src, &state);
 
-		dst[x] = sm750_dither_pixel(quantise5, quantise6_green,
-					     pixel, x);
+		dst[x] = sm750_dither_pixel(quantise5, quantise5_blue,
+					     quantise6_green, pixel, x);
 	}
 }
 
@@ -276,6 +257,8 @@ void sm750_dither_scale_77_to_64_xrgb8888_to_rgb565(
 	unsigned int dither_row = (y_origin & 7U) << 3;
 	const u8 *quantise5 = (const u8 *)ctx->quantise5 +
 		(dither_row << 8);
+	const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
+		(dither_row << 8);
 	const u8 *quantise6_green = (const u8 *)ctx->quantise6_green +
 		(dither_row << 8);
 	struct sm750_scale_77_state state;
@@ -285,8 +268,8 @@ void sm750_dither_scale_77_to_64_xrgb8888_to_rgb565(
 	for (x = dst_x1; x < dst_x2; x++) {
 		u32 pixel = sm750_scale_77_next(src, &state);
 
-		dst[x] = sm750_dither_pixel(quantise5, quantise6_green,
-					     pixel, x);
+		dst[x] = sm750_dither_pixel(quantise5, quantise5_blue,
+					     quantise6_green, pixel, x);
 	}
 }
 
@@ -394,13 +377,15 @@ void sm750_dither_scale_xrgb8888_to_rgb565(
 	unsigned int dither_row = (y_origin & 7U) << 3;
 	const u8 *quantise5 = (const u8 *)ctx->quantise5 +
 		(dither_row << 8);
+	const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
+		(dither_row << 8);
 	const u8 *quantise6_green = (const u8 *)ctx->quantise6_green +
 		(dither_row << 8);
 	unsigned int x;
 
 	for (x = dst_x1; x < dst_x2; x++) {
-		dst[x] = sm750_dither_pixel(quantise5, quantise6_green,
-			sm750_scale_map_pixel(src, map, x), x);
+		dst[x] = sm750_dither_pixel(quantise5, quantise5_blue,
+			quantise6_green, sm750_scale_map_pixel(src, map, x), x);
 	}
 }
 
@@ -432,7 +417,8 @@ static __always_inline u8 sm750_sharpen_channel_8(
 
 static __always_inline u16 sm750_sharpen_dither_pixel_8(
 				  const struct sm750_dither *ctx,
-				  const u8 *quantise5,
+				  const u8 *quantise5_red,
+				  const u8 *quantise5_blue,
 				  const u8 *quantise6_green,
 				  u32 left, u32 center, u32 right,
 				  unsigned int x_phase)
@@ -445,7 +431,8 @@ static __always_inline u16 sm750_sharpen_dither_pixel_8(
 		sm750_sharpen_channel_8(ctx, left & 0xffU,
 			center & 0xffU, right & 0xffU);
 
-	return sm750_dither_pixel(quantise5, quantise6_green, pixel, x_phase);
+	return sm750_dither_pixel(quantise5_red, quantise5_blue,
+				  quantise6_green, pixel, x_phase);
 }
 
 /*
@@ -455,7 +442,8 @@ static __always_inline u16 sm750_sharpen_dither_pixel_8(
  */
 #define SM750_EMIT_SHARPEN_DITHER_PIXEL(next_pixel, phase) do { \
 	dst[x] = sm750_sharpen_dither_pixel_8(ctx, quantise5, \
-		quantise6_green, left, center, right, (phase)); \
+		quantise5_blue, quantise6_green, left, center, right, \
+		(phase)); \
 	left = center; \
 	center = right; \
 	x++; \
@@ -490,6 +478,8 @@ void sm750_dither_scale_5_to_4_sharpen_xrgb8888_to_rgb565(
 	unsigned int dither_row = (y_origin & 7U) << 3;
 	const u8 *quantise5 = (const u8 *)ctx->quantise5 +
 		(dither_row << 8);
+	const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
+		(dither_row << 8);
 	const u8 *quantise6_green = (const u8 *)ctx->quantise6_green +
 		(dither_row << 8);
 	struct sm750_scale_5_state state;
@@ -519,6 +509,8 @@ void sm750_dither_scale_77_to_64_sharpen_xrgb8888_to_rgb565(
 {
 	unsigned int dither_row = (y_origin & 7U) << 3;
 	const u8 *quantise5 = (const u8 *)ctx->quantise5 +
+		(dither_row << 8);
+	const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
 		(dither_row << 8);
 	const u8 *quantise6_green = (const u8 *)ctx->quantise6_green +
 		(dither_row << 8);
@@ -581,6 +573,8 @@ void sm750_dither_scale_sharpen_xrgb8888_to_rgb565(
 	unsigned int dither_row = (y_origin & 7U) << 3;
 	const u8 *quantise5 = (const u8 *)ctx->quantise5 +
 		(dither_row << 8);
+	const u8 *quantise5_blue = (const u8 *)ctx->quantise5_blue +
+		(dither_row << 8);
 	const u8 *quantise6_green = (const u8 *)ctx->quantise6_green +
 		(dither_row << 8);
 	unsigned int calc_x1 = dst_x1 ? dst_x1 - 1 : 0;
@@ -603,7 +597,7 @@ void sm750_dither_scale_sharpen_xrgb8888_to_rgb565(
 			sm750_sharpen_channel_8(ctx, left & 0xffU,
 				center & 0xffU, right & 0xffU);
 
-		dst[x] = sm750_dither_pixel(quantise5, quantise6_green,
-					     pixel, x);
+		dst[x] = sm750_dither_pixel(quantise5, quantise5_blue,
+					     quantise6_green, pixel, x);
 	}
 }

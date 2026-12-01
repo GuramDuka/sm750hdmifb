@@ -21,7 +21,13 @@ and is fixed once the module is loaded.
 | Parameter | Default | Purpose |
 |---|---:|---|
 | `scanout_format` | `rgb565-bbdither` | `xrgb8888`, `rgb565`, or dithered `rgb565-bbdither`; writable at runtime, a live switch suspends and resumes the pipe instead of reloading the module. The deprecated `rgb565-dither` alias remains accepted. |
-| `dither_green_gain` | `94` | Green-channel gain from 0 to 100 for `rgb565-bbdither`. |
+| `dither_green_gain` | `100` | Green-channel gain from 0 to 100 for `rgb565-bbdither`, applied to the green value before quantisation and composed with `color_gain_green`. `100` is neutral. Writable through sysfs and applied live. |
+| `color_brightness` | `0` | -100 to 100, added after the gain stage and before contrast. Writable through sysfs, applied live, and refused with `EOPNOTSUPP` while the bbdither backend is inactive. |
+| `color_contrast` | `0` | -100 to 100, scales the deviation from code 128 after brightness. Writable through sysfs, applied live, refused while the bbdither backend is inactive. |
+| `color_gain_red` | `100` | 50 to 150, per-channel gain applied to the red value before quantisation. Writable through sysfs, applied live, refused while the bbdither backend is inactive. |
+| `color_gain_green` | `100` | 50 to 150, per-channel gain for green, multiplied with `dither_green_gain`. Writable through sysfs, applied live, refused while the bbdither backend is inactive. |
+| `color_gain_blue` | `100` | 50 to 150, per-channel gain for blue. Blue has its own 5-bit quantiser table so it no longer shares red's. Writable through sysfs, applied live, refused while the bbdither backend is inactive. |
+| `panel_gamma` | `N` | Set or clear `PANEL_DISPLAY_CTRL` bit 3, the only gamma control the silicon has: it enables the panel's own fixed curve and there is no programmable LUT. Read-modify-write, applied live while a client scans out, re-applied after a chip reset or resume, and logged as `panel_gamma=<n> applied: PANEL_DISPLAY_CTRL=0x...`. Off by default because the reconstructed vendor VBIOS never enables it. |
 | `edid_only` | `1` | Use valid EDID modes instead of the driver catalogue. |
 | `softscale_wide` | `0` | Add logical 2464/2560x1080 modes when `edid_only=0`. |
 | `sharpen` | `0` | Apply fixed 8% sharpening after horizontal soft scaling. |

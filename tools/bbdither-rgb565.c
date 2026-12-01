@@ -29,16 +29,22 @@ int sm750_bbdither_rgb565_init(struct sm750_bbdither_rgb565 *ctx,
 		unsigned int value;
 
 		for (value = 0; value < 256; value++) {
-			unsigned int divisor6 = 255 * 100;
+			/*
+			 * The green gain is applied to the 8-bit value before
+			 * quantisation, exactly as sm750_color_tone() does in
+			 * src/sm750_color.h, so this model and the kernel
+			 * table builder stay bit-identical at every gain.
+			 */
+			unsigned int green =
+				(value * green_gain_percent + 50) / 100;
 			unsigned int scaled5 = value * 31;
-			unsigned int scaled6 = value * 63 * green_gain_percent;
+			unsigned int scaled6 = green * 63;
 			unsigned int q5 = scaled5 / 255;
-			unsigned int q6 = scaled6 / divisor6;
+			unsigned int q6 = scaled6 / 255;
 			unsigned int rem5 = scaled5 % 255;
-			unsigned int rem6 = scaled6 % divisor6;
+			unsigned int rem6 = scaled6 % 255;
 			unsigned int midpoint5 = (2 * threshold + 1) * 255;
-			unsigned int midpoint6 =
-				(2 * threshold + 1) * divisor6;
+			unsigned int midpoint6 = (2 * threshold + 1) * 255;
 
 			if (rem5 * 128 > midpoint5 && q5 < 31)
 				q5++;

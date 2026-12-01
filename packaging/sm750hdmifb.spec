@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.15
+%global dkms_version  0.6.16
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.15
+Version:        0.6.16
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -357,6 +357,15 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.16-1
+- Release 0.6.16: the rgb565-bbdither backend gains a colour-correction stage.
+  color_brightness, color_contrast and color_gain_red/green/blue (all writable
+  at runtime) are compiled into the dither tables, so gain, brightness and
+  contrast around the 128 pivot cost nothing per pixel. dither_green_gain is
+  writable and defaults to 100, the neutral green gain.
+- Release 0.6.16: panel_gamma is a writable boolean that sets or clears
+  PANEL_DISPLAY_CTRL.DISPLAY_CTRL_GAMMA with a read-modify-write on the live
+  pipe, and re-applies the stored value after a resume.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.15-1
 - Release 0.6.15: shadow uploads batch by the real scanout pitch, so the DMA1
   engine finally engages on 1920-wide RGB565 rows (61440 bytes per transfer,

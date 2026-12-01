@@ -76,14 +76,14 @@ packaged tarball.
 | Measure | Value |
 | --- | --- |
 | Driver source | 12527 lines of C and headers under `src/` |
-| Defect findings tracked | 73, from A01 to A74, each with a disposition |
+| Defect findings tracked | 74, from A01 to A75, each with a disposition |
 | Acceptance criteria | 6 PASS, 0 FAIL, 1 GAP - the gap is pixel-level capture at the panel, which needs a human or capture hardware |
-| Project gates | 40 gate scripts, 18 commands in `make check`, seven opt-in verification targets with planted-defect controls |
+| Project gates | 41 gate scripts, 18 commands in `make check`, seven opt-in verification targets with planted-defect controls |
 | Kernel and format matrix | 15 combinations, five kernel trees (6.17.1-300 floor plus 7.2.15, 7.3.3, 7.3.4, 7.3.5) x three scanout formats |
 | IGT KMS subset | 26 pass, 14 skip, 1 fail by design |
 | GL path | `kmscube`, 299 frames in 5.07 s, 59.01 fps on llvmpipe |
 | Vblank rate | 60.43 per second measured over 120 events |
-| Evidence | 68 runtime transcripts, 31 build transcripts and 14 packaging transcripts under `docs/evidence/` |
+| Evidence | 69 runtime transcripts, 31 build transcripts and 14 packaging transcripts under `docs/evidence/` |
 | Documentation | 30 documents under `docs/`, plus the specification archive and the deck |
 
 ### How a claim is checked
@@ -389,8 +389,13 @@ example, enter `enable_dma=0` as `sm750hdmidrm.enable_dma=0` in GRUB.
 | `scanout_format=rgb565-bbdither`<br>Default: `rgb565-bbdither` | No need; this is the recommended default | Dithered 16-bit scanout with green correction |
 | `scanout_format=xrgb8888`<br>Default: `rgb565-bbdither` | Only for 32-bit scanout | Disables RGB565, dither and green correction; doubles upload traffic and can lag at high resolutions |
 | `scanout_format=rgb565`<br>Default: `rgb565-bbdither` | Only for plain RGB565 | Disables the dither and green correction, reducing colour quality |
-| `dither_green_gain=94`<br>Default: `94` | No need; correction is on by default | Enables the tuned green correction while dithering |
-| `dither_green_gain=100`<br>Default: `94` | To turn green correction off | Keeps the dither but may produce a greener colour balance |
+| `dither_green_gain=100`<br>Default: `100` | No need; neutral is the default | Keeps the dither and leaves the green channel unscaled |
+| `dither_green_gain=94`<br>Default: `100` | Only if the panel still reads green after `color_gain_green` | Scales green down before quantisation; the value this driver shipped before 0.6.16 |
+| `color_gain_red=120`<br>Default: `100` | When red looks weak against a white reference | Per-channel gain from 50 to 150, applied live and composed with the dither tables |
+| `color_gain_blue=120`<br>Default: `100` | When blue looks weak against a white reference | Per-channel gain from 50 to 150; blue has its own 5-bit table |
+| `color_brightness=10`<br>Default: `0` | When the picture is too dark overall | -100 to 100, applied after the gain stage and before contrast |
+| `color_contrast=15`<br>Default: `0` | When the picture looks flat | -100 to 100, scales the deviation from code 128 |
+| `panel_gamma=1`<br>Default: `N` | Only to test the panel's own fixed curve | Sets `PANEL_DISPLAY_CTRL` bit 3, the only gamma control the silicon has; live, re-applied after reset |
 | `enable_dma=1`<br>Default: `1` | No need; DMA is on by default | Verified eight-row DMA uploads with automatic CPU fallback |
 | `enable_dma=0`<br>Default: `1` | To disable DMA | Forces CPU uploads, usually with lower update performance |
 | `disable_hardware_cursor=1`<br>Default: `0` | For the software cursor fallback | Disables the hardware cursor and may reduce cursor responsiveness |

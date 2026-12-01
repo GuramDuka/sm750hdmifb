@@ -9,7 +9,7 @@
 # switch) are behind mode 0644 files under /sys/module/sm750hdmidrm/parameters,
 # which an unprivileged shell cannot write. A blanket write grant on /sys would
 # be worse than the problem, so the grant is this helper: a fixed whitelist of
-# four names, a value validated per name, one write, and a read-back that prints
+# eleven names, a value validated per name, one write, and a read-back that prints
 # what the driver actually took.
 #
 # This gate pins what makes that grant narrow rather than a sysfs write primitive:
@@ -112,9 +112,11 @@ elif [ "$root_line" -ge "$write_line" ]; then
 fi
 ok "root check before the first write"
 
-# The whitelist is a literal list of four names, with no wildcard branch.
+# The whitelist is a literal list of eleven names, with no wildcard branch.
 known_body=$(func_body "$helper" known)
-for name in staging_timing scanout_format dma_batch_rows shadow_dma_min_bytes; do
+for name in staging_timing scanout_format dma_batch_rows shadow_dma_min_bytes \
+	color_brightness color_contrast color_gain_red color_gain_green color_gain_blue \
+	panel_gamma dither_green_gain; do
 	case $known_body in
 	*"$name"*) ;;
 	*) bad "known() does not list $name" ;;
@@ -123,7 +125,7 @@ done
 case $known_body in
 *'*)'*'return 0'*) bad "known() accepts any name through a wildcard" ;;
 esac
-ok "whitelist of four names, no wildcard"
+ok "whitelist of eleven names, no wildcard"
 
 # Per-name validation instead of pass-through.
 valid_body=$(func_body "$helper" valid_value)
@@ -138,6 +140,29 @@ case $valid_body in
 *) bad "valid_value() does not bound dma_batch_rows to 1..128" ;;
 esac
 ok "scanout_format enumerated, dma_batch_rows bounded"
+
+# Colour knobs: exact per-name ranges, enumerated gamma, no pass-through.
+case $valid_body in
+*'-ge -100'*'-le 100'*) ;;
+*) bad "valid_value() does not bound color_brightness/color_contrast to -100..100" ;;
+esac
+case $valid_body in
+*'-ge 50'*'-le 150'*) ;;
+*) bad "valid_value() does not bound the color_gain_* channels to 50..150" ;;
+esac
+case $valid_body in
+*'-ge 0'*'-le 100'*) ;;
+*) bad "valid_value() does not bound dither_green_gain to 0..100" ;;
+esac
+case $valid_body in
+*'0 | 1 | Y | N'*) ;;
+*) bad "valid_value() does not enumerate panel_gamma as 0|1|Y|N" ;;
+esac
+ok "colour ranges bounded, panel_gamma enumerated"
+
+# `show` must judge the mode bits: root passes -w on a 0444 file.
+has "$helper" '-?w*' "show judges the file mode instead of -w"
+ok "show reads the mode bits, not -w"
 
 # shadow_dma_min_bytes is published read-only, so set must refuse it.
 shadow_branch=$(printf '%s\n' "$valid_body" | awk '
@@ -178,7 +203,17 @@ printf 'N' >"$params/staging_timing"
 printf 'rgb565-bbdither' >"$params/scanout_format"
 printf '16' >"$params/dma_batch_rows"
 printf '4096' >"$params/shadow_dma_min_bytes"
-chmod 0644 "$params/staging_timing" "$params/scanout_format" "$params/dma_batch_rows"
+printf '0' >"$params/color_brightness"
+printf '0' >"$params/color_contrast"
+printf '100' >"$params/color_gain_red"
+printf '100' >"$params/color_gain_green"
+printf '100' >"$params/color_gain_blue"
+printf 'Y' >"$params/panel_gamma"
+printf '50' >"$params/dither_green_gain"
+chmod 0644 "$params/staging_timing" "$params/scanout_format" "$params/dma_batch_rows" \
+	"$params/color_brightness" "$params/color_contrast" "$params/color_gain_red" \
+	"$params/color_gain_green" "$params/color_gain_blue" "$params/panel_gamma" \
+	"$params/dither_green_gain"
 chmod 0444 "$params/shadow_dma_min_bytes"
 printf '#!/bin/sh\nprintf "0\\n"\n' >"$scratch/bin/id"
 chmod 0755 "$scratch/bin/id"
@@ -200,6 +235,18 @@ expect_exit "show" "$rc" 0
 contains "show" "$out" "staging_timing"
 contains "show" "$out" "read-only"
 contains "show" "$out" "writable"
+# shadow_dma_min_bytes is 0444, so root must still see it as read-only.
+shadow_line=$(printf '%s\n' "$out" | awk '$1 == "shadow_dma_min_bytes"')
+case $shadow_line in
+*read-only*) ;;
+*) bad "show does not report shadow_dma_min_bytes read-only: $shadow_line" ;;
+esac
+# A 0644 colour knob is writable.
+bright_line=$(printf '%s\n' "$out" | awk '$1 == "color_brightness"')
+case $bright_line in
+*writable*) ;;
+*) bad "show does not report color_brightness writable: $bright_line" ;;
+esac
 
 run set staging_timing 1
 expect_exit "set staging_timing" "$rc" 0
@@ -220,6 +267,56 @@ run set dma_batch_rows 129
 expect_exit "set dma_batch_rows 129" "$rc" 1
 run set dma_batch_rows 32
 expect_exit "set dma_batch_rows 32" "$rc" 0
+
+# One accepted and one rejected value per colour knob.
+run set color_brightness -100
+expect_exit "set color_brightness -100" "$rc" 0
+contains "set color_brightness -100" "$out" "color_brightness: 0 -> -100"
+run set color_brightness -101
+expect_exit "set color_brightness -101" "$rc" 1
+contains "set color_brightness -101" "$out" "refuses the value"
+
+run set color_contrast 100
+expect_exit "set color_contrast 100" "$rc" 0
+contains "set color_contrast 100" "$out" "color_contrast: 0 -> 100"
+run set color_contrast 101
+expect_exit "set color_contrast 101" "$rc" 1
+contains "set color_contrast 101" "$out" "refuses the value"
+
+run set color_gain_red 50
+expect_exit "set color_gain_red 50" "$rc" 0
+contains "set color_gain_red 50" "$out" "color_gain_red: 100 -> 50"
+run set color_gain_red 49
+expect_exit "set color_gain_red 49" "$rc" 1
+contains "set color_gain_red 49" "$out" "refuses the value"
+
+run set color_gain_green 150
+expect_exit "set color_gain_green 150" "$rc" 0
+contains "set color_gain_green 150" "$out" "color_gain_green: 100 -> 150"
+run set color_gain_green 151
+expect_exit "set color_gain_green 151" "$rc" 1
+contains "set color_gain_green 151" "$out" "refuses the value"
+
+run set color_gain_blue 100
+expect_exit "set color_gain_blue 100" "$rc" 0
+contains "set color_gain_blue 100" "$out" "color_gain_blue: 100 -> 100"
+run set color_gain_blue 200
+expect_exit "set color_gain_blue 200" "$rc" 1
+contains "set color_gain_blue 200" "$out" "refuses the value"
+
+run set panel_gamma 1
+expect_exit "set panel_gamma 1" "$rc" 0
+contains "set panel_gamma 1" "$out" "panel_gamma: Y -> 1"
+run set panel_gamma 2
+expect_exit "set panel_gamma 2" "$rc" 1
+contains "set panel_gamma 2" "$out" "refuses the value"
+
+run set dither_green_gain 100
+expect_exit "set dither_green_gain 100" "$rc" 0
+contains "set dither_green_gain 100" "$out" "dither_green_gain: 50 -> 100"
+run set dither_green_gain 101
+expect_exit "set dither_green_gain 101" "$rc" 1
+contains "set dither_green_gain 101" "$out" "refuses the value"
 
 run set shadow_dma_min_bytes 4096
 expect_exit "set shadow_dma_min_bytes" "$rc" 1
@@ -318,6 +415,14 @@ if [ "$single" -eq 0 ]; then
 		'	[ -w "$file" ] || fail "$1 is read-only at run time: $file"
 ' \
 		''
+	# The read-only label must come from the mode bits, not from root's -w.
+	plant show-mode-blind \
+		'		perm=read-only
+		mode=$(ls -ld -- "$file" 2>/dev/null) || mode=
+		case $mode in
+		-?w*) perm=writable ;;
+		esac' \
+		'		perm=writable'
 fi
 
 # --- verdict ----------------------------------------------------------------

@@ -3,7 +3,7 @@
 #
 # Gate for tools/sm750-smi.  No GPU and no root are needed: every field is
 # driven from a synthetic sysfs tree under $TMPDIR, the card node is a plain
-# file, and the process table is a synthetic <proc> root.  Five defects are
+# file, and the process table is a synthetic <proc> root.  Seven defects are
 # planted into copies of the source and must each be rejected, so the gate
 # cannot pass by accident.
 #
@@ -116,6 +116,15 @@ fixture() {
 	echo 1 >"$root/sys/module/sm750hdmidrm/parameters/test_pattern"
 	echo 1000 >"$root/sys/module/sm750hdmidrm/parameters/test_pattern_period_ms"
 	echo 33 >"$root/sys/module/sm750hdmidrm/parameters/test_pattern_anim_ms"
+	echo alpha >"$root/sys/module/sm750hdmidrm/parameters/alpha_param"
+	chmod 0644 "$root/sys/module/sm750hdmidrm/parameters/alpha_param"
+	# 0444: the kernel offers this parameter read-only.
+	echo locked >"$root/sys/module/sm750hdmidrm/parameters/read_only_param"
+	chmod 0444 "$root/sys/module/sm750hdmidrm/parameters/read_only_param"
+	# 0422: no owner write but group and other write, so the mode bits say
+	# writable while access(W_OK) says no for the owner.
+	echo gwrite >"$root/sys/module/sm750hdmidrm/parameters/group_write_param"
+	chmod 0422 "$root/sys/module/sm750hdmidrm/parameters/group_write_param"
 	echo active >"$root/sys/class/drm/card0/device/power/runtime_status"
 	printf 'Xorg\n' >"$root/proc/4242/comm"
 	printf 'kmscube\n' >"$root/proc/5353/comm"
@@ -186,6 +195,84 @@ for want in "Xorg" "kmscube" "4242" "5353"; do
 	grep -qF "$want" <<<"$table" ||
 		complain "full fixture: process table does not show $want"
 done
+
+# --- (c2) the module parameter section -------------------------------------
+# The section must come from the directory named by --sysfs-root, must list
+# every entry once, sorted, with the value and a writability marker derived
+# from the mode bits, and must never need /sys.
+param_dir=$full/sys/module/sm750hdmidrm/parameters
+sect=$(sed -n '/^Module parameters/,/^$/p' <<<"$table")
+[ -n "$sect" ] || complain "parameter section is missing from the default view"
+for want in "alpha_param alpha" "read_only_param locked" \
+	    "group_write_param gwrite" "test_pattern 1" \
+	    "test_pattern_anim_ms 33" "test_pattern_period_ms 1000"; do
+	name=${want%% *}
+	val=${want#* }
+	grep -qE "^  ${name} +${val} +\[" <<<"$sect" ||
+		complain "parameter section does not list ${name} with value ${val}"
+done
+listed=$(awk '$NF ~ /^\[/ {print $1}' <<<"$sect")
+want_listed=$(cd "$param_dir" && ls | LC_ALL=C sort)
+[ "$listed" = "$want_listed" ] ||
+	complain "parameter section lists [$(tr '\n' ' ' <<<"$listed")], directory holds [$(tr '\n' ' ' <<<"$want_listed")]"
+LC_ALL=C sort -c <<<"$listed" 2>/dev/null ||
+	complain "parameter section is not sorted by name"
+grep -qE '^  read_only_param +locked +\[read-only\]$' <<<"$sect" ||
+	complain "parameter section does not mark the 0444 file read-only"
+grep -qE '^  group_write_param +gwrite +\[writable\]$' <<<"$sect" ||
+	complain "parameter section does not mark the group-write file writable"
+grep -qE '^  alpha_param +alpha +\[writable\]$' <<<"$sect" ||
+	complain "parameter section does not mark the 0644 file writable"
+
+# The section reflects the driver, so it must not be a hardcoded list.
+dynamic=$scratch/params-dynamic
+fixture "$dynamic"
+echo late >"$dynamic/sys/module/sm750hdmidrm/parameters/added_later"
+dyn=$(run "$dynamic")
+grep -qE '^  added_later +late +\[writable\]$' <<<"$dyn" ||
+	complain "parameter section ignores a parameter added to the directory"
+
+# Module absent: the section says so, the banner still works, exit stays 0.
+f10=$scratch/f10-no-module
+fixture "$f10"
+rm -rf "$f10/sys/module/sm750hdmidrm"
+set +e
+out=$(run "$f10" 2>&1)
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || complain "no-module fixture: exit $rc, expected 0"
+grep -qF "module not loaded" <<<"$out" ||
+	complain "no-module fixture: parameter section does not say module not loaded"
+grep -qF "sm750-smi - Silicon Motion SM750 monitoring" <<<"$out" ||
+	complain "no-module fixture: banner is missing"
+[ "$(value "$f10" module_loaded)" = "no" ] ||
+	complain "no-module fixture: module_loaded is not no"
+
+# --- (c3) --set refuses and names the one permitted command -----------------
+"$tool" --help | grep -qF -- "--set NAME=VALUE" ||
+	complain "--help does not document --set"
+before=$(cat "$param_dir/alpha_param")
+set +e
+out=$(run "$full" --set alpha_param=2 2>&1)
+rc=$?
+set -e
+[ "$rc" -ne 0 ] || complain "--set alpha_param=2 exited 0, expected a refusal"
+grep -qF "to set a parameter, run: sudo -n /usr/local/sbin/sm750-param set alpha_param <value>" <<<"$out" ||
+	complain "--set refusal does not name the sm750-param command: $out"
+[ "$(cat "$param_dir/alpha_param")" = "$before" ] ||
+	complain "--set modified the parameter file itself"
+set +e
+out=$(run "$full" --set nosuch_param=1 2>&1)
+rc=$?
+set -e
+[ "$rc" -ne 0 ] || complain "--set with an unknown name exited 0"
+grep -qF "no module parameter 'nosuch_param'" <<<"$out" ||
+	complain "--set with an unknown name does not say so: $out"
+set +e
+run "$full" --set alpha_param >/dev/null 2>&1
+rc=$?
+set -e
+[ "$rc" -ne 0 ] || complain "--set without = exited 0"
 
 # F2: debugfs missing -> CRC unresolved for a reason, not invented.
 f2=$scratch/f2-debugfs-missing
@@ -545,5 +632,76 @@ else
 	fi
 fi
 
+# 6. The tool opens the parameter file and writes it itself.
+p6=$scratch/plant6
+mkdir -p "$p6/tools"
+cp "$src" "$p6/tools/sm750-smi.c"
+python3 - "$p6/tools/sm750-smi.c" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+needle = "\t/* The tool must never open a parameter for writing. */\n"
+assert needle in s, "planted control 'writes-the-file' anchor missing"
+plant = (
+    "\t{ char wp[SMI_PATH_MAX]; FILE *wf;\n"
+    "\t  if (join2(wp, sizeof(wp), dir, name) == 0 &&\n"
+    "\t      (wf = fopen(wp, \"w\")) != NULL) {\n"
+    "\t\tfputs(\"planted-by-control\\n\", wf);\n"
+    "\t\tfclose(wf);\n"
+    "\t} }\n"
+)
+open(p, "w").write(s.replace(needle, needle + plant, 1))
+PY
+if ! build_copy "$p6" "$scratch/plant6.bin"; then
+	complain "planted control 'writes-the-file' did not build"
+else
+	pw=$scratch/plant6-fixture
+	fixture "$pw"
+	pw_param=$pw/sys/module/sm750hdmidrm/parameters/alpha_param
+	pw_before=$(cat "$pw_param")
+	set +e
+	out=$("$scratch/plant6.bin" --sysfs-root "$pw/sys" \
+		--card "$pw/dev/dri/card0" --proc-root "$pw/proc" \
+		--no-color --set alpha_param=2 2>&1)
+	rc=$?
+	set -e
+	if [ "$(cat "$pw_param")" != "$pw_before" ]; then
+		report_rejected writes-the-file \
+			"--set rewrote the parameter file (exit $rc)"
+	elif ! grep -qF "sm750-param" <<<"$out"; then
+		complain "planted control 'writes-the-file' failed for the wrong reason: $out"
+	else
+		complain "planted control 'writes-the-file' was not rejected"
+	fi
+fi
+
+# 7. Writability from access(2) instead of the file mode bits.
+p7=$scratch/plant7
+mkdir -p "$p7/tools"
+cp "$src" "$p7/tools/sm750-smi.c"
+python3 - "$p7/tools/sm750-smi.c" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+needle = "\treturn (st.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) != 0;\n"
+assert needle in s, "planted control 'access-instead-of-mode-bits' anchor missing"
+repl = "\t(void)st;\n\treturn access(path, W_OK) == 0;\n"
+open(p, "w").write(s.replace(needle, repl, 1))
+PY
+if ! build_copy "$p7" "$scratch/plant7.bin"; then
+	complain "planted control 'access-instead-of-mode-bits' did not build"
+else
+	p7sect=$("$scratch/plant7.bin" --sysfs-root "$full/sys" \
+		--card "$full/dev/dri/card0" --proc-root "$full/proc" \
+		--no-color 2>&1 | sed -n '/^Module parameters/,/^$/p')
+	if grep -qE '^  read_only_param +locked +\[read-only\]$' <<<"$p7sect" &&
+	   grep -qE '^  group_write_param +gwrite +\[writable\]$' <<<"$p7sect"; then
+		complain "planted control 'access-instead-of-mode-bits' was not rejected"
+	else
+		report_rejected access-instead-of-mode-bits \
+			"mode 0444/0422 classified by access(2), not by the mode bits"
+	fi
+fi
+
 [ "$fail" -eq 0 ] || exit 1
-echo "sm750-smi checks passed (${#fields[@]} fields, 11 fixtures, 5 planted controls)"
+echo "sm750-smi checks passed (${#fields[@]} fields, 12 fixtures, 7 planted controls)"

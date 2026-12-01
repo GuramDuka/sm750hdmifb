@@ -124,7 +124,7 @@ require_in "$set_body" 'sdev->shadow_source_snapshot_valid = false;'
 # needs them, and never freed.
 require_in "$set_body" 'if (rgb565 && !sdev->dither_output_line) {'
 require_in "$set_body" 'if (bbdither && !sdev->dither) {'
-require_in "$set_body" 'sm750_dither_init(sdev->dither, dither_green_gain);'
+require_in "$set_body" 'sm750_dither_init(sdev->dither, &sm750_color_ctx.color);'
 
 # (j) The scanout plus its backbuffer must fit below the cursor area.
 require_in "$set_body" 'sdev->cursor_offset'

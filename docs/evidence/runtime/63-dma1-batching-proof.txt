@@ -1,0 +1,55 @@
+A73 batching proof: the DMA1 engine carries a whole frame
+Captured 2026-12-01 by the orchestrator on the live host, module 0.6.15
+srcversion 0A6D5669349246173587282, panel 1024x768@75.
+
+PURPOSE
+Objective 83 asked whether the A73 batching fix actually moves bytes through
+DMA1 rather than only raising the interrupt count. Before the fix every
+staging-bench line read dma_bytes=0 batches=0 because a 1920-pixel RGB565 row
+(3840 B) could never meet shadow_dma_min_bytes=4096, so memcpy_toio always
+won. The 0.6.15 fix gates a row on alignment and size only and batches up to
+min(staging_rows * scanout_pitch, SM750_DRM_DMA_STAGING_SIZE).
+
+METHOD
+1. sudo -n /usr/local/sbin/sm750-param set staging_timing 1   -> N -> Y
+2. sudo -n /usr/bin/dmesg -c                                  -> ring cleared
+3. sudo -n /usr/local/sbin/sm750-headless kmscube 25          -> rc 0, PASS,
+   vblank 204873 -> 207796 (delta 2923), log
+   /mega/tmp/sm750/headless/20261201T123042Z-kmscube
+4. sudo -n /usr/bin/dmesg, then every staging-bench line counted.
+
+RESULT
+1725 staging-bench lines in 54 s, and every single one reports the whole
+frame moving by DMA:
+
+  lines total                 1725
+  lines with dma_bytes=0      0
+  distinct frame_bytes        1572864  (1024 x 768 x 2, RGB565)
+  distinct dma_bytes          1572864  (equal to frame_bytes)
+  distinct batches            48       (1572864 / 32768)
+  upload_us range             23405 .. 47794
+  flip_us range               104 .. 15219
+  warnings, BUGs, traces      0
+
+Verbatim, first and last line of the window:
+[28890.814529] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=1572864 dma_bytes=1572864 batches=48 upload_us=27122 flip_us=11982 ok=1
+[28944.632858] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=1572864 dma_bytes=1572864 batches=48 upload_us=25768 flip_us=12321 ok=1
+
+INTERPRETATION
+dma_bytes equals frame_bytes on all 1725 lines, so no byte of a staged frame
+reached VRAM through the MMIO fallback while a client was painting. batches=48
+is exactly frame_bytes / (staging_rows * pitch) = 1572864 / 32768, i.e. the
+batch size the fix computes, not one DMA per row. Before the fix the same
+window read dma_bytes=0 batches=0 (docs/evidence/runtime/61-identical-frame-
+hardware-proof.txt records the 1920x1080 case and 62-dma1-interrupt-bit.txt
+the interrupt).
+
+LIMITS, stated plainly
+- This is 1024x768, not 1920x1080: kmscube took the preferred mode. The row
+  width still exceeds the old 4096-byte floor only by batching, which is the
+  property under test, but a 1080p confirmation is not in this file.
+- upload_us did not fall (23405..47794, versus 24117..26180 for the pre-fix
+  memcpy_toio path at 1920x1080). The timer covers dither plus staging copy
+  plus the DMA wait, so this file does not claim a speedup; it claims the
+  engine is used. A separate A/B would be needed for throughput.
+- staging_timing was returned to 0 after the capture.

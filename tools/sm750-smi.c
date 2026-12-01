@@ -1400,6 +1400,140 @@ static int find_field(const char *name)
 }
 
 /* ------------------------------------------------------------------ */
+/* module parameters                                                   */
+/* ------------------------------------------------------------------ */
+
+#define SMI_PARAM_MAX     256
+#define SMI_PARAM_HELPER  "/usr/local/sbin/sm750-param"
+
+struct param_row {
+	char name[256];
+	char value[SMI_VALUE_MAX];
+	int writable;
+};
+
+static int cmp_param(const void *a, const void *b)
+{
+	return strcmp(((const struct param_row *)a)->name,
+		      ((const struct param_row *)b)->name);
+}
+
+/*
+ * Writability comes from the file mode bits.  access(2) is not usable here:
+ * it succeeds for root on a 0444 file, and when the caller owns the file it
+ * consults the owner class only, so a group or other write bit stays hidden.
+ * Returns 1 writable, 0 read-only, -1 when the mode cannot be read.
+ */
+static int param_writable(const char *path)
+{
+	struct stat st;
+
+	if (stat(path, &st) != 0)
+		return -1;
+	return (st.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) != 0;
+}
+
+static int param_dir(char *out, size_t cap, const char *sysfs_root)
+{
+	if (join3(out, cap, sysfs_root, "module", SMI_DRIVER) != 0)
+		return -ENAMETOOLONG;
+	return append_path(out, cap, "parameters");
+}
+
+/*
+ * Enumerate the parameter directory itself, never a list written into this
+ * tool: a parameter the driver gains must appear here without a rebuild.
+ * Rows come back sorted by name.  A negative return means the directory is
+ * absent or unreadable, which for this driver means the module is not loaded.
+ */
+static int scan_params(const char *dir, struct param_row *rows, int max)
+{
+	DIR *d;
+	struct dirent *ent;
+	int n = 0;
+
+	d = opendir(dir);
+	if (d == NULL)
+		return -errno;
+	while ((ent = readdir(d)) != NULL) {
+		char path[SMI_PATH_MAX];
+
+		if (strcmp(ent->d_name, ".") == 0 ||
+		    strcmp(ent->d_name, "..") == 0)
+			continue;
+		if (strlen(ent->d_name) >= sizeof(rows[0].name))
+			continue;
+		if (n >= max)
+			break;
+		if (join2(path, sizeof(path), dir, ent->d_name) != 0)
+			continue;
+		copy_str(rows[n].name, sizeof(rows[n].name), ent->d_name);
+		if (read_first_line(path, rows[n].value,
+				    sizeof(rows[n].value)) <= 0)
+			snprintf(rows[n].value, sizeof(rows[n].value), "n/a");
+		rows[n].writable = param_writable(path);
+		n++;
+	}
+	closedir(d);
+	qsort(rows, (size_t)n, sizeof(rows[0]), cmp_param);
+	return n;
+}
+
+static const char *param_state(int writable)
+{
+	if (writable < 0)
+		return "[unknown]";
+	return writable ? "[writable]" : "[read-only]";
+}
+
+static void print_params(struct smi_ctx *c)
+{
+	static struct param_row rows[SMI_PARAM_MAX];
+	char dir[SMI_PATH_MAX];
+	int n;
+
+	if (param_dir(dir, sizeof(dir), c->sysfs_root) != 0) {
+		printf("\nModule parameters:\n  n/a (path too long)\n");
+		return;
+	}
+	n = scan_params(dir, rows, SMI_PARAM_MAX);
+	printf("\nModule parameters (%s):\n", dir);
+	if (n < 0) {
+		printf("  module not loaded\n");
+		return;
+	}
+	if (n == 0) {
+		printf("  (the parameter directory is empty)\n");
+		return;
+	}
+	printf("  %-28s %-20s %s\n", "NAME", "VALUE", "ACCESS");
+	for (int i = 0; i < n; i++)
+		printf("  %-28s %-20s %s\n", rows[i].name, rows[i].value,
+		       param_state(rows[i].writable));
+	printf("  to change one: sudo -n %s set <name> <value>\n",
+	       SMI_PARAM_HELPER);
+}
+
+/*
+ * Refuse a parameter write.  This tool is unprivileged by design: the one
+ * narrow root grant on this host is the sm750-param helper, and giving the
+ * monitoring tool root would widen that grant for no benefit.
+ */
+static int refuse_param_set(const char *dir, const char *name)
+{
+	char path[SMI_PATH_MAX];
+
+	/* The tool must never open a parameter for writing. */
+	if (join2(path, sizeof(path), dir, name) == 0)
+		fprintf(stderr, "%s: %s is not writable by this tool\n",
+			SMI_TOOL_NAME, path);
+	fprintf(stderr,
+		"%s: to set a parameter, run: sudo -n %s set %s <value>\n",
+		SMI_TOOL_NAME, SMI_PARAM_HELPER, name);
+	return SMI_ERR;
+}
+
+/* ------------------------------------------------------------------ */
 /* output                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1609,8 +1743,10 @@ static void render_once(struct smi_ctx *c, const int *idx, int n,
 		break;
 	}
 
-	if (default_view && fmt == SMI_FMT_TABLE)
+	if (default_view && fmt == SMI_FMT_TABLE) {
+		print_params(c);
 		print_process_table(c);
+	}
 
 	if (strict && unresolved > 0) {
 		for (int i = 0; i < n; i++) {
@@ -1640,7 +1776,10 @@ static void usage(FILE *out)
 "       availability, tunable module parameters and the processes that hold\n"
 "       the card node.  Every value is read from sysfs, from libdrm through\n"
 "       the card node, or from debugfs; a value that cannot be read is shown\n"
-"       as n/a together with the reason.\n"
+"       as n/a together with the reason.  The module parameters of the\n"
+"       loaded driver are enumerated from /sys/module/sm750hdmidrm/parameters\n"
+"       and listed with their current value and, for each file, whether its\n"
+"       mode bits allow a write.\n"
 "\n"
 "OPTIONS\n"
 "       --query=FIELD[,FIELD...]\n"
@@ -1653,6 +1792,11 @@ static void usage(FILE *out)
 "       --list-fields\n"
 "              List every supported field, a one-line description and its\n"
 "              data source, then exit.\n"
+"       --set NAME=VALUE\n"
+"              Check that NAME is a parameter of the loaded module, then\n"
+"              refuse: this tool never writes a parameter and never runs\n"
+"              sudo.  It names the one permitted command and exits 1.\n"
+"              One name per invocation.\n"
 "       --loop=SECONDS\n"
 "              Redraw every SECONDS seconds (minimum 1).  SIGINT exits 0.\n"
 "       --once\n"
@@ -1690,7 +1834,8 @@ static void usage(FILE *out)
 "       sm750-smi\n"
 "       sm750-smi --query=driver_version,memory.total,memory.used\n"
 "       sm750-smi --query=display.mode,display.refresh_hz --format=json\n"
-"       sm750-smi --loop=2 --no-color\n",
+"       sm750-smi --loop=2 --no-color\n"
+"       sm750-smi --set test_pattern=1\n",
 	      out);
 }
 
@@ -1840,6 +1985,7 @@ int main(int argc, char **argv)
 		{ "proc-root", required_argument, NULL, 'p' },
 		{ "no-color", no_argument, NULL, 'C' },
 		{ "strict", no_argument, NULL, 'S' },
+		{ "set", required_argument, NULL, 'P' },
 		{ "help", no_argument, NULL, 'h' },
 		{ NULL, 0, NULL, 0 }
 	};
@@ -1857,6 +2003,8 @@ int main(int argc, char **argv)
 	int rc = SMI_OK;
 	char card_buf[SMI_PATH_MAX];
 	char card_real[SMI_PATH_MAX];
+	char *set_arg = NULL;
+	static struct param_row set_rows[SMI_PARAM_MAX];
 
 	memset(&ctx, 0, sizeof(ctx));
 	ctx.sysfs_root = "/sys";
@@ -1929,6 +2077,15 @@ int main(int argc, char **argv)
 		case 'S':
 			strict = 1;
 			break;
+		case 'P':
+			if (set_arg != NULL) {
+				fprintf(stderr,
+					"%s: --set may be given once per invocation\n",
+					SMI_TOOL_NAME);
+				return SMI_ERR;
+			}
+			set_arg = optarg;
+			break;
 		case 'h':
 			usage(stdout);
 			return SMI_OK;
@@ -1959,6 +2116,50 @@ int main(int argc, char **argv)
 			printf("%-26s  %-64s  source: %s\n", fields[i].name,
 			       fields[i].desc, fields[i].source);
 		return SMI_OK;
+	}
+
+	/*
+	 * --set only validates and refuses.  The write itself belongs to the
+	 * sm750-param helper, the single narrow root grant on this host.
+	 */
+	if (set_arg != NULL) {
+		char dir[SMI_PATH_MAX];
+		char *eq = strchr(set_arg, '=');
+		int n;
+		int found = -1;
+
+		if (eq == NULL || eq == set_arg) {
+			fprintf(stderr, "%s: --set needs NAME=VALUE\n",
+				SMI_TOOL_NAME);
+			return SMI_ERR;
+		}
+		*eq = '\0';
+		if (strchr(set_arg, '/') != NULL) {
+			fprintf(stderr, "%s: '%s' is not a parameter name\n",
+				SMI_TOOL_NAME, set_arg);
+			return SMI_ERR;
+		}
+		if (param_dir(dir, sizeof(dir), ctx.sysfs_root) != 0)
+			return SMI_ERR;
+		n = scan_params(dir, set_rows, SMI_PARAM_MAX);
+		if (n < 0) {
+			fprintf(stderr, "%s: module not loaded (%s is absent)\n",
+				SMI_TOOL_NAME, dir);
+			return SMI_ERR;
+		}
+		for (int i = 0; i < n; i++) {
+			if (strcmp(set_rows[i].name, set_arg) == 0) {
+				found = i;
+				break;
+			}
+		}
+		if (found < 0) {
+			fprintf(stderr,
+				"%s: no module parameter '%s' in %s\n",
+				SMI_TOOL_NAME, set_arg, dir);
+			return SMI_ERR;
+		}
+		return refuse_param_set(dir, set_arg);
 	}
 
 	/* Re-scan argv for --query: getopt already advanced it. */

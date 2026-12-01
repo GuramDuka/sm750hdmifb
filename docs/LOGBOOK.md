@@ -5915,3 +5915,62 @@ rejects a stale census entry, as it should.
 and the single sudoers line. Counts: 40 gate scripts, 162 payload files, 73
 defect rows A01-A74, 68 runtime transcripts. No version bump: helper, gate and
 documentation only, the driver payload is byte-identical to 0.6.15.
+
+### 2026-12-01T16:55Z | orchestrator | 0.6.16: a software colour stage, a live gamma bit, and 35 parameters listed
+
+The owner reported a dull picture with few colours on `rgb565-bbdither` (m14646),
+then asked for the gamma to be switchable without a reload (m14750) and for
+`sm750-smi` to list and set every parameter (m14755). All three are one batch.
+
+Diagnosis first: there is no programmable gamma anywhere in this chip. The
+register file offers exactly one gamma control, `DISPLAY_CTRL_GAMMA` bit 3 of
+`PANEL_DISPLAY_CTRL` (`src/ddk750_reg.h:572`, datasheet page 148), which merely
+enables the panel's own fixed curve. The reconstructed vendor VBIOS in
+`vbios-re/` never sets it. The only per-channel correction the driver had was
+`dither_green_gain = 94` at `src/sm750_drm.c:253`, a single green percent applied
+inside the 6-bit quantiser. That is why the picture looked washed out: red and
+blue went straight from 8 bits to 5 bits with no tone control at all.
+
+The fix is a software tone curve in the dither tables, so it costs nothing per
+pixel. New `src/sm750_color.h` holds the arithmetic - gain, then brightness,
+then contrast about code 128, then a single clamp - plus the ordered quantiser
+and `sm750_color_build_tables()`. `src/sm750_dither.{c,h}` gained a separate
+5-bit blue table and an init that takes a `struct sm750_color`. With every
+parameter neutral the tables are byte-identical to 0.6.15, which is asserted
+against captured SHA-256 baselines so the new path cannot silently change the
+default picture.
+
+Seven parameters, all live: `color_brightness` and `color_contrast` (-100..100,
+default 0), `color_gain_red`, `color_gain_green`, `color_gain_blue` (50..150,
+default 100), `dither_green_gain` (0..100, default 100, was 94) and
+`panel_gamma` (bool, default N). The tone setters refuse with `EOPNOTSUPP` while
+the bbdither backend is inactive. `panel_gamma` is a read-modify-write of the
+bit, applied live while a client scans out, re-applied after a chip reset or
+resume, and logged as `panel_gamma=<n> applied: PANEL_DISPLAY_CTRL=0x...`. It
+stays off by default because enabling it is a deliberate deviation from the
+vendor path; `docs/specs/GAPS.md` records the missing gamma hardware as GAP-9.
+
+`sm750-smi` now lists the parameter directory with `opendir`, never a compiled-in
+list, and prints all 35 rows with a writability column judged from the mode bits
+because `access(2)` lies for root on a 0444 file. `--set NAME=VALUE` validates
+the name and then refuses, naming `sudo -n /usr/local/sbin/sm750-param set`. That
+split is deliberate: giving the reporting tool write access would need a second
+sudoers grant on the parameter directory, the same escalation shape as the `dnf
+install` finding, for no benefit over the one narrow helper grant.
+
+A75 was found while preparing the release: `tools/bbdither-rgb565.c` still folded
+the green gain into the 6-bit quantiser, so the host benchmark ran arithmetic the
+driver no longer ran, and it had no blue table. Both forms were self-consistent,
+so its own test kept passing. Fixed to mirror the kernel; at gain 100 the two
+agree for every value, so the existing expectations hold.
+
+Gates: `tests/check-color-correction.sh` (49 assertions, 7 planted controls),
+`tests/check-param-helper.sh` (17 assertions, 7 controls), `tests/check-sm750-smi.sh`
+(27 fields, 12 fixtures, 7 controls), `tests/check-format-switch.sh` (39, 8),
+`tests/check-shadow-dma.sh` (63, 4). The colour gate host-compiles the shared
+header with stub types, so the gate and the driver cannot drift.
+
+Counts: 41 gate scripts, 164 payload files, 74 defect rows A01-A75, 69 runtime
+transcripts, 164 logbook entries. Version 0.6.16 at every site. Nothing here is
+hardware-verified yet: the loaded module is 0.6.15 and does not expose the new
+parameters, so the panel proof needs a reload window.

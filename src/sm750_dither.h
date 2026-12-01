@@ -5,6 +5,8 @@
 #include <linux/reciprocal_div.h>
 #include <linux/types.h>
 
+#include "sm750_color.h"
+
 #define SM750_DITHER_SCALE_MAX_SAMPLES 2048
 #define SM750_DITHER_SCALE_MAX_TAPS 3
 #define SM750_DITHER_SHARPEN_LUT_SIZE 1024
@@ -12,6 +14,7 @@
 struct sm750_dither {
 	/* Quantisation rows are ordered by 8x8 screen position. */
 	u8 quantise5[64][256];
+	u8 quantise5_blue[64][256];
 	u8 quantise6_green[64][256];
 	s8 sharpen8_adjustment[SM750_DITHER_SHARPEN_LUT_SIZE];
 };
@@ -31,7 +34,7 @@ struct sm750_dither_scale_map {
 };
 
 int sm750_dither_init(struct sm750_dither *ctx,
-		      unsigned int green_gain_percent);
+		      const struct sm750_color *color);
 void sm750_xrgb8888_to_rgb565(u16 *dst, const u32 *src,
 			      unsigned int width);
 void sm750_dither_xrgb8888_to_rgb565(const struct sm750_dither *ctx,

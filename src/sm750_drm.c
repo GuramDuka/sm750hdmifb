@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.15"
+#define SM750_DRM_VERSION "0.6.16"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 15
+#define DRIVER_PATCHLEVEL 16
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -250,7 +250,49 @@ static struct sm750_scanout_format_ctx sm750_scanout_format_ctx = {
 	.lock = __MUTEX_INITIALIZER(sm750_scanout_format_ctx.lock),
 };
 
-static unsigned int dither_green_gain = 94;
+/*
+ * Colour correction is compiled into the dither tables instead of the pixel
+ * loop: a write rebuilds the tables and pushes them at the live pipe.  The
+ * curve order is gain, brightness, contrast about 128, clamp; the integer
+ * math lives in src/sm750_color.h.
+ */
+struct sm750_color_param {
+	int *value;
+	int min;
+	int max;
+};
+
+struct sm750_color_ctx {
+	struct mutex lock;
+	struct sm750_drm_device *sdev;
+	struct sm750_color color;
+	bool panel_gamma;
+};
+
+static struct sm750_color_ctx sm750_color_ctx = {
+	.color = SM750_COLOR_NEUTRAL,
+	.lock = __MUTEX_INITIALIZER(sm750_color_ctx.lock),
+};
+
+static struct sm750_color_param sm750_color_brightness_param = {
+	.value = &sm750_color_ctx.color.brightness, .min = -100, .max = 100,
+};
+static struct sm750_color_param sm750_color_contrast_param = {
+	.value = &sm750_color_ctx.color.contrast, .min = -100, .max = 100,
+};
+static struct sm750_color_param sm750_color_gain_red_param = {
+	.value = &sm750_color_ctx.color.gain_red, .min = 50, .max = 150,
+};
+static struct sm750_color_param sm750_color_gain_green_param = {
+	.value = &sm750_color_ctx.color.gain_green, .min = 50, .max = 150,
+};
+static struct sm750_color_param sm750_color_gain_blue_param = {
+	.value = &sm750_color_ctx.color.gain_blue, .min = 50, .max = 150,
+};
+static struct sm750_color_param sm750_color_gen_green_param = {
+	.value = &sm750_color_ctx.color.green_percent, .min = 0, .max = 100,
+};
+
 static bool edid_only = SM750_DRM_DEFAULT_EDID_ONLY;
 static bool softscale_wide = SM750_DRM_DEFAULT_SOFTSCALE_WIDE;
 static bool sharpen = SM750_DRM_DEFAULT_SHARPEN;
@@ -272,15 +314,43 @@ static int sm750_scanout_format_set(const char *val,
 				    const struct kernel_param *kp);
 static int sm750_scanout_format_get(char *buf,
 				    const struct kernel_param *kp);
+static int sm750_color_param_set(const char *val,
+				 const struct kernel_param *kp);
+static int sm750_color_param_get(char *buf, const struct kernel_param *kp);
+static int sm750_panel_gamma_set(const char *val,
+				 const struct kernel_param *kp);
+static int sm750_panel_gamma_get(char *buf, const struct kernel_param *kp);
 
 static const struct kernel_param_ops sm750_scanout_format_ops = {
 	.set = sm750_scanout_format_set,
 	.get = sm750_scanout_format_get,
 };
+static const struct kernel_param_ops sm750_color_param_ops = {
+	.set = sm750_color_param_set,
+	.get = sm750_color_param_get,
+};
+static const struct kernel_param_ops sm750_panel_gamma_ops = {
+	.set = sm750_panel_gamma_set,
+	.get = sm750_panel_gamma_get,
+};
 /* Writable so the pixel format can be switched without a module reload. */
 module_param_cb(scanout_format, &sm750_scanout_format_ops,
 		&sm750_scanout_format_ctx, 0644);
-module_param(dither_green_gain, uint, 0444);
+/* Writable so a tone curve can be retuned without a module reload. */
+module_param_cb(color_brightness, &sm750_color_param_ops,
+		&sm750_color_brightness_param, 0644);
+module_param_cb(color_contrast, &sm750_color_param_ops,
+		&sm750_color_contrast_param, 0644);
+module_param_cb(color_gain_red, &sm750_color_param_ops,
+		&sm750_color_gain_red_param, 0644);
+module_param_cb(color_gain_green, &sm750_color_param_ops,
+		&sm750_color_gain_green_param, 0644);
+module_param_cb(color_gain_blue, &sm750_color_param_ops,
+		&sm750_color_gain_blue_param, 0644);
+module_param_cb(dither_green_gain, &sm750_color_param_ops,
+		&sm750_color_gen_green_param, 0644);
+/* Writable so the panel gamma bit can be toggled without a module reload. */
+module_param_cb(panel_gamma, &sm750_panel_gamma_ops, NULL, 0644);
 module_param(edid_only, bool, 0444);
 module_param(softscale_wide, bool, 0444);
 module_param(sharpen, bool, 0444);
@@ -302,8 +372,20 @@ module_param(shadow_dma_min_bytes, uint, 0444);
 module_param(crc_window_bytes, uint, 0644);
 MODULE_PARM_DESC(scanout_format,
 	"Scanout backend: xrgb8888, rgb565, or rgb565-bbdither");
+MODULE_PARM_DESC(color_brightness,
+	"Colour brightness offset -100 to 100, 0 keeps the table (default 0)");
+MODULE_PARM_DESC(color_contrast,
+	"Colour contrast about the 128 pivot, -100 to 100, 0 keeps the table");
+MODULE_PARM_DESC(color_gain_red,
+	"Red channel gain percentage 50 to 150, 100 keeps the table (default 100)");
+MODULE_PARM_DESC(color_gain_green,
+	"Green channel gain percentage 50 to 150, 100 keeps the table (default 100)");
+MODULE_PARM_DESC(color_gain_blue,
+	"Blue channel gain percentage 50 to 150, 100 keeps the table (default 100)");
+MODULE_PARM_DESC(panel_gamma,
+	"Set the PANEL_DISPLAY_CTRL gamma enable bit live (default N)");
 MODULE_PARM_DESC(dither_green_gain,
-	"RGB565 bbdither green gain percentage (0-100, default 94)");
+	"RGB565 bbdither green gain percentage (0-100, default 100)");
 MODULE_PARM_DESC(edid_only, "Expose EDID modes instead of the driver catalogue");
 MODULE_PARM_DESC(softscale_wide,
 	"Enable logical 2464/2560x1080 modes when edid_only=0");
@@ -5124,6 +5206,28 @@ static const struct drm_driver sm750_shadow_drm_driver = {
 	.patchlevel = DRIVER_PATCHLEVEL,
 };
 
+/*
+ * Apply the configured panel gamma bit with a read-modify-write so the format,
+ * timing, plane and power fields survive.  A chip reset clears the bit, so
+ * sm750_hw_init() calls this after ddk750_init_hw() on probe and on resume and
+ * asks for no log: nothing changed for the operator.
+ */
+static void sm750_panel_gamma_apply(struct sm750_drm_device *sdev, bool log)
+{
+	u32 value = peek32(PANEL_DISPLAY_CTRL);
+
+	if (sm750_color_ctx.panel_gamma)
+		value |= DISPLAY_CTRL_GAMMA;
+	else
+		value &= ~DISPLAY_CTRL_GAMMA;
+	poke32(PANEL_DISPLAY_CTRL, value);
+
+	if (log)
+		drm_info(&sdev->drm,
+			 "panel_gamma=%u applied: PANEL_DISPLAY_CTRL=0x%08x\n",
+			 sm750_color_ctx.panel_gamma ? 1U : 0U, value);
+}
+
 static int sm750_hw_init(struct sm750_drm_device *sdev, bool reset_memory)
 {
 	struct initchip_param init = {
@@ -5158,6 +5262,7 @@ static int sm750_hw_init(struct sm750_drm_device *sdev, bool reset_memory)
 		~(PANEL_DISPLAY_CTRL_DUAL_DISPLAY |
 		  PANEL_DISPLAY_CTRL_DOUBLE_PIXEL);
 	poke32(PANEL_DISPLAY_CTRL, value);
+	sm750_panel_gamma_apply(sdev, false);
 	return 0;
 }
 
@@ -5857,6 +5962,144 @@ static const struct attribute_group sm750_attr_group = {
 
 /* END sysfs monitoring attributes */
 
+/*
+ * Rebuild the dither tables and push them at the live pipe.  The caller holds
+ * sm750_color_ctx.lock.  The suspend/swap/resume order is the one the
+ * scanout_format setter uses: mode_lock covers only the table swap, because
+ * the commit path takes it while already holding the modeset locks.
+ */
+static int sm750_color_apply_locked(void)
+{
+	struct sm750_drm_device *sdev = sm750_color_ctx.sdev;
+	int ret, idx;
+
+	if (!sdev)
+		return 0;
+	if (!drm_dev_enter(&sdev->drm, &idx))
+		return -ENODEV;
+	if (!sdev->bbdither || !sdev->dither) {
+		drm_info(&sdev->drm,
+			 "colour correction refused: the bbdither backend is not active\n");
+		ret = -EOPNOTSUPP;
+		goto out_dev;
+	}
+	ret = drm_mode_config_helper_suspend(&sdev->drm);
+	if (ret) {
+		drm_err(&sdev->drm,
+			"colour correction: suspend for the rebuild failed: %d\n",
+			ret);
+		goto out_dev;
+	}
+	mutex_lock(&sdev->mode_lock);
+	ret = sm750_dither_init(sdev->dither, &sm750_color_ctx.color);
+	if (!ret) {
+		sdev->rgb565_scanout_snapshot_valid = false;
+		sm750_invalidate_client_frame_snapshot(sdev);
+	}
+	mutex_unlock(&sdev->mode_lock);
+	drm_mode_config_helper_resume(&sdev->drm);
+	if (ret)
+		goto out_dev;
+	drm_info(&sdev->drm,
+		 "colour correction applied: brightness %d contrast %d gain %d/%d/%d green %d\n",
+		 sm750_color_ctx.color.brightness,
+		 sm750_color_ctx.color.contrast,
+		 sm750_color_ctx.color.gain_red,
+		 sm750_color_ctx.color.gain_green,
+		 sm750_color_ctx.color.gain_blue,
+		 sm750_color_ctx.color.green_percent);
+out_dev:
+	drm_dev_exit(idx);
+	return ret;
+}
+
+/*
+ * Toggle the panel gamma bit on the live pipe.  The bit is independent of the
+ * scanout format, so it is applied on the direct and shadow paths alike: a
+ * gamma switch must work while a client scans out, whatever format it uses.
+ * The suspend/resume pair keeps the read-modify-write away from a mode set and
+ * from the PM hooks; a resume re-applies the stored value.
+ */
+static int sm750_color_gamma_apply_locked(void)
+{
+	struct sm750_drm_device *sdev = sm750_color_ctx.sdev;
+	int ret, idx;
+
+	if (!sdev)
+		return 0;
+	if (!drm_dev_enter(&sdev->drm, &idx))
+		return -ENODEV;
+	ret = drm_mode_config_helper_suspend(&sdev->drm);
+	if (ret) {
+		drm_err(&sdev->drm,
+			"panel_gamma: suspend for the update failed: %d\n",
+			ret);
+		goto out_dev;
+	}
+	mutex_lock(&sdev->mode_lock);
+	sm750_panel_gamma_apply(sdev, true);
+	mutex_unlock(&sdev->mode_lock);
+	ret = drm_mode_config_helper_resume(&sdev->drm);
+	if (ret)
+		drm_err(&sdev->drm, "panel_gamma: resume failed: %d\n", ret);
+out_dev:
+	drm_dev_exit(idx);
+	return ret;
+}
+
+static int sm750_color_param_set(const char *val,
+				 const struct kernel_param *kp)
+{
+	const struct sm750_color_param *param = kp->arg;
+	int value, ret;
+
+	ret = kstrtoint(val, 0, &value);
+	if (ret)
+		return ret;
+	if (value < param->min || value > param->max)
+		return -ERANGE;
+
+	mutex_lock(&sm750_color_ctx.lock);
+	*param->value = value;
+	ret = sm750_color_apply_locked();
+	mutex_unlock(&sm750_color_ctx.lock);
+
+	return ret;
+}
+
+static int sm750_color_param_get(char *buf, const struct kernel_param *kp)
+{
+	const struct sm750_color_param *param = kp->arg;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", *param->value);
+}
+
+static int sm750_panel_gamma_set(const char *val,
+				 const struct kernel_param *kp)
+{
+	bool enabled;
+	int ret;
+
+	ret = kstrtobool(val, &enabled);
+	if (ret)
+		return ret;
+
+	mutex_lock(&sm750_color_ctx.lock);
+	sm750_color_ctx.panel_gamma = enabled;
+	ret = sm750_color_gamma_apply_locked();
+	mutex_unlock(&sm750_color_ctx.lock);
+
+	return ret;
+}
+
+static int sm750_panel_gamma_get(char *buf, const struct kernel_param *kp)
+{
+	(void)kp;
+
+	return scnprintf(buf, PAGE_SIZE, "%c\n",
+			 sm750_color_ctx.panel_gamma ? 'Y' : 'N');
+}
+
 static int sm750_scanout_format_parse(const char *name, bool *rgb565,
 				      bool *bbdither)
 {
@@ -6000,7 +6243,7 @@ static int sm750_scanout_format_set(const char *val,
 			ret = -ENOMEM;
 			goto out_resume;
 		}
-		ret = sm750_dither_init(sdev->dither, dither_green_gain);
+		ret = sm750_dither_init(sdev->dither, &sm750_color_ctx.color);
 		if (ret) {
 			mutex_unlock(&sdev->mode_lock);
 			goto out_resume;
@@ -6075,7 +6318,7 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 			sm750_scanout_format_ctx.name);
 	use_shadow = use_rgb565 || softscale_wide || double_shadow ||
 		!disable_hardware_cursor;
-	if (use_bbdither && dither_green_gain > 100)
+	if (use_bbdither && sm750_color_ctx.color.green_percent > 100)
 		return dev_err_probe(&pdev->dev, -EINVAL,
 			"dither_green_gain must be between 0 and 100\n");
 	if (enable_dma && !disable_dma && use_shadow &&
@@ -6268,7 +6511,7 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 				sizeof(*sdev->dither), GFP_KERNEL);
 			if (!sdev->dither)
 				return -ENOMEM;
-			ret = sm750_dither_init(sdev->dither, dither_green_gain);
+			ret = sm750_dither_init(sdev->dither, &sm750_color_ctx.color);
 			if (ret)
 				return ret;
 		}
@@ -6348,6 +6591,9 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 	mutex_lock(&sm750_scanout_format_ctx.lock);
 	sm750_scanout_format_ctx.sdev = sdev;
 	mutex_unlock(&sm750_scanout_format_ctx.lock);
+	mutex_lock(&sm750_color_ctx.lock);
+	sm750_color_ctx.sdev = sdev;
+	mutex_unlock(&sm750_color_ctx.lock);
 	drm_kms_helper_poll_init(&sdev->drm);
 	drm_client_setup(&sdev->drm, drm_format_info(DRM_FORMAT_XRGB8888));
 	drm_info(&sdev->drm,
@@ -6463,6 +6709,9 @@ static void sm750_pci_remove(struct pci_dev *pdev)
 	mutex_lock(&sm750_scanout_format_ctx.lock);
 	sm750_scanout_format_ctx.sdev = NULL;
 	mutex_unlock(&sm750_scanout_format_ctx.lock);
+	mutex_lock(&sm750_color_ctx.lock);
+	sm750_color_ctx.sdev = NULL;
+	mutex_unlock(&sm750_color_ctx.lock);
 	/*
 	 * 5. No driver lock may be held once the device is unplugged: these
 	 * catch a teardown task that still owns one while waiting for

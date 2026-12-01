@@ -193,6 +193,7 @@ read-modify-write.
 
 | Macro | Value | Header line | Parent register (page) | Driver uses |
 |---|---|---|---|---|
+| `DISPLAY_CTRL_GAMMA` | `BIT(3)` | src/ddk750_reg.h:572 | PANEL_DISPLAY_CTRL (p148) | src/sm750_drm.c:5220, src/sm750_drm.c:5222 |
 | `PANEL_DISPLAY_CTRL_RESERVED_MASK` | `0xC0F08000` | src/ddk750_reg.h:538 | PANEL_DISPLAY_CTRL (p148) | src/ddk750_display.c:37, src/ddk750_mode.c:257 |
 | `PANEL_FB_ADDRESS_ADDRESS_MASK` | `0x1FFFFFF` | src/ddk750_reg.h:586 | PANEL_FB_ADDRESS (p151) | src/sm750_drm.c:73 |
 | `PANEL_FB_WIDTH_OFFSET_MASK` | `0x3FFF` | src/ddk750_reg.h:591 | PANEL_FB_WIDTH (p151) | src/sm750_drm.c:77 |
@@ -200,6 +201,12 @@ read-modify-write.
 | `CRT_DISPLAY_CTRL_RESERVED_MASK` | `0xFB008200` | src/ddk750_reg.h:1000 | CRT_DISPLAY_CTRL (p180) | src/ddk750_display.c:41 |
 | `DMA_1_DESTINATION_ADDRESS_MASK` | `0x3FFFFFF` | src/ddk750_reg.h:1432 | DMA_1_DESTINATION (p229) | src/sm750_drm.c:1439 |
 | `DMA_1_SIZE_CONTROL_SIZE_MASK` | `0xFFFFFF` | src/ddk750_reg.h:1436 | DMA_1_SIZE_CONTROL (p230) | src/sm750_drm.c:1449 |
+
+`DISPLAY_CTRL_GAMMA` is the only gamma control the silicon has: a single
+enable bit for the panel's own fixed curve, with no programmable LUT anywhere
+in the register file. The reconstructed vendor VBIOS in `vbios-re/` never sets
+it, so the driver exposes it as the opt-in `panel_gamma` parameter, default
+off, and treats enabling it as a deliberate deviation from the vendor path.
 
 ## SiI9024A TPI registers (HDMI bridge on the I2C bus)
 

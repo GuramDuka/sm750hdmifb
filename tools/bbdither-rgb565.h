@@ -11,7 +11,11 @@ struct sm750_bbdither_rgb565 {
 	uint8_t quantise6_green[64][256];
 };
 
-/* green_gain_percent is 94 for the validated SM750 daily profile. */
+/*
+ * green_gain_percent scales the 8-bit green value before quantisation, with
+ * the same rounding as sm750_color_tone() in src/sm750_color.h. 100 is the
+ * neutral profile the kernel defaults to; lower values reduce green only.
+ */
 int sm750_bbdither_rgb565_init(struct sm750_bbdither_rgb565 *ctx,
 			   unsigned int green_gain_percent);
 
