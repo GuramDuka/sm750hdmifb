@@ -1,0 +1,59 @@
+# 0.6.16 colour stage and the A76 packaging fix - host evidence
+# captured 2026-12-01T14:32:49Z by the orchestrating session
+
+## 1. Why this file exists
+
+0.6.16 added src/sm750_color.h. The source tarball is generated from git ls-files, so
+the header shipped there, but three packaging layers keep hand-written source lists and
+none of them named it: the deb builder in build-package.sh, the spec %install list, and
+the spec %files list. Every DKMS build failed with
+  sm750_dither.h:8:10: error: sm750_color.h: No such file or directory
+and DKMS ended with 'warning: no kernel received the module' (defect A76).
+The three lists were fixed and tests/check-drm-packaging.sh now compares them against
+git ls-files for src/*.c and src/*.h.
+
+## 2. Built artifacts
+
+  -rw-r--r-- 1 coder coder 124528 1 17:10 dist/sm750hdmifb_0.6.16_all.deb
+  -rw-r--r-- 1 coder coder 955646 1 17:10 dist/sm750hdmifb-0.6.16-source.tar.gz
+  -rw-r--r-- 1 coder coder  18632 1 17:10 dist/sm750hdmifb-tools_0.6.16_amd64.deb
+  -rw-r--r-- 1 coder coder 161133 1 17:09 /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.16-1.fc43.noarch.rpm
+  -rw-r--r-- 1 coder coder  31126 1 17:09 /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.16-1.fc43.x86_64.rpm
+
+## 3. The header is inside the payloads
+
+  deb entries naming sm750_color.h: 1
+  rpm payload, extracted under /mega/tmp/sm750/rpmx16b: present
+  source tarball entries: 164
+  source tarball, sm750_color.h: 1
+
+## 4. DKMS built for every kernel tree
+
+  sm750hdmifb/0.6.16, 7.2.15-100.fc43.x86_64, x86_64: installed (Original modules exist)
+  sm750hdmifb/0.6.16, 7.3.3-100.fc43.x86_64, x86_64: installed (Original modules exist)
+  sm750hdmifb/0.6.16, 7.3.4-100.fc43.x86_64, x86_64: installed (Original modules exist)
+  sm750hdmifb/0.6.16, 7.3.5-100.fc43.x86_64, x86_64: installed (Original modules exist)
+
+## 5. The loaded module
+
+  /sys/module/sm750hdmidrm/version: 0.6.16
+  srcversion: 76134A3D6BCE813400768D8
+
+## 6. Colour parameters, live, without a reload
+
+  color_brightness     0      -rw-r--r--
+  color_contrast       0      -rw-r--r--
+  color_gain_red       100    -rw-r--r--
+  color_gain_green     100    -rw-r--r--
+  color_gain_blue      100    -rw-r--r--
+  dither_green_gain    100    -rw-r--r--
+  panel_gamma          N      -rw-r--r--
+
+  parameters in the directory: 41
+
+## 7. Not yet done here
+
+  The panel proof of the colour stage. Setting a colour knob from the shell needs the
+  root helper, and the installed /usr/local/sbin/sm750-param is still the four-name body:
+    sm750-param: unknown parameter 'color_gain_red' (names: staging_timing scanout_format dma_batch_rows shadow_dma_min_bytes)
+  The repository body knows eleven names and has to be reinstalled by the owner.

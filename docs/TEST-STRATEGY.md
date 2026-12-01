@@ -968,7 +968,7 @@ commands below are `Makefile:32-48` and their observed results in
 | 1 | `./tests/check-drm-module.sh src/sm750hdmidrm.ko` (:32) | `SKIP` for the live probe (uid 1005, `/dev/dri/card0`); metadata checks passed | PASS (probe GAP) |
 | 2 | `./tests/check-drm-policy.sh` (:33) | `DRM mode policy checks passed` (the CRC uapi gate it now calls prints `CRC uapi gate and negative controls passed` first, and the A42 gate prints `Sii902x readiness and I2C recovery checks passed`) | PASS |
 | 3 | `./tests/check-drm-xorg-config.sh` (:34) | `DRM Xorg isolation checks passed` | PASS |
-| 4 | `./tests/check-drm-packaging.sh` (:35) | `Unified DRM package checks passed` | PASS |
+| 4 | `./tests/check-drm-packaging.sh` (:35) | `Unified DRM package checks passed`; the payload section it gained for A76 walks `git ls-files 'src/*.c' 'src/*.h'` and requires each source in the spec `%install`, the spec `%files` and the deb builder | PASS |
 | 5 | `./tests/check-release-version.sh` (:36) | `Release version consistency checks passed: 0.5.9` | PASS |
 | 6 | `./tests/check-softscale-map.sh` (:37) | `Softscale 2560/2464-to-2048 mapping checks passed` | PASS |
 | 7 | `./tests/check-softscale-sharpen.sh` (:38) | `Softscale 8% contrast sharpening checks passed` | PASS |

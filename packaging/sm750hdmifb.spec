@@ -96,6 +96,7 @@ install -m 0644 "$srcroot/src/Makefile" "$srcroot/src/Kconfig" \
 	"$srcroot/src/ddk750_reg.h" \
 	"$srcroot/src/ddk750_swi2c.c" "$srcroot/src/ddk750_swi2c.h" \
 	"$srcroot/src/sii902x.c" "$srcroot/src/sii902x.h" \
+	"$srcroot/src/sm750_color.h" \
 	"$srcroot/src/sm750_dither.c" "$srcroot/src/sm750_dither.h" \
 	"$srcroot/src/sm750_drm.c" \
 	"$srcroot/src/sm750_drm_mode.c" "$srcroot/src/sm750_drm_mode.h" \
@@ -344,6 +345,7 @@ exit 0
 %{_usrsrc}/%{name}-%{version}/src/ddk750_swi2c.h
 %{_usrsrc}/%{name}-%{version}/src/sii902x.c
 %{_usrsrc}/%{name}-%{version}/src/sii902x.h
+%{_usrsrc}/%{name}-%{version}/src/sm750_color.h
 %{_usrsrc}/%{name}-%{version}/src/sm750_dither.c
 %{_usrsrc}/%{name}-%{version}/src/sm750_dither.h
 %{_usrsrc}/%{name}-%{version}/src/sm750_drm.c

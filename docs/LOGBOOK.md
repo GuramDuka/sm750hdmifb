@@ -5974,3 +5974,48 @@ Counts: 41 gate scripts, 164 payload files, 74 defect rows A01-A75, 69 runtime
 transcripts, 164 logbook entries. Version 0.6.16 at every site. Nothing here is
 hardware-verified yet: the loaded module is 0.6.15 and does not expose the new
 parameters, so the panel proof needs a reload window.
+
+### 2026-12-01T17:30Z | orchestrator | A76: the package that would not build, and three lists that had to agree
+
+The 0.6.16 release installed and then failed to build, on all four kernels, for a
+reason none of the 41 gates could see. `sm750_dither.h:8:10: error:
+sm750_color.h: No such file or directory`, `# exit code: 2`, four times, and
+DKMS ended with `warning: no kernel received the module`. The source tarball was
+complete - it is generated from `git ls-files`, so a new file is always in it.
+The package payload was not, because three separate places each keep a
+hand-written list of sources: the deb builder in `build-package.sh`, the
+`%install` copy list in `packaging/sm750hdmifb.spec`, and its `%files` list. The
+first two had to be edited, and then rpmbuild itself rejected the build with
+`installed (but unpackaged) file(s): /usr/src/sm750hdmifb-0.6.16/src/sm750_color.h`,
+which is how the third was found. `src/sm750_color.h` is now named in all three.
+
+The real lesson is the gate, not the three lines. `tests/check-drm-packaging.sh`
+now walks `git ls-files 'src/*.c' 'src/*.h'` and requires every source in the
+spec `%install` (`%install does not ship <path>`), the spec `%files` (`%files
+does not list <path>`) and the deb builder (literal or glob coverage). The
+negative control was verified by hand: deleting the `%install` line makes the
+gate fail with exactly that message. This is the same shape as A70 - a gate that
+described the packaging in prose while nothing compared the prose to the tree.
+
+While writing that loop I hit the classic quoting trap and recorded it: a gate
+that greps for a literal string containing `$` must escape it, or the shell
+expands the name to nothing and the gate reports eight false failures against
+names it was never asked about. I also ran `rpm2cpio | cpio -idm` with the
+repository as the working directory and extracted a fake `/etc` and `/usr` into
+it; `git add -A` staged nine stray paths, removed with `git rm -r --cached etc
+usr` before anything was committed. Extraction targets are `/mega/tmp/sm750` or
+`/tmp/opencode`, never the tree.
+
+Result: the RPM pair rebuilt from 164 tracked files (`sm750hdmifb-0.6.16-1`
+161133 bytes, `sm750hdmifb-tools-0.6.16-1` 31126 bytes), the payload extracted
+and confirmed to contain `src/sm750_color.h`, `sm750-pkg remove` then `install`
+built for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100, and
+`sm750-pkg reload` brought up 0.6.16 with `srcversion 76134A3D6BCE813400768D8`,
+all seven colour parameters at mode 0644 and 41 entries in the parameter
+directory. A76 is fixed and proven by a full install, not by a source diff.
+
+One thing is still stale on the host: the installed `/usr/local/sbin/sm750-param`
+is the four-name body from 15:23Z, so `set color_gain_red 150` answers `unknown
+parameter 'color_gain_red'`. The repository body knows eleven names. Until the
+owner reinstalls it the colour knobs cannot be moved from the shell, and the
+panel proof of the colour stage waits on that.

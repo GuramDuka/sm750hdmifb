@@ -67,6 +67,7 @@ install -m 0644 "${project_dir}/Makefile" "${project_dir}/README.md" \
 install -m 0644 "${project_dir}/src/Makefile" "${project_dir}/src/Kconfig" \
 	"${project_dir}/src"/ddk750*.c "${project_dir}/src"/ddk750*.h \
 	"${project_dir}/src/sii902x.c" "${project_dir}/src/sii902x.h" \
+	"${project_dir}/src/sm750_color.h" \
 	"${project_dir}/src/sm750_dither.c" \
 	"${project_dir}/src/sm750_dither.h" \
 	"${project_dir}/src/sm750_drm.c" \

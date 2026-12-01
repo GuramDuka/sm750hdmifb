@@ -110,4 +110,45 @@ grep -F 'SM750_DRM_DEFAULT_SCANOUT_FORMAT "rgb565"' \
 ! grep -F 'sm750hdmifb.o' "$project_dir/src/Makefile" >/dev/null
 ! grep -F 'sm750fb' "$project_dir/dkms.conf" >/dev/null
 
+# Every tracked source file must be shipped by both packaging paths. Both lists
+# are hand-maintained, so a new header can compile in the working tree and land
+# in the source tarball (built from git ls-files) while still missing from the
+# deb and RPM payloads: 0.6.16 shipped without src/sm750_color.h that way and
+# every DKMS build failed with "sm750_color.h: No such file or directory" (A76).
+if git -C "$project_dir" rev-parse --git-dir >/dev/null 2>&1; then
+	spec=$project_dir/packaging/sm750hdmifb.spec
+	unshipped=0
+	while IFS= read -r path; do
+		name=${path#src/}
+		if ! grep -qF "\$srcroot/src/$name" "$spec"; then
+			echo "packaging/sm750hdmifb.spec %install does not ship $path" >&2
+			unshipped=1
+		fi
+		# %install alone is not enough: rpmbuild rejects the build with
+		# "installed (but unpackaged) file(s)" when %files omits the file.
+		if ! grep -qF "%{_usrsrc}/%{name}-%{version}/src/$name" "$spec"; then
+			echo "packaging/sm750hdmifb.spec %files does not list $path" >&2
+			unshipped=1
+		fi
+		if grep -qF "\${project_dir}/src/$name" "$builder"; then
+			continue
+		fi
+		# The deb builder is allowed to cover a file with a glob such as
+		# "ddk750*.c", so a literal miss is not yet a failure.
+		covered=0
+		while IFS= read -r glob; do
+			# shellcheck disable=SC2254
+			case $name in
+			$glob) covered=1 ;;
+			esac
+		done < <(grep -oE 'src"/[A-Za-z0-9_.-]+\*[A-Za-z0-9_.*-]*' "$builder" |
+			sed 's|^src"/||')
+		if [ "$covered" = 0 ]; then
+			echo "build-package.sh does not ship $path" >&2
+			unshipped=1
+		fi
+	done < <(git -C "$project_dir" ls-files 'src/*.c' 'src/*.h')
+	[ "$unshipped" = 0 ]
+fi
+
 echo "Unified DRM package checks passed"
