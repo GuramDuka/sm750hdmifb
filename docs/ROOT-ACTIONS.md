@@ -56,6 +56,7 @@ is fixed and measured; its installed copy needs one refresh after the A67 fix
 | 13 | 2026-11-27T16:12Z | install the PM test helper with `sudo install -m 0755 -o root -g root tools/sm750-pmtest.sh /usr/local/sbin/sm750-pmtest`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-pmtest` (section 3.14), then run `sm750-pmtest run devices` | done: the owner set `nvidia.NVreg_PreserveVideoMemoryAllocations=0` and the armed `devices` cycle returned `verdict: PASS` on 2026-11-27 at 16:12 host clock (73 journal lines, all four `pm:` edges, `suspend_stats` unchanged); transcript `docs/evidence/runtime/49-pmtest-devices-cycle.txt` |
 | 14 | proposed | install the hang capture with `sudo install -m 0755 -o root -g root tools/sm750-hang.sh /usr/local/sbin/sm750-hang`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-hang` (section 3.15), then run `sudo -n /usr/local/sbin/sm750-hang capture` after the next wedge | A65: the 2026-11-26 hot reload wedged the module in `Unloading` with no stack captured, so the blocked function is unknown; this helper exists before the next reproduction so `02-stacks.txt` finally closes it |
 | 15 | done; refresh outstanding | install the pm_probe helper with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-pm-probe` (section 3.17), then run `sudo -n /usr/local/sbin/sm750-pm-probe cycle` once the 0.6.9 module is loaded | A66 is fixed and measured on the host. The installed copy was put in place on 2026-11-27T14:14Z (5390 bytes, sha256 `ca5b5981...`) and is stale after the A67 fix: the repository file `tools/sm750-pm-probe.sh` is 167 lines, sha256 `986a441cf4977d2753711254e983c98bc63b6076a7f6cc54fe6b17a210d87048`, so refresh it from the repository root with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`. A pass through `pm_probe` is not a system sleep |
+| 16 | proposed | install the parameter helper with `sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param` (section 3.19), then run `sudo -n /usr/local/sbin/sm750-param show` | unblocks two measurements that no other allowlisted path can make: `staging_timing=1` for a per-frame `dma_bytes`/`batches` reading after the A73 batching fix, and a live `scanout_format` switch without a module reload (no GAP; both are 0.6.15 verification) |
 
 Sections below are ordered by subject, not by date: allowlist, recovery recipe,
 helpers, udev rule, installed state and re-verification, gap map.
@@ -2500,3 +2501,56 @@ gate passing - only a line that reports a real failure counts as
 hand. A 5-minute dry run on this host, with its sample count and an explicit
 statement of what such a short window cannot prove, is
 `docs/evidence/soak/01-dry-run.txt`.
+
+### 3.19 `/usr/local/sbin/sm750-param` (run-time parameter access, proposed)
+
+Three of the driver parameters only matter while the module is loaded, and the
+driver publishes them as mode `0644` files under
+`/sys/module/sm750hdmidrm/parameters`, so only root can write them:
+
+| Parameter | Values | Why it is written at run time |
+| --- | --- | --- |
+| `staging_timing` | `0`, `1`, `N`, `Y`, `on`, `off`, ... | turns the per-frame `staging-bench` measurement on, which is the only way to read `dma_bytes` and `batches` for a single frame |
+| `scanout_format` | `xrgb8888`, `rgb565`, `rgb565-bbdither`, `rgb565-dither` | switches the scanout backend on a live module; the setter suspends and resumes the pipe |
+| `dma_batch_rows` | `1` to `128` | sizes the DMA1 batch for an A/B comparison |
+| `shadow_dma_min_bytes` | read-only | listed so `show` and `get` cover it; `set` refuses it by name because the driver publishes it `0444` |
+
+A blanket write grant on `/sys` would be worse than the problem it solves, so
+the grant is one helper with a fixed whitelist of four names, a value validated
+per name, one write, and a read-back that prints what the driver actually took.
+
+Install (must be root), from the repository root:
+
+```sh
+sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param
+```
+
+Add one line to the allowlist:
+
+```
+coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param
+```
+
+Then:
+
+```sh
+sudo -n /usr/local/sbin/sm750-param show
+sudo -n /usr/local/sbin/sm750-param set staging_timing 1
+sudo -n /usr/local/sbin/sm750-param set scanout_format rgb565-bbdither
+sudo -n /usr/local/sbin/sm750-param set dma_batch_rows 16
+```
+
+`show` prints one row per name with its value and its writability. `set` prints
+`name: before -> after` from a read-back, so a value the driver silently
+normalised is visible. Exit codes: 0 the request ran, 1 environment problem
+(not root, driver absent, write refused, value rejected), 2 bad usage.
+
+The helper does not reload the module and does not touch the card beyond the
+parameter file; a `scanout_format` switch does suspend and resume the pipe,
+which blanks the panel for a few frames and is the only visible side effect.
+
+Source: `tools/sm750-param.sh`, 139 lines, sha256
+`62a9b3c89a5a342fa41202b8555d50059c969f66891ace7596d3565217808a21`.
+The gate `tests/check-param-helper.sh` pins the root check before the first
+write, the whitelist without a wildcard, the per-name value validation, the
+read-back inside the writing function, and six planted controls.

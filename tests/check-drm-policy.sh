@@ -783,4 +783,21 @@ control pm_silent_failure plant_pm_silent_failure
 # `make check` recipe commands stays unchanged.
 ./tests/check-format-switch.sh
 
+# T68: tools/sm750-param.sh, the narrow root grant installed as
+# /usr/local/sbin/sm750-param (ROOT-ACTIONS.md). The 0.6.15 measurements that
+# remain - the per-frame DMA1 staging counters behind `staging_timing` and a
+# live `scanout_format` switch - are behind mode 0644 files under
+# /sys/module/sm750hdmidrm/parameters, so they need root; a blanket write grant
+# on /sys would be worse than the problem. The gate pins what keeps the grant
+# narrow: the root check before the first write, a literal whitelist of four
+# names with no wildcard branch and no other way for a name to become a path, a
+# value validated per name instead of passed through, the driver's read-only
+# shadow_dma_min_bytes refused rather than attempted, the target's writability
+# checked, and every accepted write read back and printed. Its behavioural arm
+# redirects PARAM_DIR into a scratch directory of regular files and stubs `id`,
+# so it never touches /sys and needs no root. Source-level, with six planted
+# controls; it is invoked from here, so the documented count of 18 `make check`
+# recipe commands is unchanged.
+./tests/check-param-helper.sh
+
 echo "DRM mode policy checks passed ($guard_count runtime-guard assertions, $control_count planted controls)"

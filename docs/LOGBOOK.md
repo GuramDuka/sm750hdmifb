@@ -5873,3 +5873,45 @@ Version 0.6.15 in all six places, changelog entries in both specs, the
 `scanout_format` row in `docs/PARAMETERS.md` rewritten to say the parameter is
 writable at runtime. Ledger stays 73 rows A01-A74, now 39 gate scripts, 68
 runtime transcripts, 30 documents, 12527 lines of `src/`.
+
+### 2026-12-01T15:20Z | orchestrator | a parameter helper, so two 0.6.15 measurements stop being impossible
+
+Both remaining 0.6.15 measurements need a root write to
+`/sys/module/sm750hdmidrm/parameters/*`: `staging_timing=1` for a per-frame
+`dma_bytes`/`batches` reading after the A73 batching fix, and a live
+`scanout_format` switch. The allowlist has no path to a parameter file, and
+`/usr/bin/timeout`-wrapped sudo is denied, so neither measurement could be made
+at all. A blanket `/sys` write grant would be worse than the problem.
+
+`tools/sm750-param.sh`, installed as `/usr/local/sbin/sm750-param`, is that one
+narrow path: `show`, `get NAME`, `set NAME VALUE` over a whitelist of exactly
+`staging_timing`, `scanout_format`, `dma_batch_rows` and
+`shadow_dma_min_bytes`, matched by name only so no path ever comes from the
+command line. `staging_timing` accepts the boolean spellings, `scanout_format`
+is an enumeration, `dma_batch_rows` is digits only and bounded to 1..128, and
+`shadow_dma_min_bytes` is refused by name because the driver publishes it
+read-only. The root check precedes the action `case`, a write is only believed
+after a non-empty read-back, and the helper never reloads the module.
+
+`tests/check-param-helper.sh` pins it in fourteen assertions with six planted
+controls, and the fourth round of this gate is worth recording because three of
+its own defects were the same class as the ones it exists to catch. A planted
+control must delete the property, not one of the lines carrying it: the
+writability check lives in `set_value()` and also in the `show` branch, so a
+whole-file substring test still passed after the mutation. The function-body
+extractor matched `func() {` as a whole line, and this helper opens functions
+with a trailing comment, so every body lookup returned empty. And an ordering
+assertion compared the root check against the first textual write - which was
+the definition of `set_value()` above it - instead of against the call site.
+The assertion now reads the body of `set_value()` and requires the check inside
+it.
+
+Wired through `tests/check-drm-policy.sh`, so `make check` stays at 18 recipe
+commands; the census in `tests/check-scratch-policy.sh` counts 33 scripts and
+deliberately does not list this helper, which never calls `mktemp` - the gate
+rejects a stale census entry, as it should.
+
+`docs/ROOT-ACTIONS.md` gains row 16 and section 3.19 with the install command
+and the single sudoers line. Counts: 40 gate scripts, 162 payload files, 73
+defect rows A01-A74, 68 runtime transcripts. No version bump: helper, gate and
+documentation only, the driver payload is byte-identical to 0.6.15.
