@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 # Defect dispositions
 
-One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the fifty-one
-found later that are enumerated here - `A25` to `A30` and `A32` to `A76`, 75 rows
+One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the fifty-two
+found later that are enumerated here - `A25` to `A30` and `A32` to `A77`, 76 rows
 in table 1 - (`A31` is not a defect and is recorded in
 the detail sections below instead of in this table):
 `A25`, in the kernel log of the running 0.5.9 build, `A26`, in the IGT
@@ -159,6 +159,7 @@ after (working tree) form of every fixed item. All logs were produced unprivileg
 | A74 | S3 | The DMA1 interrupt bit was wrong in our register header: `INT_STATUS_DMA1` and `INT_MASK_DMA1` were both `BIT(10)` (`src/ddk750_reg.h:262`, `:284`), with non-existent `INT_STATUS_DMA0` at `BIT(9)` (`:263`) and `INT_MASK_DMA` at `BIT(9)` (`:285`). DS-1 Rev 1.4 section 3.2.1 puts DMA1 on bit 9 in both Interrupt Status (`0x000024`, page 85) and Interrupt Mask (`0x000028`, page 87) and marks bit 10 reserved, so the driver unmasked a reserved bit and left the real one masked; `sm750_dma_irq_handler()` tested bit 10 as well. `/proc/interrupts` showed IRQ 25 (IR-IO-APIC 2-fasteoi sm750hdmidrm-dma) with every CPU column zero since boot while transfers completed, and the fallback logged `DMA1 IRQ was not delivered; reverting to completion polling` | fixed; 0.6.14, proven on hardware | `src/ddk750_reg.h:270` (`INT_STATUS_DMA1 BIT(9)`) and `:291` (`INT_MASK_DMA1 BIT(9)`), the DMA0 aliases removed; `src/sm750_drm.c:1807-1810` dumps the registers in the timeout branch; gate `tests/check-shadow-dma.sh` (50 assertions, 1 planted control `dma1-bit10`). Measured on 0.6.14 (`srcversion 8266AA5F6E74C999192AFC9`): IRQ 25 counted 1 on CPU 7, the first assertion since boot, dmesg carried `[drm] DMA1 interrupt-driven completion enabled on IRQ 25` and no fallback line | `docs/evidence/runtime/62-dma1-interrupt-bit.txt` |
 | A75 | S3 | The standalone host model `tools/bbdither-rgb565.c` stopped describing the kernel once the colour stage landed: it folded `green_gain_percent` into the 6-bit quantiser (`divisor6 = 255 * 100; scaled6 = value * 63 * green_gain_percent;`), while `src/sm750_color.h` applies the gain to the 8-bit value before quantisation. Both were self-consistent, so `tests/test-bbdither-rgb565` kept passing while benchmarking arithmetic the driver no longer ran, and it had no blue table at all although `src/` had split blue onto its own 5-bit quantiser. Found while preparing 0.6.16, before release. Fixed by mirroring the kernel: gain now applied to the value first (`green = (value * green_gain_percent + 50) / 100;`) and then quantised, with `tools/bbdither-rgb565.h:14` rewritten to say so; at gain 100 the two forms agree for every value 0..255, so the existing test expectations still hold. Verified: clean rebuild under `-O3 -Wall -Wextra -Werror` and `bbdither RGB565 checks passed`. Guard against recurrence: the kernel side is pinned by the SHA-256 baselines in `tests/check-color-correction.sh` |
 | A76 | S2 | The 0.6.16 release shipped without `src/sm750_color.h`, so every DKMS build failed: `sm750_dither.h:8:10: error: sm750_color.h: No such file or directory` (`# exit code: 2`), four times, ending `warning: no kernel received the module`. The source tarball was complete - it comes from `git ls-files` - but three packaging layers each carried a hand-maintained list of sources and none of them had been told about the new header: the deb builder in `build-package.sh`, the `%install` copy list in `packaging/sm750hdmifb.spec`, and its `%files` list. The gates passed because nothing compared the automatic list with the manual ones, and the failure only appeared when the package was actually installed and DKMS compiled it | fixed; 0.6.16, proven by a full four-kernel install | the header added to all three lists (`build-package.sh`, spec `%install`, spec `%files`), and `tests/check-drm-packaging.sh` now iterates `git ls-files 'src/*.c' 'src/*.h'` and requires each name in the spec `%install` (`%install does not ship <path>`), the spec `%files` (`%files does not list <path>`) and the deb builder, with a hand-verified negative control: removing the `%install` line makes the gate fail with exactly that message. Rebuilt RPM payload extracted and confirmed to contain `src/sm750_color.h`; DKMS then built for all four kernels and the module loaded as 0.6.16, `srcversion 76134A3D6BCE813400768D8`, exposing all seven colour parameters at mode 0644 | `docs/evidence/runtime/64-colour-stage-hardware.txt` |
+| A77 | S3 | DMA1 was the default shadow-upload path although it is slower than CPU copies and could permanently disable itself. Measured on 2026-12-01 on kernel 7.3.5-100: a full 1920x1080 RGB565 frame (4147200 B) took 24.2 ms through `memcpy_toio` (171 MB/s) and about 70 ms through DMA1 (59 MB/s), in 68 batches of 61440 B at about 1.03 ms each waited synchronously. Worse, with `dma_batch_rows=128` one batch is 491520 B, which at 59 MB/s needs 8331 us and exceeded `SM750_DRM_DMA_TIMEOUT_US` (5000): the driver logged `DMA1 shadow upload timed out; using CPU copies from now on` and set `shadow_dma_enabled = false` for the rest of that load, so the default configuration could not survive its own maximum batch | fixed; 0.6.18 | the default is off at `src/sm750_drm.c:242` and in the build fallback at `src/Makefile:17`, so a DKMS build no longer overrides the header; the `enable_dma` description at `src/sm750_drm.c:403` names both measured throughputs and calls the engine opt-in, while `disable_dma` still vetoes it; `SM750_DRM_DMA_TIMEOUT_US` is 30000 us at `src/sm750_drm.c:128`, and the largest staging buffer is 524288 B (128 rows x 4096 B), which at 59 MB/s is 8887 us, leaving a 3.4x margin. The batching machinery stays until the pitch/row-size question is revisited; with the engine off the CPU path never submits, so it costs nothing | guards: `tests/check-shadow-dma.sh` (65 assertions, 7 planted controls: default restored to 1, the 59 MB/s figure deleted, timeout restored to 5000 us, plus the four A73/A74 controls) | measured 2026-12-01 on kernel 7.3.5-100; no transcript captured in this change (gap) |
 
 ## Deferred and accepted items in detail
 
@@ -2350,3 +2351,45 @@ pixels and 1536 at 1024, below `shadow_dma_min_bytes` (4096), so `dma_bytes`
 stays 0. That is A73 and it is unchanged.
 
 Evidence: `docs/evidence/runtime/62-dma1-interrupt-bit.txt`.
+
+### A77 - DMA1 was the default although it is slower than CPU copies (fixed)
+
+The shadow upload had two measured costs on 2026-12-01, kernel 7.3.5-100, for
+a full 1920x1080 RGB565 frame of 4147200 B. `memcpy_toio` moved it in 24.2 ms,
+171 MB/s. DMA1 moved it in about 70 ms, 59 MB/s, as 68 batches of 61440 B at
+about 1.03 ms each, every one waited synchronously. A staged frame therefore
+spent roughly 46 ms longer in the slower path while `enable_dma` defaulted to
+on.
+
+The engine could also switch itself off. With `dma_batch_rows=128` one batch
+is 128 rows of 2048 two-byte pixels, 491520 B; at 59 MB/s that needs 8331 us,
+which exceeded `SM750_DRM_DMA_TIMEOUT_US` (5000). The driver then logged
+`DMA1 shadow upload timed out; using CPU copies from now on` and set
+`shadow_dma_enabled = false` for the rest of that load, so the default
+configuration could not survive its own maximum batch.
+
+0.6.18 makes the engine opt-in. The default is 0 at `src/sm750_drm.c:242`,
+and the build fallback at `src/Makefile:17` follows it so a DKMS build no
+longer overrides the header. The `enable_dma` description at
+`src/sm750_drm.c:403` names both measurements and states that the engine is
+for experiments; `disable_dma` still vetoes it. The timeout is 30000 us at
+`src/sm750_drm.c:128`: the largest staging buffer is 524288 B (128 rows of
+4096 B), which at 59 MB/s is 8887 us, so 30 ms leaves a 3.4x margin and an
+explicit `enable_dma=1` run cannot abort its own transfer at the maximum
+batch.
+
+The batching itself stays. The batch limit derives from the real pitch
+(`(size_t)sdev->staging_rows * sdev->scanout_pitch`, clamped to the staging
+buffer), and that derivation is the part to revisit with the pitch and
+row-size question before it is removed; with the engine off the CPU path
+never submits a batch, so the machinery costs nothing while it waits.
+
+Gate: `tests/check-shadow-dma.sh` now runs 65 assertions and 7 planted
+controls. The three new controls delete the property rather than the
+sentence: `dma-default-on` restores the enabled default,
+`dma-desc-throughput` deletes the 59 MB/s figure from the description, and
+`dma-timeout-short` restores the 5000 us timeout. The timeout coverage is
+computed from the source constants at 59 MB/s, not from a hardcoded ratio.
+
+Evidence: the figures were measured on 2026-12-01 on kernel 7.3.5-100; no
+transcript was captured in this change, which is a gap.

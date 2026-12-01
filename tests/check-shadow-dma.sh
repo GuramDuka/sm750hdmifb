@@ -19,7 +19,6 @@ fi
 for requirement in \
 	'module_param(enable_dma, bool, 0444);' \
 	'module_param(disable_dma, bool, 0444);' \
-	'#define SM750_DRM_DEFAULT_ENABLE_DMA 1' \
 	'static unsigned int shadow_dma_min_bytes = 4096;' \
 	'dma_set_mask_and_coherent(&sdev->pdev->dev, DMA_BIT_MASK(31))' \
 	'dmam_alloc_coherent(' \
@@ -148,6 +147,51 @@ for requirement in 'if (ret)' 'memcpy_toio(sdev->vram + destination,'; do
 	assertions=$((assertions + 1))
 done
 
+# (v) DMA1 is opt-in. Measured on the target host on 2026-12-01: a full
+# 1920x1080 RGB565 frame takes 24.2 ms through memcpy_toio (171 MB/s) and
+# about 70 ms through DMA1 (59 MB/s), so the engine must be off unless the
+# operator asks for it.
+dma_default=$(sed -n 's/^#define SM750_DRM_DEFAULT_ENABLE_DMA \(.*\)$/\1/p' \
+	"$source_file")
+if [ "$dma_default" != 0 ]; then
+	echo "enable_dma is not off by default: SM750_DRM_DEFAULT_ENABLE_DMA=$dma_default" >&2
+	exit 1
+fi
+assertions=$((assertions + 1))
+
+# The description carries the measured comparison, so an operator reading
+# modinfo can see why the default is off.
+enable_dma_desc=$(sed -n '/MODULE_PARM_DESC(enable_dma,/,/);/p' "$source_file")
+for throughput in '171 MB/s' '59 MB/s'; do
+	grep -F "$throughput" <<<"$enable_dma_desc" >/dev/null || {
+		echo "enable_dma description does not name the measured throughput: $throughput" >&2
+		exit 1
+	}
+done
+assertions=$((assertions + 1))
+
+# The staging buffer is 524288 B; at the measured 59 MB/s that needs 8887 us,
+# so a timeout chosen for 5000 us must fail here. Both numbers are read from
+# the source, never hardcoded.
+dma_rows=$(sed -n 's/^#define SM750_DRM_DMA_BATCH_ROWS \([0-9][0-9]*\)$/\1/p' \
+	"$source_file")
+dma_row_pixels=$(sed -n \
+	's/^#define SM750_DRM_DMA_BATCH_ROW_SIZE (\([0-9][0-9]*\) \* sizeof(u16))$/\1/p' \
+	"$source_file")
+dma_timeout=$(sed -n 's/^#define SM750_DRM_DMA_TIMEOUT_US \([0-9][0-9]*\)$/\1/p' \
+	"$source_file")
+if [ -z "$dma_rows" ] || [ -z "$dma_row_pixels" ] || [ -z "$dma_timeout" ]; then
+	echo "Cannot derive the DMA staging size or timeout from the source" >&2
+	exit 1
+fi
+staging_bytes=$((dma_rows * dma_row_pixels * 2))
+required_us=$(( (staging_bytes + 58) / 59 ))
+if [ "$dma_timeout" -lt "$required_us" ]; then
+	echo "DMA timeout ${dma_timeout} us does not cover ${staging_bytes} B at 59 MB/s (${required_us} us)" >&2
+	exit 1
+fi
+assertions=$((assertions + 1))
+
 # The DMA1 completion interrupt is bit 9 in both registers: SM750 datasheet
 # Rev 1.4 (DS-1) section 3.2.1, page 85 (Interrupt Status) and page 87
 # (Interrupt Mask). Bit 10 is reserved. The bit-10 assignment this gate used
@@ -239,6 +283,18 @@ plant_batch_limit_literal() {
 	# Hardcode the batch limit back to staging_rows * 4096.
 	sed -i 's/(size_t)sdev->staging_rows \* sdev->scanout_pitch/(size_t)sdev->staging_rows * SM750_DRM_DMA_BATCH_ROW_SIZE/' "$1"
 }
+plant_dma_default_on() {
+	# Restore the 0.6.17 default, which ran the slower engine unprompted.
+	sed -i 's/^#define SM750_DRM_DEFAULT_ENABLE_DMA 0$/#define SM750_DRM_DEFAULT_ENABLE_DMA 1/' "$1"
+}
+plant_dma_desc_throughput() {
+	# Delete the DMA measurement from the enable_dma description.
+	sed -i 's|59 MB/s|59 MBps|' "$1"
+}
+plant_dma_timeout_short() {
+	# Restore the 5000 us timeout that aborted a 491520-byte batch.
+	sed -i 's/^#define SM750_DRM_DMA_TIMEOUT_US 30000$/#define SM750_DRM_DMA_TIMEOUT_US 5000/' "$1"
+}
 
 control() {
 	local name=$1 plant=$2 expected=$3
@@ -280,6 +336,12 @@ if [ "${1:-}" != --single ]; then
 		'Shadow rows are still parked only at the 4096-byte batch-row size'
 	control batch-limit-literal plant_batch_limit_literal \
 		'DMA batch limit is not derived from the scanout pitch'
+	control dma-default-on plant_dma_default_on \
+		'enable_dma is not off by default'
+	control dma-desc-throughput plant_dma_desc_throughput \
+		'enable_dma description does not name the measured throughput'
+	control dma-timeout-short plant_dma_timeout_short \
+		'DMA timeout'
 fi
 
 echo "Shadow DMA safety checks passed ($assertions assertions, $controls planted controls)"

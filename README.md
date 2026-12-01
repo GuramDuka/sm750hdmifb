@@ -367,7 +367,7 @@ By default the driver:
 - Uses dithered 16-bit RGB565 scanout
 - Uses a hardware cursor
 - Coalesces updates on a worker
-- Uploads eight-row batches with DMA
+- Copies shadow updates on the CPU; DMA1 is opt-in and slower here
 - Falls back safely if DMA fails
 
 Applications still render in 32-bit colour. Immediately before upload, the
@@ -382,7 +382,7 @@ the apparent colour detail.
 Common kernel or GRUB options are:
 
 The table omits the common `sm750hdmidrm.` prefix to keep it readable. For
-example, enter `enable_dma=0` as `sm750hdmidrm.enable_dma=0` in GRUB.
+example, enter `double_shadow=1` as `sm750hdmidrm.double_shadow=1` in GRUB.
 
 | Option and default | When to specify it | Effect and tradeoff |
 |---|---|---|
@@ -396,8 +396,8 @@ example, enter `enable_dma=0` as `sm750hdmidrm.enable_dma=0` in GRUB.
 | `color_brightness=10`<br>Default: `0` | When the picture is too dark overall | -100 to 100, applied after the gain stage and before contrast |
 | `color_contrast=15`<br>Default: `0` | When the picture looks flat | -100 to 100, scales the deviation from code 128 |
 | `panel_gamma=1`<br>Default: `N` | Only to test the panel's own fixed curve | Sets `PANEL_DISPLAY_CTRL` bit 3, the only gamma control the silicon has; live, re-applied after reset |
-| `enable_dma=1`<br>Default: `1` | No need; DMA is on by default | Verified eight-row DMA uploads with automatic CPU fallback |
-| `enable_dma=0`<br>Default: `1` | To disable DMA | Forces CPU uploads, usually with lower update performance |
+| `enable_dma=1`<br>Default: `0` | Only for experiments | Opt-in eight-row DMA uploads with automatic CPU fallback; slower than CPU copies on this host (59 MB/s against 171 MB/s) |
+| `enable_dma=0`<br>Default: `0` | No need; this is the default | Forces CPU uploads |
 | `disable_hardware_cursor=1`<br>Default: `0` | For the software cursor fallback | Disables the hardware cursor and may reduce cursor responsiveness |
 | `edid_only=0`<br>Default: `1` | Required for the driver catalogue and ultrawide modes | **DANGEROUS: STOPS EDID RESTRICTING MODES AND CLOCKS THE MONITOR MAY NOT SUPPORT** |
 | `softscale_wide=1`<br>Default: `0` | Required for 2464x1080 and 2560x1080; also set `edid_only=0` | **DANGEROUS / EXPERIMENTAL: ENABLES WIDE COMPRESSION AND REQUIRES MONITOR STRETCHING** |

@@ -34,7 +34,7 @@ and is fixed once the module is loaded.
 | `double_shadow` | `0` | Snapshot source rows and trim update regions to pixels that really changed. |
 | `disable_hardware_cursor` | `0` | Set to `1` to use a software-rendered cursor instead of the 64x64 hardware plane. |
 | `async_updates` | `1` | Copy reported changed regions into a latest-frame mailbox and perform scaling, dithering and VRAM upload on a dedicated worker. Set to `0` to restore synchronous updates for diagnosis. |
-| `enable_dma` | `1` | Use optimized eight-row DMA1 uploads. Set to `0` to force write-combined CPU uploads. |
+| `enable_dma` | `0` | Opt-in eight-row DMA1 uploads. Off by default because a full 1920x1080 RGB565 frame measured 24.2 ms through `memcpy_toio` (171 MB/s) against about 70 ms through DMA1 (59 MB/s). Set to `1` only for experiments; `disable_dma` still vetoes it. The 30 ms `SM750_DRM_DMA_TIMEOUT_US` covers the largest 524288 B staging batch at the measured rate. |
 | `dma_batch_rows` | `16` | Writable through sysfs. Sampled once per update, clamped to 1-128 rows. Two staging buffers reserve 512 KiB each to support runtime comparisons. |
 | `staging_timing` | `0` | Writable through sysfs. Log full-frame conversion/upload time and subsequent flip wait separately. Enable only during measurement. |
 | `disable_dma` | `0` | Deprecated safety veto. If set, CPU uploads are forced even when `enable_dma=1`. |
@@ -91,7 +91,7 @@ make \
   SM750_DRM_DEFAULT_SHARPEN=0 \
   SM750_DRM_DEFAULT_DOUBLE_SHADOW=0 \
   SM750_DRM_DEFAULT_DISABLE_HARDWARE_CURSOR=0 \
-  SM750_DRM_DEFAULT_ENABLE_DMA=1 \
+  SM750_DRM_DEFAULT_ENABLE_DMA=0 \
   SM750_DRM_DEFAULT_ASYNC_UPDATES=1
 ```
 

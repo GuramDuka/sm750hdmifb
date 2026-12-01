@@ -6019,3 +6019,108 @@ is the four-name body from 15:23Z, so `set color_gain_red 150` answers `unknown
 parameter 'color_gain_red'`. The repository body knows eleven names. Until the
 owner reinstalls it the colour knobs cannot be moved from the shell, and the
 panel proof of the colour stage waits on that.
+
+### 2026-12-01T20:25Z | orchestrator | 0.6.17: the gamma message told the truth, recorded late
+
+This entry is written after the fact. 0.6.17 shipped as 2b009ce without a
+logbook entry and without a plan decision: I wrote in my working notes that
+both existed, then committed eight files that did not include either. The
+tree was clean afterwards, which is exactly why nobody noticed. Recording the
+lesson with the entry it belongs to: a claim that a record was written is not
+a record, and the only proof is the file.
+
+What 0.6.17 changed. `sm750_panel_gamma_apply()` lost its `log` parameter and
+became a pure peek/or/poke of `DISPLAY_CTRL_GAMMA` BIT(3);
+`sm750_color_gamma_apply_locked()` now logs `panel_gamma=%u applied:
+PANEL_DISPLAY_CTRL=0x%08x` from a fresh `peek32(PANEL_DISPLAY_CTRL)` taken
+after `drm_mode_config_helper_resume()`. The old line printed a pre-resume
+intermediate value, `0x0f010009`, which had me hunting bits that were never
+lost. The read-modify-write was correct all along: `set panel_gamma 1` reads
+back `0x0f01010d`, `0` reads back `0x0f010105`, exactly one bit apart.
+
+The panel proved it, not the software. The owner observed the picture change
+at `panel_gamma=1` and reported "yes". No measurement on this host can see
+that: the scanout CRC covers VRAM, not the post-gamma image, and the
+datasheet documents only the enable bit with no curve.
+
+Version bump lesson. Eight sites, not six. The one I missed was
+`DRIVER_PATCHLEVEL` in `src/sm750_drm.c`, and
+`tests/check-release-version.sh` caught it with the exact text
+`src/sm750_drm.c reports driver version '0.6.16', expected '0.6.17'` because
+it derives the reported version from `DRIVER_MAJOR`, `DRIVER_MINOR` and
+`DRIVER_PATCHLEVEL`. Enumerated for the next release: both defines in
+`src/sm750_drm.c`, `build-package.sh`, `dkms.conf`, both spec files (Version
+and the dkms_version macro), seven occurrences in `docs/ci/build.yml`, and
+the two changelogs.
+
+Gate counts for that release: `tests/check-color-correction.sh` reached 51
+assertions and eight planted controls, the eighth being
+`gamma_log_before_resume`, which deletes the property rather than the
+sentence describing it.
+
+### 2026-12-01T20:25Z | orchestrator | A77: DMA1 lost to memcpy_toio, 59 against 171 MB/s
+
+Reported symptom, in the owner's words: the mouse cursor moves jerkily, not
+smoothly. The hardware cursor plane turned out to be irrelevant - it is
+registered and never programmed, `PANEL_HWC_ADDRESS` read 0x00000000 in 86
+consecutive samples while a compositor was running - so the cost is the
+primary-plane present path, and the measurement instrument became
+`staging_timing`, one line per staged frame.
+
+Measured while the pointer was actually moving, 98 presents in about 25
+seconds:
+
+- `dma_batch_rows=16`, the default: rows=16 frame_bytes=4147200
+  dma_bytes=4147200 batches=68 upload_us about 69500 to 74500, flip_us about
+  6300 to 14900. So roughly 81 ms per pointer step, about 12 frames per
+  second.
+- `dma_batch_rows=128`, which pushed the first batch past the timeout and
+  permanently disabled DMA for that load: dma_bytes=0 batches=0 upload_us
+  about 24100 to 25100. So roughly 35 ms, about 28 frames per second.
+
+Throughput. memcpy_toio moved 4147200 bytes in 24.2 ms, 171 MB/s. DMA1 moved
+the same frame in about 70 ms, 59 MB/s, in 68 batches of 61440 bytes at about
+1.03 ms each, each waited synchronously, so the engine bought no parallelism
+and cost 2.8x. The batching added in 0.6.15 for A73 therefore made the most
+common present slower, which is the kind of regression a benchmark without a
+baseline hides.
+
+Second defect, found in the same window: `SM750_DRM_DMA_TIMEOUT_US` was 5000
+us, and the largest possible batch is 524288 B, which at 59 MB/s needs 8887
+us. The driver waited out its own timeout on the first maximum batch and
+logged `DMA1 shadow upload timed out; using CPU copies from now on`, then
+disabled the engine for the life of the load. The fast measurement above is
+the accident of that self-disable.
+
+Why 4 MB per pointer step, which is the part no driver knob can fix: the
+damage test `sm750_damage_is_full_frame()` sees one full-screen rectangle,
+because the compositor is software rendered and repaints everything.
+
+0.6.18 answers the two driver-side defects and nothing more. DMA1 becomes
+opt-in: `SM750_DRM_DEFAULT_ENABLE_DMA` is 0, and the `enable_dma` description
+now states the 171 against 59 MB/s measurement so the next person does not
+re-enable it by intuition. The timeout became 30000 us, sized from 524288 B
+at 59 MB/s with a 3.4x margin, so an explicit experiment cannot abort its own
+transfer. One extra place had to change and it was not in the brief:
+`src/Makefile` passed `$(or $(SM750_DRM_DEFAULT_ENABLE_DMA),1)` on the
+command line, which overrode the header default in every DKMS build. Changing
+only the header would have looked correct, tested correct against the source,
+and changed nothing at runtime.
+
+Gate. `tests/check-shadow-dma.sh` grew to 65 assertions and seven planted
+controls, the three new ones being `dma-default-on`, `dma-desc-throughput`
+and `dma-timeout-short`. The timeout assertion computes the requirement from
+the batch geometry rather than hardcoding 8887.
+
+Honest ceiling, recorded so nobody promises more: with CPU copies, 4 MB at
+171 MB/s is 24 ms, plus up to 16.7 ms of vblank, so about 28 frames per
+second on pointer motion. The next step, if it is still not smooth enough, is
+to upload only the rows that changed - a 64-pixel pointer band is about 128
+rows of 1080 - but that needs a content snapshot per backbuffer, because
+`backbuffer_staging` alternates two, and a wrong snapshot puts a stale row on
+the panel.
+
+Operational note for the measurement itself: the gates must not be run in
+parallel, they share scratch paths. One parallel `check-drm-policy.sh` run
+failed its headless-helper pristine control and passed standalone and in an
+isolated rerun.

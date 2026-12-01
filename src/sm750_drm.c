@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.17"
+#define SM750_DRM_VERSION "0.6.18"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 17
+#define DRIVER_PATCHLEVEL 18
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -119,7 +119,13 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 	(SM750_DRM_DMA_BATCH_ROWS * SM750_DRM_DMA_BATCH_ROW_SIZE)
 #define SM750_DRM_DMA_STAGING_BUFFERS 2
 #define SM750_DRM_DMA_TEST_SIZE 256
-#define SM750_DRM_DMA_TIMEOUT_US 5000
+/*
+ * The largest single DMA1 transfer is one staging buffer: 128 rows of 2048
+ * pixels at two bytes each, 524288 B. At the measured 59 MB/s that is about
+ * 8.9 ms, so 30 ms leaves a 3.4x margin and an explicit enable_dma=1 run
+ * cannot abort its own transfer at the maximum batch.
+ */
+#define SM750_DRM_DMA_TIMEOUT_US 30000
 #define SM750_DRM_FLIP_TIMEOUT_US 50000
 #define SM750_DRM_DMA_GUARD_WORDS 4
 /*
@@ -233,7 +239,7 @@ MODULE_PARM_DESC(preferred_refresh, "Optional preferred mode refresh in Hz");
 #define SM750_DRM_DEFAULT_DISABLE_HARDWARE_CURSOR 0
 #endif
 #ifndef SM750_DRM_DEFAULT_ENABLE_DMA
-#define SM750_DRM_DEFAULT_ENABLE_DMA 1
+#define SM750_DRM_DEFAULT_ENABLE_DMA 0
 #endif
 #ifndef SM750_DRM_DEFAULT_ASYNC_UPDATES
 #define SM750_DRM_DEFAULT_ASYNC_UPDATES 1
@@ -395,7 +401,10 @@ MODULE_PARM_DESC(double_shadow,
 MODULE_PARM_DESC(disable_hardware_cursor,
 	"Disable the hardware cursor plane and use software cursor rendering");
 MODULE_PARM_DESC(enable_dma,
-	"Enable optimized eight-row DMA1 shadow uploads (default enabled)");
+	"Opt-in eight-row DMA1 shadow uploads (default off): on a full "
+	"1920x1080 RGB565 frame memcpy_toio measured 171 MB/s against "
+	"59 MB/s for DMA1, so the engine is for experiments; "
+	"disable_dma still vetoes it");
 MODULE_PARM_DESC(disable_dma,
 	"Deprecated DMA safety veto; overrides enable_dma=1");
 MODULE_PARM_DESC(async_updates,

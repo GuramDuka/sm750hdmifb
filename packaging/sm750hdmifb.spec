@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.17
+%global dkms_version  0.6.18
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.17
+Version:        0.6.18
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -359,6 +359,13 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.18-1
+- Release 0.6.18: CPU shadow copies are the default again. On a full
+  1920x1080 RGB565 frame memcpy_toio measured 171 MB/s against 59 MB/s for
+  DMA1, so enable_dma is now opt-in for experiments and disable_dma still
+  vetoes it. The DMA timeout rises to 30 ms, enough for the largest 524288 B
+  batch at the measured rate, so an explicit enable_dma=1 run cannot abort
+  its own transfer.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.17-1
 - Release 0.6.17: the panel_gamma success message reports the register value
   read back after the resume, not the intermediate value written before it.
