@@ -324,8 +324,10 @@ require_in "$apply_body" 'drm_mode_config_helper_suspend(&sdev->drm);' \
 require_in "$apply_body" 'drm_mode_config_helper_resume(&sdev->drm);' \
 	"(h) the rebuild path does not resume the pipe"
 
-# (i) panel_gamma is a read-modify-write of PANEL_DISPLAY_CTRL, applied with a
-# log line on change and silently after a reset or resume.
+# (i) panel_gamma is a read-modify-write of PANEL_DISPLAY_CTRL, applied
+# silently after a reset or resume and logged only after the resume.  The
+# resume re-programs the mode and rewrites PANEL_DISPLAY_CTRL, so the log must
+# report a value read back from the register, never the value written before.
 gamma_body=$(sed -n '/^static void sm750_panel_gamma_apply(/,/^}/p' "$drm_source")
 require_in "$gamma_body" 'u32 value = peek32(PANEL_DISPLAY_CTRL);' \
 	"(i) panel_gamma does not read the live display control"
@@ -335,16 +337,33 @@ require_in "$gamma_body" 'value &= ~DISPLAY_CTRL_GAMMA;' \
 	"(i) panel_gamma does not clear the gamma bit"
 require_in "$gamma_body" 'poke32(PANEL_DISPLAY_CTRL, value);' \
 	"(i) panel_gamma does not write the display control back"
-require_in "$gamma_body" 'panel_gamma=%u applied: PANEL_DISPLAY_CTRL=0x%08x' \
-	"(i) panel_gamma does not log the applied register value"
+if printf '%s\n' "$gamma_body" | grep -F -- 'panel_gamma=%u applied:' >/dev/null
+then
+	fail "(i) panel_gamma logs the value it wrote before the resume"
+fi
+assertions=$((assertions + 1))
 gamma_set_body=$(sed -n '/^static int sm750_color_gamma_apply_locked(/,/^}/p' \
 	"$drm_source")
-require_in "$gamma_set_body" 'sm750_panel_gamma_apply(sdev, true);' \
+require_in "$gamma_set_body" 'sm750_panel_gamma_apply();' \
 	"(i) the panel_gamma setter does not apply the bit live"
 require_in "$gamma_set_body" 'drm_mode_config_helper_suspend(&sdev->drm);' \
 	"(i) the panel_gamma setter does not suspend the pipe"
+resume_line=$(printf '%s\n' "$gamma_set_body" |
+	grep -n 'drm_mode_config_helper_resume(&sdev->drm);' |
+	head -n 1 | cut -d: -f1)
+log_line=$(printf '%s\n' "$gamma_set_body" |
+	grep -n 'panel_gamma=%u applied: PANEL_DISPLAY_CTRL=0x%08x' |
+	head -n 1 | cut -d: -f1)
+[ -n "$resume_line" ] && [ -n "$log_line" ] ||
+	fail "(i) the panel_gamma setter has no resume and no log"
+[ "$log_line" -gt "$resume_line" ] ||
+	fail "(i) panel_gamma logs before the resume re-programs the mode"
+assertions=$((assertions + 1))
+log_value=$(printf '%s\n' "$gamma_set_body" | sed -n "${log_line},/);/p")
+require_in "$log_value" 'peek32(PANEL_DISPLAY_CTRL)' \
+	"(i) panel_gamma logs a value it did not read back from the register"
 hw_init_body=$(sed -n '/^static int sm750_hw_init(/,/^}/p' "$drm_source")
-require_in "$hw_init_body" 'sm750_panel_gamma_apply(sdev, false);' \
+require_in "$hw_init_body" 'sm750_panel_gamma_apply();' \
 	"(i) a reset or resume does not re-apply panel_gamma silently"
 
 echo "colour correction checks passed ($assertions assertions)"
@@ -436,6 +455,26 @@ open(p, 'w').write(s.replace(old, new))
 MUT
 }
 
+plant_gamma_log_before_resume() {
+	# Move the success log back to before the resume that rewrites the mode.
+	python3 - "$1/sm750_drm.c" <<'MUT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+start = s.index('\tdrm_info(&sdev->drm,\n\t\t "panel_gamma=%u applied')
+end = s.index('peek32(PANEL_DISPLAY_CTRL));\n', start) + \
+	len('peek32(PANEL_DISPLAY_CTRL));\n')
+log = s[start:end]
+s = s[:start] + s[end:]
+gstart = s.index('static int sm750_color_gamma_apply_locked(')
+anchor = '\tret = drm_mode_config_helper_resume(&sdev->drm);\n'
+at = s.index(anchor, gstart)
+s = s[:at] + log + s[at:]
+assert s.count('panel_gamma=%u applied') == 1, s.count('panel_gamma=%u applied')
+open(p, 'w').write(s)
+MUT
+}
+
 control() { # name plant_fn expected_fragment
 	name=$1
 	plant=$2
@@ -470,6 +509,8 @@ if [ -z "$single_dir" ]; then
 		"(h) the colour setter does not rebuild the tables"
 	control gamma_literal plant_gamma_literal \
 		"(i) panel_gamma does not read the live display control"
+	control gamma_log_before_resume plant_gamma_log_before_resume \
+		"(i) panel_gamma logs before the resume re-programs the mode"
 
 	echo "colour correction checks passed ($assertions assertions, $controls planted controls)"
 fi

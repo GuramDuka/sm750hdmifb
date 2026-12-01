@@ -1,0 +1,120 @@
+# 65 - Colour correction and panel gamma on the live panel
+
+Date: 2026-12-01
+Host: deneb, kernel 7.3.5-100.fc43.x86_64
+Module: sm750hdmidrm 0.6.16, srcversion 76134A3D6BCE813400768D8
+Session: Plasma Wayland on card0 (kwin holds the card: refcnt 6, 4 holders)
+Helper: /usr/local/sbin/sm750-param, sha256
+01222e31a0af819a28d695cba31571c3b8fd678cd2ec015d1e383dbebaf8c0b8
+
+This record exists because 0.6.16 added a software colour stage and a
+`panel_gamma` switch, and both were shipped code-verified only. What follows
+is what the hardware actually did, including two false alarms that were
+chased to the end.
+
+## 1. Colour correction is live and reversible
+
+`color_gain_red` was changed through the installed helper, with a live kwin
+client presenting frames, and no module reload:
+
+| step | command | scanout crc32 | PANEL_FB_ADDRESS |
+| --- | --- | --- | --- |
+| baseline | - | 0x827a8e44 (stable over 3 samples) | 0x003f4800 |
+| raise red | `sm750-param set color_gain_red 150` | 0x7c15eddb | 0x003f4800 |
+| restore | `sm750-param set color_gain_red 100` | 0x827a8e44 | 0x003f4800 |
+
+The restore returned the crc32 to the exact baseline value, so the change is
+reversible and the baseline is reproducible. The helper echoed
+`color_gain_red: 100 -> 150` and `150 -> 100`, and dmesg carried
+
+    colour correction applied: brightness 0 contrast 0 gain 150/100/100 green 100
+
+`frames_skipped` stayed at 89 across the change, so the A72 identical-frame
+fast path was not disturbed by a parameter write.
+
+The scanout crc32 is a checksum of the composed frame in VRAM, so it proves
+the driver produced different pixels. It cannot prove the panel showed them;
+that part is the owner's observation.
+
+## 2. panel_gamma reaches the register, verified both ways
+
+Toggled live, register read after each call returned:
+
+| step | command | PANEL_DISPLAY_CTRL |
+| --- | --- | --- |
+| gamma on | `sm750-param set panel_gamma 1` | 0x0f01010d |
+| gamma off | `sm750-param set panel_gamma 0` | 0x0f010105 |
+
+Decoded with src/ddk750_reg.h:565-575:
+
+    0x0f01010d = bit 0 PANEL_DISPLAY_CTRL_FORMAT_16
+                 bit 2 DISPLAY_CTRL_PLANE
+                 bit 3 DISPLAY_CTRL_GAMMA      <- the only difference
+                 bit 8 DISPLAY_CTRL_TIMING
+    0x0f010105 = the same four bits minus DISPLAY_CTRL_GAMMA
+
+So the read-modify-write sets and clears exactly one bit and preserves every
+other bit in the register, which was the real risk in an RMW on a live
+display controller.
+
+## 3. False alarm one: PANEL_FB_ADDRESS looked inconsistent
+
+`sm750-console show` reported `PANEL_FB_ADDRESS: 0x003f4800` while
+`sm750-regs` reported `0x00000000` for the same register. Five reads 0.7 s
+apart settled it:
+
+    0x803f4800
+    0x003f4800
+    0x003f4800
+    0x003f4800
+    0x00000000
+
+This register is the live flip address. It alternates between the two staged
+buffers, and the top bit is the flip request the driver pokes. Two tools
+sampling it at different moments will disagree; a single sample of a flipping
+register is not evidence of a fault.
+
+## 4. False alarm two: the gamma log line printed an intermediate value
+
+dmesg showed
+
+    panel_gamma=1 applied: PANEL_DISPLAY_CTRL=0x0f010009
+
+which has bits 0 and 3 only - bits 2 and 8 missing, which looked like the RMW
+was dropping bits. It was not. `sm750_panel_gamma_apply()` wrote and logged
+the register, but its caller runs the write BEFORE
+`drm_mode_config_helper_resume()`, and the resume re-programs the mode and
+rewrites PANEL_DISPLAY_CTRL. The logged value is therefore an intermediate
+state, and the register settles at 0x0f01010d.
+
+The register behaviour is correct; the log line is not, and it cost a
+detour. Fixing the log to print a read-back taken after the resume is
+tracked separately.
+
+## 5. The panel's visible response
+
+Software cannot answer this one: the scanout crc32 covers VRAM, not the
+post-gamma image, and the datasheet documents only the enable bit with no
+curve. The owner was asked directly and answered that the picture on the
+monitor visibly changes with `panel_gamma=1`, and changes back with
+`panel_gamma=0`.
+
+So `panel_gamma` is proven end to end: the bit reaches the register, the
+register keeps its other fields, and the panel acts on it.
+
+Still not proven here:
+
+- Any per-channel behaviour of `panel_gamma`: it is one bit, not a curve.
+- Long-run stability of a colour change under a client that keeps presenting;
+  the measurement window was seconds, not hours.
+
+## 6. Commands used
+
+    sudo -n /usr/local/sbin/sm750-param show
+    sudo -n /usr/local/sbin/sm750-param set color_gain_red 150
+    sudo -n /usr/local/sbin/sm750-param set color_gain_red 100
+    sudo -n /usr/local/sbin/sm750-param set panel_gamma 1
+    sudo -n /usr/local/sbin/sm750-param set panel_gamma 0
+    sudo -n /usr/local/sbin/sm750-console show
+    sudo -n /usr/local/sbin/sm750-regs
+    sudo -n /usr/bin/dmesg | grep -E 'colour correction|panel_gamma'

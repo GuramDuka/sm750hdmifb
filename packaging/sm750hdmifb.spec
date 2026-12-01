@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.16
+%global dkms_version  0.6.17
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.16
+Version:        0.6.17
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -359,6 +359,10 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.17-1
+- Release 0.6.17: the panel_gamma success message reports the register value
+  read back after the resume, not the intermediate value written before it.
+  Behaviour is unchanged; the message was misleading.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.16-1
 - Release 0.6.16: the rgb565-bbdither backend gains a colour-correction stage.
   color_brightness, color_contrast and color_gain_red/green/blue (all writable

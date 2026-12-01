@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.16"
+#define SM750_DRM_VERSION "0.6.17"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 16
+#define DRIVER_PATCHLEVEL 17
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -5209,10 +5209,11 @@ static const struct drm_driver sm750_shadow_drm_driver = {
 /*
  * Apply the configured panel gamma bit with a read-modify-write so the format,
  * timing, plane and power fields survive.  A chip reset clears the bit, so
- * sm750_hw_init() calls this after ddk750_init_hw() on probe and on resume and
- * asks for no log: nothing changed for the operator.
+ * sm750_hw_init() calls this after ddk750_init_hw() on probe and on resume.
+ * This never logs: the caller reports the register only after a resume has
+ * re-programmed the mode, because the value written here is not final.
  */
-static void sm750_panel_gamma_apply(struct sm750_drm_device *sdev, bool log)
+static void sm750_panel_gamma_apply(void)
 {
 	u32 value = peek32(PANEL_DISPLAY_CTRL);
 
@@ -5221,11 +5222,6 @@ static void sm750_panel_gamma_apply(struct sm750_drm_device *sdev, bool log)
 	else
 		value &= ~DISPLAY_CTRL_GAMMA;
 	poke32(PANEL_DISPLAY_CTRL, value);
-
-	if (log)
-		drm_info(&sdev->drm,
-			 "panel_gamma=%u applied: PANEL_DISPLAY_CTRL=0x%08x\n",
-			 sm750_color_ctx.panel_gamma ? 1U : 0U, value);
 }
 
 static int sm750_hw_init(struct sm750_drm_device *sdev, bool reset_memory)
@@ -5262,7 +5258,7 @@ static int sm750_hw_init(struct sm750_drm_device *sdev, bool reset_memory)
 		~(PANEL_DISPLAY_CTRL_DUAL_DISPLAY |
 		  PANEL_DISPLAY_CTRL_DOUBLE_PIXEL);
 	poke32(PANEL_DISPLAY_CTRL, value);
-	sm750_panel_gamma_apply(sdev, false);
+	sm750_panel_gamma_apply();
 	return 0;
 }
 
@@ -6037,11 +6033,22 @@ static int sm750_color_gamma_apply_locked(void)
 		goto out_dev;
 	}
 	mutex_lock(&sdev->mode_lock);
-	sm750_panel_gamma_apply(sdev, true);
+	sm750_panel_gamma_apply();
 	mutex_unlock(&sdev->mode_lock);
 	ret = drm_mode_config_helper_resume(&sdev->drm);
-	if (ret)
+	if (ret) {
 		drm_err(&sdev->drm, "panel_gamma: resume failed: %d\n", ret);
+		goto out_dev;
+	}
+	/*
+	 * The resume re-programs the mode and rewrites PANEL_DISPLAY_CTRL, so
+	 * the value written before it is not the final state.  Report what the
+	 * hardware holds now.
+	 */
+	drm_info(&sdev->drm,
+		 "panel_gamma=%u applied: PANEL_DISPLAY_CTRL=0x%08x\n",
+		 sm750_color_ctx.panel_gamma ? 1U : 0U,
+		 peek32(PANEL_DISPLAY_CTRL));
 out_dev:
 	drm_dev_exit(idx);
 	return ret;
