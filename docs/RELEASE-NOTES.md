@@ -1,6 +1,49 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 # Release notes
 
+## 0.6.15 - The DMA engine finally moves the frame, and the format changes live
+
+- **A73 is fixed: the DMA1 upload path is no longer unreachable.** The gate
+  that kept it dead was a per-row minimum: `sm750_shadow_upload_one()` only
+  engaged the engine for a row of at least `shadow_dma_min_bytes` (4096), while
+  an RGB565 row is `width * 2` bytes - 3840 B at 1920 pixels, 1536 B at 1024 -
+  so every upload took the `memcpy_toio` fallback and the batching machine was
+  never executed. A row is now eligible on alignment and size alone
+  (`dma_stageable`, `src/sm750_drm.c:1882-1890`), every stageable row is parked
+  in the staging buffer, and `dma_batch_limit` derives from the real pitch -
+  `(size_t)sdev->staging_rows * sdev->scanout_pitch` at `src/sm750_drm.c:2745`
+  and `16 * pitch` at `:4544`, both clamped to `SM750_DRM_DMA_STAGING_SIZE`.
+  That is 61440 B per transfer at 1920 pixels and 32768 B at 1024, about 68
+  transfers for a 1080-row frame instead of 1080 MMIO transactions. A batch
+  that still lands below the preferred floor goes out over DMA1 anyway,
+  because the load-time self test proves a 256-byte transfer; only a disabled
+  engine, a rejected start or a failed wait falls back to the CPU copy.
+  `shadow_dma_min_bytes` keeps its name and now means what the name says: the
+  preferred size of a whole batch, not a condition on a single row.
+  `tests/check-shadow-dma.sh` pins all four properties with 63 assertions and
+  four planted controls, each rejected (`row-min-bytes`, `exact-match-park`,
+  `batch-limit-literal`, `dma1-bit10`).
+- **`scanout_format` is writable at runtime, so the pixel format no longer
+  needs a module reload.** The parameter was a read-only `charp` parsed once in
+  probe; it is now a `module_param_cb` at 0644 with a context that survives the
+  boot-time `scanout_format=` write that arrives before probe exists
+  (`src/sm750_drm.c:242`, `:281`, setter `:5898`). A live switch validates the
+  name with the same parser probe uses (the deprecated `rgb565-dither` alias
+  still warns), refuses the direct XRGB8888 path with `-EOPNOTSUPP` because it
+  has no shadow buffer to reformat, refuses a format whose scanout plus
+  backbuffer would not fit below `cursor_offset` with `-ENOSPC` naming the
+  byte counts, allocates the dither line and dither state on demand, invalidates
+  the RGB565 scanout snapshot, the client-frame snapshot and the source
+  snapshot, and suspends and resumes the pipe rather than reloading the module.
+  A failed resume restores the previous format. `mode_lock` is held only around
+  the flag flip and the allocations, because the commit path takes it while
+  already holding the modeset locks. `tests/check-format-switch.sh` pins the
+  contract with 39 assertions and eight planted controls, each rejected.
+- **Not yet measured on hardware.** Both changes need one reload to reach the
+  running kernel, and a reload aborts a soak block, so `dma_bytes`/`batches`
+  non-zero on a changing client frame and a live `scanout_format` switch are
+  still open measurements rather than claims.
+
 ## 0.6.11 - The teardown is ordered and the bus is counted
 
 - **The remove path follows the contract the A65 analysis measured.** The

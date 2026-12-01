@@ -5820,3 +5820,56 @@ forty-nine, and in the README defect row. Both are corrected in place because
 they are statements about a table that can be counted; this entry is the record
 of the change. Lesson: a count that is only ever incremented drifts, and the
 census line is prose about a number that a grep can settle in one command.
+
+### 2026-12-01T14:20Z | orchestrator | 0.6.15: the DMA engine is asked to work, and the format changes without a reload
+
+Two defects closed in one release, both from the same root: a parameter that
+looked like policy was actually blocking the hardware.
+
+A73 - the engine never ran. `sm750_shadow_upload_one()` required a row of at
+least `shadow_dma_min_bytes` (4096) before it would stage that row, but an
+RGB565 row is `width * 2` bytes: 3840 at 1920 pixels, 1536 at 1024. The
+condition could not be met by any row the driver produces, so every upload took
+`memcpy_toio` and the batching code below it was dead. Eligibility is now
+alignment and size only (`dma_stageable`, `src/sm750_drm.c:1882-1890`), every
+stageable row is parked, and `dma_batch_limit` is derived from the real pitch -
+`(size_t)sdev->staging_rows * sdev->scanout_pitch` at `src/sm750_drm.c:2745`,
+`16 * pitch` at `:4544`, both clamped to `SM750_DRM_DMA_STAGING_SIZE`. At 1920
+pixels that is 61440 B per transfer and about 68 transfers for a 1080-row frame
+instead of 1080 MMIO transactions. A batch below the preferred floor is still
+submitted over DMA1, because the load-time self test transfers 256 bytes and
+proves size alone is not a reason to copy on the CPU. The parameter keeps its
+name and now means the preferred size of a whole batch.
+
+`scanout_format` - the format needed a reload. It was a read-only `charp`
+parsed once in probe. It is now a `module_param_cb` at 0644 with a context that
+survives the boot-time `scanout_format=` write that lands before probe
+(`src/sm750_drm.c:242`, `:281`, setter `:5898`). A live switch: validates the
+name with the same parser probe uses, refuses the direct XRGB8888 path with
+`-EOPNOTSUPP` because there is no shadow buffer to reformat, refuses a format
+whose scanout plus backbuffer would not fit below `cursor_offset` with `-ENOSPC`
+naming both byte counts, allocates the dither line and dither state on demand,
+invalidates the RGB565 scanout, client-frame and source snapshots, and suspends
+and resumes the pipe instead of reloading. A failed resume restores the previous
+format. `mode_lock` is taken only around the flag flip and the allocations,
+because the commit path takes it while already holding the modeset locks.
+
+Gates: `tests/check-format-switch.sh` is new, 39 assertions and eight planted
+controls (no-suspend, any-string, shadow-guard, no-lazy-dither, no-snapshot,
+no-fit-check, no-noop, no-trim), every one rejected. `tests/check-shadow-dma.sh`
+grew from 50 assertions and one control to 63 and four (row-min-bytes,
+exact-match-park, batch-limit-literal, dma1-bit10), every one rejected. The
+census in `tests/check-scratch-policy.sh` is 32 scripts and `make check` stays
+18 recipe commands because the new gate is invoked from
+`tests/check-drm-policy.sh`.
+
+Not measured on hardware. Both changes need one reload to reach the running
+kernel, a reload aborts a soak block, and soak block 3 was sampling through this
+work. So `dma_bytes` and `batches` non-zero on a changing client frame, and a
+live `scanout_format` switch, are open measurements and are written as such in
+the release notes and in S35.
+
+Version 0.6.15 in all six places, changelog entries in both specs, the
+`scanout_format` row in `docs/PARAMETERS.md` rewritten to say the parameter is
+writable at runtime. Ledger stays 73 rows A01-A74, now 39 gate scripts, 68
+runtime transcripts, 30 documents, 12527 lines of `src/`.

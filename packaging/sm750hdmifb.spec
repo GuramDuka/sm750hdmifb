@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.14
+%global dkms_version  0.6.15
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.14
+Version:        0.6.15
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -357,6 +357,14 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.15-1
+- Release 0.6.15: shadow uploads batch by the real scanout pitch, so the DMA1
+  engine finally engages on 1920-wide RGB565 rows (61440 bytes per transfer,
+  about 68 transfers per frame instead of 1080).
+- Release 0.6.15: scanout_format is writable at runtime. A switch validates the
+  name, checks that the new frame and its backbuffer still fit below the cursor,
+  allocates the dither state on demand, and suspends and resumes the pipe
+  instead of requiring a module reload.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.14-1
 - Release 0.6.14: the DMA1 completion interrupt bit is corrected to bit 9 per the datasheet, so the PCI interrupt line asserts.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.13-1

@@ -61,7 +61,8 @@ grep -F 'DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC' "$source_file" \
 	>/dev/null
 grep -F 'drm->mode_config.prefer_shadow = 1;' "$source_file" >/dev/null
 for requirement in \
-	'module_param(scanout_format, charp, 0444);' \
+	'module_param_cb(scanout_format, &sm750_scanout_format_ops,' \
+	'&sm750_scanout_format_ctx, 0644);' \
 	'"rgb565-bbdither"' \
 	'"rgb565"' \
 	'DRM_GEM_SIMPLE_DISPLAY_PIPE_SHADOW_PLANE_FUNCS,' \
@@ -776,5 +777,10 @@ control pm_silent_failure plant_pm_silent_failure
 # classifier against three planted bad files. It is invoked from here, so the
 # documented count of 18 `make check` recipe commands is unchanged.
 ./tests/check-whitespace.sh
+
+# The runtime scanout_format switch belongs to the RGB565 policy this gate
+# already owns, so it is invoked from here and the documented count of 18
+# `make check` recipe commands stays unchanged.
+./tests/check-format-switch.sh
 
 echo "DRM mode policy checks passed ($guard_count runtime-guard assertions, $control_count planted controls)"

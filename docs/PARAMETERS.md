@@ -20,7 +20,7 @@ and is fixed once the module is loaded.
 
 | Parameter | Default | Purpose |
 |---|---:|---|
-| `scanout_format` | `rgb565-bbdither` | `xrgb8888`, `rgb565`, or dithered `rgb565-bbdither`. The deprecated `rgb565-dither` alias remains accepted. |
+| `scanout_format` | `rgb565-bbdither` | `xrgb8888`, `rgb565`, or dithered `rgb565-bbdither`; writable at runtime, a live switch suspends and resumes the pipe instead of reloading the module. The deprecated `rgb565-dither` alias remains accepted. |
 | `dither_green_gain` | `94` | Green-channel gain from 0 to 100 for `rgb565-bbdither`. |
 | `edid_only` | `1` | Use valid EDID modes instead of the driver catalogue. |
 | `softscale_wide` | `0` | Add logical 2464/2560x1080 modes when `edid_only=0`. |

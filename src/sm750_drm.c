@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.14"
+#define SM750_DRM_VERSION "0.6.15"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 14
+#define DRIVER_PATCHLEVEL 15
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -239,7 +239,17 @@ MODULE_PARM_DESC(preferred_refresh, "Optional preferred mode refresh in Hz");
 #define SM750_DRM_DEFAULT_ASYNC_UPDATES 1
 #endif
 
-static char *scanout_format = SM750_DRM_DEFAULT_SCANOUT_FORMAT;
+struct sm750_scanout_format_ctx {
+	char name[24];
+	struct mutex lock;
+	struct sm750_drm_device *sdev;
+};
+
+static struct sm750_scanout_format_ctx sm750_scanout_format_ctx = {
+	.name = SM750_DRM_DEFAULT_SCANOUT_FORMAT,
+	.lock = __MUTEX_INITIALIZER(sm750_scanout_format_ctx.lock),
+};
+
 static unsigned int dither_green_gain = 94;
 static bool edid_only = SM750_DRM_DEFAULT_EDID_ONLY;
 static bool softscale_wide = SM750_DRM_DEFAULT_SOFTSCALE_WIDE;
@@ -258,7 +268,18 @@ static unsigned int crc_window_bytes = 262144;
 static char *test_pattern = "auto";
 static unsigned int test_pattern_period_ms = 5000;
 static unsigned int test_pattern_anim_ms = 40;
-module_param(scanout_format, charp, 0444);
+static int sm750_scanout_format_set(const char *val,
+				    const struct kernel_param *kp);
+static int sm750_scanout_format_get(char *buf,
+				    const struct kernel_param *kp);
+
+static const struct kernel_param_ops sm750_scanout_format_ops = {
+	.set = sm750_scanout_format_set,
+	.get = sm750_scanout_format_get,
+};
+/* Writable so the pixel format can be switched without a module reload. */
+module_param_cb(scanout_format, &sm750_scanout_format_ops,
+		&sm750_scanout_format_ctx, 0644);
 module_param(dither_green_gain, uint, 0444);
 module_param(edid_only, bool, 0444);
 module_param(softscale_wide, bool, 0444);
@@ -1863,6 +1884,12 @@ static void sm750_dma_submit_pending(struct sm750_drm_device *sdev)
 	destination = sdev->dma_pending_destination;
 	size = sdev->dma_pending_size;
 	sm750_dma_complete_active(sdev);
+	/*
+	 * A batch below the preferred floor still goes out over DMA1: the
+	 * load-time self test proves a 256-byte transfer, so size alone is
+	 * not a reason to copy on the CPU. Only a disabled engine or a
+	 * rejected start falls back.
+	 */
 	if (sdev->shadow_dma_enabled &&
 	    !sm750_dma_start(sdev, staging_index, destination, size))
 		sdev->dma_fill_index ^= 1;
@@ -1878,12 +1905,17 @@ static void sm750_dma_drain(struct sm750_drm_device *sdev)
 	sm750_dma_complete_active(sdev);
 }
 
+/*
+ * A single row is stageable on its own merits: a 4-byte aligned span that
+ * fits one staging buffer. The minimum-batch parameter no longer gates a
+ * row; it only expresses the preferred floor for a whole batch.
+ */
 static void sm750_shadow_upload_one(struct sm750_drm_device *sdev,
 				    u32 destination, const void *source,
 				    size_t size)
 {
-	bool dma_eligible = sdev->shadow_dma_enabled &&
-		size >= shadow_dma_min_bytes &&
+	bool dma_stageable = sdev->shadow_dma_enabled &&
+		size >= sizeof(u32) &&
 		size <= SM750_DRM_DMA_STAGING_SIZE &&
 		IS_ALIGNED(destination, sizeof(u32)) &&
 		IS_ALIGNED(size, sizeof(u32));
@@ -1894,7 +1926,7 @@ static void sm750_shadow_upload_one(struct sm750_drm_device *sdev,
 		return;
 	sdev->shadow_write_pending = true;
 
-	if (dma_eligible && sdev->dma_pending_size) {
+	if (dma_stageable && sdev->dma_pending_size) {
 		if (destination == sdev->dma_pending_destination +
 				sdev->dma_pending_size &&
 		    sdev->dma_pending_size + size <= sdev->dma_batch_limit) {
@@ -1907,21 +1939,15 @@ static void sm750_shadow_upload_one(struct sm750_drm_device *sdev,
 			return;
 		}
 		sm750_dma_submit_pending(sdev);
-		dma_eligible = sdev->shadow_dma_enabled;
+		dma_stageable = sdev->shadow_dma_enabled;
 	}
 
-	if (dma_eligible) {
+	if (dma_stageable) {
 		memcpy(sdev->dma_staging[sdev->dma_fill_index], source, size);
-		if (size == SM750_DRM_DMA_BATCH_ROW_SIZE) {
-			sdev->dma_pending_destination = destination;
-			sdev->dma_pending_size = size;
-			if (size >= sdev->dma_batch_limit)
-				sm750_dma_submit_pending(sdev);
-			return;
-		}
 		sdev->dma_pending_destination = destination;
 		sdev->dma_pending_size = size;
-		sm750_dma_submit_pending(sdev);
+		if (size >= sdev->dma_batch_limit)
+			sm750_dma_submit_pending(sdev);
 		return;
 	}
 	sm750_dma_drain(sdev);
@@ -2710,8 +2736,15 @@ static bool sm750_begin_staged_frame(struct sm750_drm_device *sdev,
 	/* Snapshot writable controls once, before any batch becomes pending. */
 	sdev->staging_rows = clamp_t(unsigned int,
 		READ_ONCE(dma_batch_rows), 1, SM750_DRM_DMA_BATCH_ROWS);
-	sdev->dma_batch_limit = sdev->staging_rows *
-		SM750_DRM_DMA_BATCH_ROW_SIZE;
+	/*
+	 * One batch covers staging_rows whole scanout rows, so the limit
+	 * follows the real pitch: a 1920-wide RGB565 row is 3840 B, not the
+	 * 4096 B batch-row constant. Never let a batch outgrow one staging
+	 * buffer.
+	 */
+	sdev->dma_batch_limit = min_t(size_t,
+		(size_t)sdev->staging_rows * sdev->scanout_pitch,
+		SM750_DRM_DMA_STAGING_SIZE);
 	sdev->staging_measure = false;
 	if (!sdev->backbuffer_ready ||
 	    !sm750_damage_is_full_frame(sdev, rects, count))
@@ -4507,7 +4540,9 @@ static void sm750_pipe_enable(struct drm_simple_display_pipe *pipe,
 			crtc_state->adjusted_mode.hdisplay) * cpp,
 			      SM750_DRM_LINE_ALIGN);
 		sdev->scanout_pitch = pitch;
-		sdev->dma_batch_limit = 16 * SM750_DRM_DMA_BATCH_ROW_SIZE;
+		/* Match the real row size; clamp so one batch fits one buffer. */
+		sdev->dma_batch_limit = min_t(size_t, (size_t)16 * pitch,
+			SM750_DRM_DMA_STAGING_SIZE);
 		frame_size = (u64)pitch * crtc_state->adjusted_mode.vdisplay;
 		if (frame_size <= U32_MAX) {
 			sdev->scanout_frame_size = frame_size;
@@ -5822,6 +5857,192 @@ static const struct attribute_group sm750_attr_group = {
 
 /* END sysfs monitoring attributes */
 
+static int sm750_scanout_format_parse(const char *name, bool *rgb565,
+				      bool *bbdither)
+{
+	if (!strcmp(name, "xrgb8888")) {
+		*rgb565 = false;
+		*bbdither = false;
+	} else if (!strcmp(name, "rgb565")) {
+		*rgb565 = true;
+		*bbdither = false;
+	} else if (!strcmp(name, "rgb565-bbdither") ||
+		   !strcmp(name, "rgb565-dither")) {
+		*rgb565 = true;
+		*bbdither = true;
+	} else {
+		return -EINVAL;
+	}
+	return 0;
+}
+
+static int sm750_scanout_format_get(char *buf, const struct kernel_param *kp)
+{
+	struct sm750_scanout_format_ctx *ctx = kp->arg;
+	int len;
+
+	mutex_lock(&ctx->lock);
+	len = scnprintf(buf, PAGE_SIZE, "%s\n", ctx->name);
+	mutex_unlock(&ctx->lock);
+
+	return len;
+}
+
+/*
+ * A live switch suspends the pipe and resumes it with the new pixel format
+ * instead of rewriting PANEL_DISPLAY_CTRL under a running raster. mode_lock
+ * is taken only around the flag flip and the lazy allocations: the commit
+ * path takes it while already holding the modeset locks, so holding it
+ * across drm_mode_config_helper_suspend() would invert that order.
+ */
+static int sm750_scanout_format_set(const char *val,
+				    const struct kernel_param *kp)
+{
+	struct sm750_scanout_format_ctx *ctx = kp->arg;
+	struct sm750_drm_device *sdev;
+	struct drm_crtc *crtc;
+	char prev_name[sizeof(ctx->name)];
+	char name[sizeof(ctx->name)];
+	bool rgb565, bbdither;
+	bool prev_rgb565, prev_bbdither;
+	size_t cpp, pitch = 0, frame_size = 0, need, len;
+	unsigned int hdisplay = 0, vdisplay = 0;
+	int ret, idx;
+
+	/* sysfs hands over the trailing newline that echo wrote, so normalize
+	 * before the exact-match parser sees the name. */
+	ret = strscpy(name, val, sizeof(name));
+	if (ret < 0)
+		return -EINVAL;
+	len = ret;
+	while (len && (name[len - 1] == '\n' || name[len - 1] == '\r' ||
+		       name[len - 1] == ' ' || name[len - 1] == '\t'))
+		name[--len] = '\0';
+	if (!len)
+		return -EINVAL;
+
+	ret = sm750_scanout_format_parse(name, &rgb565, &bbdither);
+	if (ret)
+		return ret;
+
+	mutex_lock(&ctx->lock);
+	sdev = ctx->sdev;
+	if (!sdev) {
+		/* module_param_cb routes scanout_format= here before probe
+		 * runs, so only validate and store for probe to apply. */
+		strscpy(ctx->name, name, sizeof(ctx->name));
+		ret = 0;
+		goto out_unlock;
+	}
+	if (!drm_dev_enter(&sdev->drm, &idx)) {
+		ret = -ENODEV;
+		goto out_unlock;
+	}
+	if (sdev->rgb565 == rgb565 && sdev->bbdither == bbdither) {
+		ret = 0;
+		goto out_dev;
+	}
+	if (!sdev->shadow_scanout) {
+		drm_info(&sdev->drm,
+			 "scanout_format=%s refused: the direct XRGB8888 path has no shadow buffer to reformat\n",
+			 name);
+		ret = -EOPNOTSUPP;
+		goto out_dev;
+	}
+	crtc = drm_crtc_from_index(&sdev->drm, 0);
+	if (crtc && crtc->state && crtc->state->enable) {
+		hdisplay = crtc->state->adjusted_mode.hdisplay;
+		vdisplay = crtc->state->adjusted_mode.vdisplay;
+	}
+	if (hdisplay) {
+		cpp = rgb565 ? sizeof(u16) : sizeof(u32);
+		pitch = ALIGN((sdev->softscale_active ? 2048 : hdisplay) * cpp,
+			      SM750_DRM_LINE_ALIGN);
+		frame_size = (u64)pitch * vdisplay;
+		need = frame_size;
+		if (backbuffer_staging)
+			need += ALIGN(frame_size, SM750_DRM_LINE_ALIGN);
+		if (frame_size > sdev->cursor_offset ||
+		    need > sdev->cursor_offset) {
+			drm_err(&sdev->drm,
+				"scanout_format=%s refused: %zu bytes needed (%zu scanout), %#x bytes available below the cursor\n",
+				name, need, frame_size, sdev->cursor_offset);
+			ret = -ENOSPC;
+			goto out_dev;
+		}
+	}
+	ret = drm_mode_config_helper_suspend(&sdev->drm);
+	if (ret) {
+		drm_err(&sdev->drm,
+			"scanout_format=%s: suspend for the format switch failed: %d\n",
+			name, ret);
+		goto out_dev;
+	}
+	mutex_lock(&sdev->mode_lock);
+	prev_rgb565 = sdev->rgb565;
+	prev_bbdither = sdev->bbdither;
+	strscpy(prev_name, ctx->name, sizeof(prev_name));
+	if (rgb565 && !sdev->dither_output_line) {
+		sdev->dither_output_line = devm_kmalloc_array(&sdev->pdev->dev,
+			SM750_DRM_MAX_WIDTH,
+			sizeof(*sdev->dither_output_line), GFP_KERNEL);
+		if (!sdev->dither_output_line) {
+			mutex_unlock(&sdev->mode_lock);
+			ret = -ENOMEM;
+			goto out_resume;
+		}
+	}
+	if (bbdither && !sdev->dither) {
+		sdev->dither = devm_kzalloc(&sdev->pdev->dev,
+			sizeof(*sdev->dither), GFP_KERNEL);
+		if (!sdev->dither) {
+			mutex_unlock(&sdev->mode_lock);
+			ret = -ENOMEM;
+			goto out_resume;
+		}
+		ret = sm750_dither_init(sdev->dither, dither_green_gain);
+		if (ret) {
+			mutex_unlock(&sdev->mode_lock);
+			goto out_resume;
+		}
+	}
+	sdev->rgb565 = rgb565;
+	sdev->bbdither = bbdither;
+	strscpy(ctx->name, name, sizeof(ctx->name));
+	sdev->rgb565_scanout_snapshot_valid = false;
+	sm750_invalidate_client_frame_snapshot(sdev);
+	sdev->shadow_source_snapshot_valid = false;
+	mutex_unlock(&sdev->mode_lock);
+
+	ret = drm_mode_config_helper_resume(&sdev->drm);
+	if (ret) {
+		drm_err(&sdev->drm,
+			"scanout_format=%s: resume failed: %d; keeping the previous format\n",
+			name, ret);
+		mutex_lock(&sdev->mode_lock);
+		sdev->rgb565 = prev_rgb565;
+		sdev->bbdither = prev_bbdither;
+		strscpy(ctx->name, prev_name, sizeof(ctx->name));
+		mutex_unlock(&sdev->mode_lock);
+		goto out_dev;
+	}
+	drm_info(&sdev->drm,
+		 "scanout_format=%s applied: %ux%u %s, pitch %zu, frame %zu bytes\n",
+		 name, hdisplay, vdisplay,
+		 bbdither ? "RGB565 bbdither" :
+		 (rgb565 ? "RGB565" : "XRGB8888"), pitch, frame_size);
+	ret = 0;
+	goto out_dev;
+
+out_resume:
+	drm_mode_config_helper_resume(&sdev->drm);
+out_dev:
+	drm_dev_exit(idx);
+out_unlock:
+	mutex_unlock(&ctx->lock);
+	return ret;
+}
+
 static int sm750_pci_probe(struct pci_dev *pdev,
 			   const struct pci_device_id *id)
 {
@@ -5847,20 +6068,11 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 			"sii9024_scl and sii9024_sda must differ (both %d)\n",
 			sii9024_scl);
 
-	if (!strcmp(scanout_format, "xrgb8888")) {
-		use_rgb565 = false;
-		use_bbdither = false;
-	} else if (!strcmp(scanout_format, "rgb565")) {
-		use_rgb565 = true;
-		use_bbdither = false;
-	} else if (!strcmp(scanout_format, "rgb565-bbdither") ||
-		   !strcmp(scanout_format, "rgb565-dither")) {
-		use_rgb565 = true;
-		use_bbdither = true;
-	} else {
+	if (sm750_scanout_format_parse(sm750_scanout_format_ctx.name,
+				       &use_rgb565, &use_bbdither))
 		return dev_err_probe(&pdev->dev, -EINVAL,
-			"invalid scanout_format '%s'\n", scanout_format);
-	}
+			"invalid scanout_format '%s'\n",
+			sm750_scanout_format_ctx.name);
 	use_shadow = use_rgb565 || softscale_wide || double_shadow ||
 		!disable_hardware_cursor;
 	if (use_bbdither && dither_green_gain > 100)
@@ -6133,6 +6345,9 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 	ret = drm_dev_register(&sdev->drm, 0);
 	if (ret)
 		goto err_shadow_wq;
+	mutex_lock(&sm750_scanout_format_ctx.lock);
+	sm750_scanout_format_ctx.sdev = sdev;
+	mutex_unlock(&sm750_scanout_format_ctx.lock);
 	drm_kms_helper_poll_init(&sdev->drm);
 	drm_client_setup(&sdev->drm, drm_format_info(DRM_FORMAT_XRGB8888));
 	drm_info(&sdev->drm,
@@ -6142,7 +6357,7 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 		 (sdev->rgb565 ? "RGB565" :
 		  (sdev->shadow_scanout ? "XRGB8888 shadow" :
 		   "XRGB8888 direct")));
-	if (!strcmp(scanout_format, "rgb565-dither"))
+	if (!strcmp(sm750_scanout_format_ctx.name, "rgb565-dither"))
 		drm_info(&sdev->drm,
 			 "scanout_format=rgb565-dither is deprecated; use rgb565-bbdither\n");
 	if (softscale_wide && !edid_only) {
@@ -6245,6 +6460,9 @@ static void sm750_pci_remove(struct pci_dev *pdev)
 	a65_mark("before unplug");
 	drm_dev_unplug(&sdev->drm);
 	a65_mark("after unplug");
+	mutex_lock(&sm750_scanout_format_ctx.lock);
+	sm750_scanout_format_ctx.sdev = NULL;
+	mutex_unlock(&sm750_scanout_format_ctx.lock);
 	/*
 	 * 5. No driver lock may be held once the device is unplugged: these
 	 * catch a teardown task that still owns one while waiting for

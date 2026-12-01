@@ -53,6 +53,7 @@ scripts=(
 	tests/check-soak-helper.sh
 	tests/check-whitespace.sh
 	tests/check-shadow-dma.sh
+	tests/check-format-switch.sh
 	tools/benchmark-staging.sh
 	tools/sm750-crc-cycle.sh
 	tools/sm750-pmtest.sh

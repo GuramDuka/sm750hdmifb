@@ -9,8 +9,8 @@ header_file=$project_dir/src/ddk750_reg.h
 assertions=0
 controls=0
 
-# --single re-enters the gate on a planted copy of the header so the control
-# below can prove the interrupt-bit assertions reject a wrong value.
+# --single re-enters the gate on planted copies so the controls below can
+# prove each assertion rejects the defect it names.
 if [ "${1:-}" = --single ]; then
 	source_file=$2
 	header_file=$3
@@ -36,7 +36,6 @@ for requirement in \
 	'size_t dma_batch_limit;' \
 	'destination == sdev->dma_pending_destination +' \
 	'sdev->dma_pending_size + size <= sdev->dma_batch_limit' \
-	'if (size == SM750_DRM_DMA_BATCH_ROW_SIZE)' \
 	'sm750_dma_submit_pending(sdev);' \
 	'sm750_dma_complete_active(sdev);' \
 	'sdev->dma_fill_index ^= 1;' \
@@ -71,6 +70,79 @@ for requirement in 'poke32(PCI_MASTER_BASE' 'poke32(DMA_1_SOURCE' \
 		'sdev->dma_active = true;' 'return 0;'; do
 	grep -F "$requirement" <<<"$start_body" >/dev/null || {
 		echo "DMA start does not select and launch a staging buffer" >&2
+		exit 1
+	}
+	assertions=$((assertions + 1))
+done
+
+upload_one_body=$(sed -n '/^static void sm750_shadow_upload_one(/,/^}/p' \
+	"$source_file")
+submit_body=$(sed -n '/^static void sm750_dma_submit_pending(/,/^}/p' \
+	"$source_file")
+complete_body=$(sed -n '/^static int sm750_dma_complete_active(/,/^}/p' \
+	"$source_file")
+
+# (i) A row is stageable from alignment and staging-buffer room alone. A
+# 1920-wide RGB565 row is 3840 B, below the old 4096 B floor, so a per-row
+# minimum would keep it out of every batch.
+for requirement in 'size >= sizeof(u32)' \
+		'size <= SM750_DRM_DMA_STAGING_SIZE' \
+		'IS_ALIGNED(destination, sizeof(u32))' \
+		'IS_ALIGNED(size, sizeof(u32))'; do
+	grep -F "$requirement" <<<"$upload_one_body" >/dev/null || {
+		echo "Shadow row staging lost a boundary check: $requirement" >&2
+		exit 1
+	}
+	assertions=$((assertions + 1))
+done
+if grep -F 'shadow_dma_min_bytes' <<<"$upload_one_body" >/dev/null; then
+	echo "A single shadow row is still gated by shadow_dma_min_bytes." >&2
+	exit 1
+fi
+assertions=$((assertions + 1))
+
+# (ii) Every stageable row parks into the pending batch and a batch is
+# submitted at dma_batch_limit. The old exact 4096-byte parking, which sent
+# one DMA per shorter row, must not come back.
+grep -F 'sdev->dma_pending_size >= sdev->dma_batch_limit' \
+	<<<"$upload_one_body" >/dev/null || {
+	echo "A full DMA batch is not submitted at dma_batch_limit." >&2
+	exit 1
+}
+assertions=$((assertions + 1))
+if grep -F 'SM750_DRM_DMA_BATCH_ROW_SIZE' <<<"$upload_one_body" >/dev/null; then
+	echo "Shadow rows are still parked only at the 4096-byte batch-row size." >&2
+	exit 1
+fi
+assertions=$((assertions + 1))
+
+# (iii) dma_batch_limit follows the real scanout pitch and is clamped to one
+# staging buffer, so 1920-wide (3840 B) and 1024-wide (2048 B) rows batch.
+normalized=$(tr -s '[:space:]' ' ' <"$source_file")
+for requirement in \
+	'dma_batch_limit = min_t(size_t, (size_t)sdev->staging_rows * sdev->scanout_pitch, SM750_DRM_DMA_STAGING_SIZE);' \
+	'dma_batch_limit = min_t(size_t, (size_t)16 * pitch, SM750_DRM_DMA_STAGING_SIZE);'; do
+	grep -F "$requirement" <<<"$normalized" >/dev/null || {
+		echo "DMA batch limit is not derived from the scanout pitch: $requirement" >&2
+		exit 1
+	}
+	assertions=$((assertions + 1))
+done
+
+# (iv) The CPU fallbacks survive: a disabled engine and a rejected start in
+# submit, plus a failed wait in complete, still copy with memcpy_toio.
+for requirement in 'if (sdev->shadow_dma_enabled &&' \
+		'sm750_dma_start(sdev, staging_index, destination, size)' \
+		'memcpy_toio(sdev->vram + destination,'; do
+	grep -F "$requirement" <<<"$submit_body" >/dev/null || {
+		echo "DMA submit lost its CPU fallback: $requirement" >&2
+		exit 1
+	}
+	assertions=$((assertions + 1))
+done
+for requirement in 'if (ret)' 'memcpy_toio(sdev->vram + destination,'; do
+	grep -F "$requirement" <<<"$complete_body" >/dev/null || {
+		echo "DMA wait failure lost its CPU fallback: $requirement" >&2
 		exit 1
 	}
 	assertions=$((assertions + 1))
@@ -147,27 +219,51 @@ awk 'BEGIN {
 		exit 1
 }' /dev/null
 
-# --- planted control -------------------------------------------------------
-# A gate that cannot reject the wrong interrupt bit is decorative. The control
-# rewrites the masked DMA1 bit back to BIT(10) in a copy of the header and
-# requires the gate to reject it by the INT_MASK_DMA1 requirement.
+# --- planted controls ------------------------------------------------------
+# A gate that cannot reject a planted defect is decorative. Each control
+# deletes one property in a copy of the source or header and requires the
+# gate to reject it by a named assertion.
 plant_dma1_bit10() {
 	sed -i '/^#define INT_MASK_DMA1 /s/BIT(9)$/BIT(10)/' "$1"
 }
+plant_row_min_bytes() {
+	# Restore the per-row 4096-byte gate: a 3840-byte row stops being
+	# stageable, so no batch can seed.
+	sed -i 's/bool dma_stageable = sdev->shadow_dma_enabled &&/bool dma_stageable = sdev->shadow_dma_enabled \&\&\n\t\tsize >= shadow_dma_min_bytes \&\&/' "$1"
+}
+plant_exact_match_park() {
+	# Restore the exact-match parking: every non-4096 row submits alone.
+	sed -i 's/if (size >= sdev->dma_batch_limit)/if (size != SM750_DRM_DMA_BATCH_ROW_SIZE || size >= sdev->dma_batch_limit)/' "$1"
+}
+plant_batch_limit_literal() {
+	# Hardcode the batch limit back to staging_rows * 4096.
+	sed -i 's/(size_t)sdev->staging_rows \* sdev->scanout_pitch/(size_t)sdev->staging_rows * SM750_DRM_DMA_BATCH_ROW_SIZE/' "$1"
+}
 
 control() {
-	local name=$1 plant=$2
-	local planted=$scratch/ddk750_reg.h
+	local name=$1 plant=$2 expected=$3
+	local planted_source=$source_file
+	local planted_header=$header_file
 	local err=$scratch/control.err
 
 	controls=$((controls + 1))
-	cp "$header_file" "$planted"
-	"$plant" "$planted"
-	if "$0" --single "$source_file" "$planted" >/dev/null 2>"$err"; then
+	case $name in
+	dma1-bit10)
+		planted_header=$scratch/ddk750_reg.h
+		cp "$header_file" "$planted_header"
+		"$plant" "$planted_header"
+		;;
+	*)
+		planted_source=$scratch/sm750_drm.c
+		cp "$source_file" "$planted_source"
+		"$plant" "$planted_source"
+		;;
+	esac
+	if "$0" --single "$planted_source" "$planted_header" >/dev/null 2>"$err"; then
 		echo "Planted control $name was not rejected" >&2
 		exit 1
 	fi
-	if ! grep -F 'INT_MASK_DMA1' "$err" >/dev/null; then
+	if ! grep -F "$expected" "$err" >/dev/null; then
 		echo "Planted control $name was rejected by the wrong assertion" >&2
 		exit 1
 	fi
@@ -177,7 +273,13 @@ control() {
 if [ "${1:-}" != --single ]; then
 	scratch=$(mktemp -d "${TMPDIR}/check-shadow-dma.XXXXXX")
 	trap 'rm -rf "$scratch"' EXIT
-	control dma1-bit10 plant_dma1_bit10
+	control dma1-bit10 plant_dma1_bit10 'INT_MASK_DMA1'
+	control row-min-bytes plant_row_min_bytes \
+		'A single shadow row is still gated by shadow_dma_min_bytes'
+	control exact-match-park plant_exact_match_park \
+		'Shadow rows are still parked only at the 4096-byte batch-row size'
+	control batch-limit-literal plant_batch_limit_literal \
+		'DMA batch limit is not derived from the scanout pitch'
 fi
 
 echo "Shadow DMA safety checks passed ($assertions assertions, $controls planted controls)"
