@@ -5764,3 +5764,59 @@ counter group. Ledger is now 71 rows A01-A72 with the header census corrected;
 docs counts moved to 71 defects, 38 gate scripts and 67 runtime transcripts;
 `docs/TEST-STRATEGY.md` gained S33 and `docs/DELIVERABLES.md` the gate and
 evidence rows. Evidence: `docs/evidence/runtime/61-identical-frame-hardware-proof.txt`.
+
+### 2026-12-01T12:50Z | orchestrator | A74: the DMA1 interrupt bit was wrong in our own header
+
+The owner offered to modify the VBIOS. No VBIOS change was needed and none was
+made: the interrupt never fired because of a wrong bit number in a header we
+inherit from staging.
+
+`src/ddk750_reg.h` carried `INT_STATUS_DMA1 BIT(10)` at line 262 and
+`INT_MASK_DMA1 BIT(10)` at line 284, plus `INT_STATUS_DMA0 BIT(9)` and
+`INT_MASK_DMA BIT(9)` for a channel that does not exist. The SM750 datasheet
+DS-1 Rev 1.4 section 3.2.1 is explicit: `Interrupt Status` at 0x000024 (page 85)
+and `Interrupt Mask` at 0x000028 (page 87) both put DMA1 on bit 9 and mark bit
+10 reserved, with the mask adding bit 8 for PCI. Both registers reset to
+0x0000000, so bit 9 started masked while the driver unmasked the reserved bit.
+The handler also tested bit 10, so it would have returned IRQ_NONE even if the
+line had asserted. Section 1.3.11 (page 31) says the host interrupt stays
+asserted while any status bit is set, so a masked status bit is exactly why the
+line was silent.
+
+Exonerated in the same pass: `vbios-re/model/panel.c:26-45` clears only
+MISC_CTRL bit 16, `vbios-re/model/clock.c:99-113` toggles only bit 6, and the
+driver writes MISC_CTRL only for `DAC_POWER_OFF` at `src/sm750_drm.c:5118-5119`.
+`MISC_CTRL_INT_OUTPUT_INVERT` bit 24 in the live 0x01020060 is a reset default.
+
+Fixed in 0.6.14: bit 9 at `src/ddk750_reg.h:270` and line 291, aliases deleted,
+a comment block at lines 252-259 telling the next reader not to restore the
+upstream value, and the timeout branch now dumps the four registers it tested at
+`src/sm750_drm.c:1807-1810`. Gate `tests/check-shadow-dma.sh` grew to 50
+assertions and one planted control that rejects a bit-10 assignment.
+
+Measured on the host: 0.6.14 built for all four kernels, loaded as srcversion
+8266AA5F6E74C999192AFC9, and `/proc/interrupts` IRQ 25
+`IR-IO-APIC 2-fasteoi sm750hdmidrm-dma` went from zero on every CPU since boot to
+1 on CPU 7. dmesg reports `[drm] DMA1 interrupt-driven completion enabled on
+IRQ 25` and no longer prints the completion-polling fallback.
+
+Not proven, and unchanged from A73: scanout uploads still take the memcpy
+fallback, because an RGB565 row is 3840 B at 1920 pixels and 1536 B at 1024,
+below the 4096 B minimum. The interrupt works; the engine is not asked to do the
+scanout work yet.
+
+Evidence: `docs/evidence/runtime/62-dma1-interrupt-bit.txt`, which quotes the
+datasheet tables verbatim and keeps the before and after measurements together.
+
+Ledger is now 72 rows A01-A74, 38 gate scripts, 68 runtime transcripts.
+
+### 2026-12-01T12:58Z | orchestrator | correction to the 12:50Z entry: the ledger holds 73 rows, not 72
+
+The 12:50Z entry ends with "Ledger is now 72 rows A01-A74". Counting the table
+instead of trusting the increment gives 73: A01 to A30 is thirty rows and A32 to
+A74 is forty-three, and A31 has no row by design. The same off-by-one was in the
+header census, which counted the later-found set as forty-eight when it is
+forty-nine, and in the README defect row. Both are corrected in place because
+they are statements about a table that can be counted; this entry is the record
+of the change. Lesson: a count that is only ever incremented drifts, and the
+census line is prose about a number that a grep can settle in one command.

@@ -249,6 +249,14 @@
 #define RAW_INT_PANEL_VSYNC                           BIT(1)
 #define RAW_INT_VGA_VSYNC                             BIT(0)
 
+/*
+ * Interrupt bit assignments follow the SM750 datasheet Rev 1.4 (DS-1)
+ * section 3.2.1, page 85 (Interrupt Status) and page 87 (Interrupt Mask):
+ * bit 9 is DMA1 and bit 10 is reserved on both registers. This header
+ * inherited a bit-10 DMA1 assignment from the staging ddk750_reg.h; that was
+ * wrong, and it is why the PCI interrupt line never asserted. Do not
+ * "restore" the bit-10 value from upstream.
+ */
 #define INT_STATUS                                    0x000024
 #define INT_STATUS_GPIO31                             BIT(31)
 #define INT_STATUS_GPIO30                             BIT(30)
@@ -259,8 +267,7 @@
 #define INT_STATUS_GPIO25                             BIT(25)
 #define INT_STATUS_I2C                                BIT(12)
 #define INT_STATUS_PWM                                BIT(11)
-#define INT_STATUS_DMA1                               BIT(10)
-#define INT_STATUS_DMA0                               BIT(9)
+#define INT_STATUS_DMA1                               BIT(9)
 #define INT_STATUS_PCI                                BIT(8)
 #define INT_STATUS_SSP1                               BIT(7)
 #define INT_STATUS_SSP0                               BIT(6)
@@ -281,8 +288,7 @@
 #define INT_MASK_GPIO25                               BIT(25)
 #define INT_MASK_I2C                                  BIT(12)
 #define INT_MASK_PWM                                  BIT(11)
-#define INT_MASK_DMA1                                 BIT(10)
-#define INT_MASK_DMA                                  BIT(9)
+#define INT_MASK_DMA1                                 BIT(9)
 #define INT_MASK_PCI                                  BIT(8)
 #define INT_MASK_SSP1                                 BIT(7)
 #define INT_MASK_SSP0                                 BIT(6)

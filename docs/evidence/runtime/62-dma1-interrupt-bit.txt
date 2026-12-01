@@ -1,0 +1,108 @@
+# A74: the DMA1 interrupt bit was wrong in our register header
+
+captured: 2026-12-01T09:43:55Z
+
+## 1. symptom, 0.6.13 and earlier
+
+/proc/interrupts reported the handler installed and the line never asserted:
+
+```
+grep sm750hdmidrm /proc/interrupts   # before 0.6.14
+  25:          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0          0  IR-IO-APIC                  2-fasteoi   sm750hdmidrm-dma
+```
+
+dmesg carried the fallback message on every load:
+
+```
+[drm] DMA1 IRQ was not delivered; reverting to completion polling
+```
+
+The transfer itself completed, so only the interrupt path was broken: the fallback
+poll saw DMA_ABORT_INTERRUPT bit 1 set, which is the branch condition in
+sm750_dma_wait_active().
+
+## 2. datasheet, DS-1 Rev 1.4, section 3.2.1
+
+Interrupt Status (MMIO_base + 0x000024), page 85, verbatim:
+
+```
+  24:13  Res    These bits are reserved.
+  12     IC     I2C Interrupt Status.
+  11     PW     PWM Interrupt Status.
+  10     Res    This bit is reserved.
+  9      DMA1   DMA 1 Interrupt Status.
+                0: Interrupt not active.
+                1: Interrupt active.
+  8      Res    This bit is reserved.
+```
+
+Interrupt Mask (MMIO_base + 0x000028), page 87, uses the same layout and adds
+bit 8 = PCI. Both registers reset to 0x0000000, so bit 9 starts masked.
+
+Section 1.3.11, page 31, verbatim: "The Host Interrupt remains asserted as long
+as there is any bit set in the System Interrupt Status register." The line is
+level-asserted, so a masked status bit is exactly why it never fired.
+
+## 3. our header before the fix
+
+```
+src/ddk750_reg.h:262  #define INT_STATUS_DMA1   BIT(10)   <- reserved bit
+src/ddk750_reg.h:263  #define INT_STATUS_DMA0   BIT(9)    <- no such channel
+src/ddk750_reg.h:284  #define INT_MASK_DMA1     BIT(10)   <- reserved bit
+src/ddk750_reg.h:285  #define INT_MASK_DMA      BIT(9)    <- no such channel
+```
+
+The driver enabled bit 10 in INT_MASK and left the real bit 9 at its reset
+value, and sm750_dma_irq_handler() also tested bit 10, so it would have
+returned IRQ_NONE even if the line had asserted.
+
+## 4. VBIOS was not the cause
+
+vbios-re/model/panel.c:26-45 replays { ROM_MISC_CTRL, 0x00000000u, 0x00010000u },
+which clears only bit 16 MISC_CTRL_CLK_SELECT_TESTCLK. vbios-re/model/clock.c:99-113
+toggles only bit 6 LOCALMEM_RESET. The driver writes MISC_CTRL only for
+DAC_POWER_OFF (src/sm750_drm.c:5118-5119). Nothing writes MISC_CTRL bit 24
+MISC_CTRL_INT_OUTPUT_INVERT, which is a reset default and a red herring here.
+
+## 5. the fix, 0.6.14
+
+```
+src/ddk750_reg.h:270  #define INT_STATUS_DMA1   BIT(9)
+src/ddk750_reg.h:291  #define INT_MASK_DMA1     BIT(9)
+```
+The DMA0/INT_MASK aliases are gone, INT_STATUS_PCI/INT_MASK_PCI bit 8 kept, and
+the timeout branch now dumps the registers it tested:
+
+```
+src/sm750_drm.c:1807-1810
+DMA1 IRQ was not delivered; reverting to completion polling
+  (int_status=0x%08x int_mask=0x%08x raw_int=0x%08x dma_control=0x%08x)
+```
+
+## 6. hardware proof
+
+Loaded module: version 0.6.14, srcversion 8266AA5F6E74C999192AFC9.
+
+```
+grep sm750hdmidrm /proc/interrupts   # after 0.6.14
+  25:          0          0          0          0          0          0          0          1          0  ...  IR-IO-APIC                  2-fasteoi   sm750hdmidrm-dma
+```
+
+The line asserted for the first time since boot, and the fallback message is
+gone from this load. dmesg instead reports:
+
+```
+[18728.992010] DMA1 shadow uploads enabled after off-screen transfer verification (minimum 4096 bytes)
+[18729.773150] [drm] DMA1 interrupt-driven completion enabled on IRQ 25
+```
+
+The verification transfer at load is a real DMA transfer, so the engine, the
+status bit and the interrupt-driven completion path all work together.
+
+## 7. what this does not prove
+
+A73 still stands: an RGB565 row is 3840 bytes at 1920 pixels and 1536 bytes at
+1024 pixels, both below shadow_dma_min_bytes 4096, so scanout uploads still take
+the memcpy_toio fallback and dma_bytes stays 0. The interrupt works; the engine
+is simply not asked to do the scanout work yet. Lowering that threshold needs a
+reload with the parameter changed and a hardware A/B, which is a separate task.

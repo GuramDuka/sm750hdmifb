@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 # Defect dispositions
 
-One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the forty-seven
-found later that are enumerated here - `A25` to `A30` and `A32` to `A72`, 71 rows
+One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the forty-nine
+found later that are enumerated here - `A25` to `A30` and `A32` to `A74`, 73 rows
 in table 1 - (`A31` is not a defect and is recorded in
 the detail sections below instead of in this table):
 `A25`, in the kernel log of the running 0.5.9 build, `A26`, in the IGT
@@ -156,6 +156,7 @@ after (working tree) form of every fixed item. All logs were produced unprivileg
 | A71 | S4 | `tools/sm750-soak.sh status DIR` could not report on a running chunk: the command required `verdict.json` and exited 1 with `verdict.json is missing; is that a finished run?` for any soak that had not finished, which is exactly the case the documented workflow asks for. `docs/ROOT-ACTIONS.md` section 3.18 tells the owner to run `status` between the six-hour blocks, so the progress check failed precisely when it was needed, and a mistyped path also returned 1, which collides with the exit code that means "the soak did not pass". Found within a minute of starting chunk 1 of T12 | fixed | `status_cmd()` keeps the finished-run path byte-for-byte and falls back to a progress block built from the atomic `state.json` when `verdict.json` is absent: schema, budget, observed, elapsed and longest-block seconds, one line per session with id, boot id, start, end and end reason, whether a session is still open, the gap count and the number of the latest sample. A live chunk prints that block, then `in progress`, and exits 0. A directory holding neither file exits 2 and names both, because a wrong path is operator error and never a verdict. The state file is renamed into place and `samples.tsv` is append-only, so a live chunk is read without a lock and without a JSON parser: one `sed` helper, one `awk` pass | guards: `tests/check-soak-helper.sh` (203 assertions, 20 planted controls) - static arm `h.` pins the dispatch, the progress block, `in progress`, the observed and budget seconds and the neither-file message, and the runtime arm starts a 20 s run, asserts there is no `verdict.json`, reads the live status, checks a missing directory for exit 2 and an unchanged finished run for exit 0 or 1; control `status-no-progress` removes `status_progress` and is rejected | evidence: `docs/ROOT-ACTIONS.md` section 3.18, `docs/evidence/soak/` |
 | A72 | S3 | The shadow worker spent ~5 % of one core re-uploading a frame that had not changed. On a static desktop `kworker/u133:0-sm750-shadow` (pid 382) burned 52-58 jiffies per 10 s while the client frame was byte-identical between presents (two `sm750-crc dump` reads five seconds apart both hashed to `crc32 0xc383f8ea`), and `vblank_count` advanced by 600 per 10 s because kwin was only waiting on vblanks, not presenting new content. With `staging_timing=1` the driver logged one staged frame every ~500 ms, never 60 per second, each costing `upload_us` 24117-26180 of dither plus `memcpy_toio` of 4147200 B and `flip_us` 8197-11932 of polling `SM750_DRM_FB_ADDRESS`: ~34 ms of work for a frame nobody could see change. Cause: no change detection. `sm750_shadow_source_rect_locked()` passes `snapshot = double_shadow ? ... : NULL` (`src/sm750_drm.c:2432`, `:2523`) and `sm750_begin_staged_frame()` forces `shadow_source_snapshot_valid = false`, so with the default `double_shadow=N` every present uploads the whole frame | fixed in 0.6.13 | an identical-frame fast path: `client_frame_snapshot` holds the last presented frame, `sm750_client_frame_repeatable()` compares the queued frame row by row under `async_lock` after `backbuffer_ready` and a full-frame damage check, and the worker then skips dither, upload and flip while still arming the vblank event so the client's commit callback always fires. `sm750_refresh_client_frame_snapshot()` refreshes the snapshot only if `async_generation` did not move during the upload and otherwise invalidates, so a stale snapshot costs one redundant upload and can never cause a false skip; explicit invalidation is called from pipe enable, mode set, `pm_resume`, the test card, the flip timeout, a partial upload and the `queue_damage` reseed. `sm750_invalidate_client_frame_snapshot` is also reachable through the `frames_skipped` counter, a `DEVICE_ATTR_RO` next to the GAP-B8 counters | guards: `tests/check-identical-frame.sh` (7 assertions, 7 planted controls: snapshot never refreshed, skip without the vblank event, skip uncounted, test-card invalidation removed, wrong buffer compared, skip when the frame differs, partial frame skipped) invoked from `tests/check-drm-policy.sh` so `make check` keeps its 18 recipe commands; `tests/check-sysfs-attributes.sh` pins `frames_skipped` in the counter group (12 monitoring attributes, 11 GAP-B8 counters, 9 planted controls). Measured after the fix, kwin holding card0 at refcnt 6: `frames_skipped` +21 per 10 s, zero `staging-bench` lines, kworker 5 jiffies per 10 s (~0.5 % of one core), `PANEL_FB_ADDRESS 0x003f4800` and `scanout crc32 0xc383f8ea` unchanged across 3 s; during the desktop start 1796 real uploads at `upload_us` 8496-9408 and `flip_us` 3613-4145, ~12.5 ms per changed frame | `docs/evidence/runtime/61-identical-frame-hardware-proof.txt` |
 | A73 | S4 | The DMA1 upload path is unreachable in the only scanout format this board uses. `sm750_shadow_upload_one()` (`src/sm750_drm.c:1867`) only engages the engine above `shadow_dma_min_bytes` (4096), and an RGB565 row is `width * 2` bytes: 3840 B at 1920 pixels and 1536 B at 1024, so every upload takes the `memcpy_toio` fallback and the whole batching machine is dead code. Every `staging-bench` line from 0.6.12 through 0.6.13 carries `dma_bytes=0 batches=0`, at both resolutions and in both the static and the changing-frame case. The path would not have helped even if it had been reachable on this host: the DMA1 completion IRQ is not delivered (`DMA1 IRQ was not delivered; reverting to completion polling`, `src/sm750_drm.c`), so the batching loop substitutes a microsecond busy-poll for the MMIO copy | diagnosed; not fixed - no functional loss, the fallback is correct | the threshold and the row size contradict each other by construction: a 4096 B minimum can only be met by a wider-than-panel row, so the condition documents an engine the driver can never use for its own scanout. Recorded rather than papered over, because the honest statement is that the fallback is the only path and the batching code is unexercised, and because the same threshold silently shadows the asynchronous shadow queue's design intent. Any change here needs a measurement on a panel whose row is wide enough, which this host does not have | `docs/evidence/runtime/61-identical-frame-hardware-proof.txt` (sections 1 and 2b) |
+| A74 | S3 | The DMA1 interrupt bit was wrong in our register header: `INT_STATUS_DMA1` and `INT_MASK_DMA1` were both `BIT(10)` (`src/ddk750_reg.h:262`, `:284`), with non-existent `INT_STATUS_DMA0` at `BIT(9)` (`:263`) and `INT_MASK_DMA` at `BIT(9)` (`:285`). DS-1 Rev 1.4 section 3.2.1 puts DMA1 on bit 9 in both Interrupt Status (`0x000024`, page 85) and Interrupt Mask (`0x000028`, page 87) and marks bit 10 reserved, so the driver unmasked a reserved bit and left the real one masked; `sm750_dma_irq_handler()` tested bit 10 as well. `/proc/interrupts` showed IRQ 25 (IR-IO-APIC 2-fasteoi sm750hdmidrm-dma) with every CPU column zero since boot while transfers completed, and the fallback logged `DMA1 IRQ was not delivered; reverting to completion polling` | fixed; 0.6.14, proven on hardware | `src/ddk750_reg.h:270` (`INT_STATUS_DMA1 BIT(9)`) and `:291` (`INT_MASK_DMA1 BIT(9)`), the DMA0 aliases removed; `src/sm750_drm.c:1807-1810` dumps the registers in the timeout branch; gate `tests/check-shadow-dma.sh` (50 assertions, 1 planted control `dma1-bit10`). Measured on 0.6.14 (`srcversion 8266AA5F6E74C999192AFC9`): IRQ 25 counted 1 on CPU 7, the first assertion since boot, dmesg carried `[drm] DMA1 interrupt-driven completion enabled on IRQ 25` and no fallback line | `docs/evidence/runtime/62-dma1-interrupt-bit.txt` |
 
 ## Deferred and accepted items in detail
 
@@ -2297,3 +2298,53 @@ hardware whose row meets the threshold, which this host does not have.
 
 Evidence: `docs/evidence/runtime/61-identical-frame-hardware-proof.txt`,
 sections 1 and 2b.
+
+### A74 - the DMA1 interrupt bit was wrong in our register header (fixed, proven on hardware)
+
+The DMA1 completion interrupt never fired on this host. `/proc/interrupts`
+listed IRQ 25 as `IR-IO-APIC 2-fasteoi sm750hdmidrm-dma` with every CPU
+column zero since boot, even while shadow uploads ran, and the driver's own
+fallback logged `DMA1 IRQ was not delivered; reverting to completion
+polling`. Transfers still completed through the polling path, so the defect
+cost the interrupt mechanism, not the picture.
+
+The cause was in our header, not in the panel. `INT_STATUS_DMA1` and
+`INT_MASK_DMA1` were both `BIT(10)` (`src/ddk750_reg.h:262`, `:284`), and the
+same block carried a non-existent `INT_STATUS_DMA0` at `BIT(9)` (`:263`) and
+`INT_MASK_DMA` at `BIT(9)` (`:285`). SM750 datasheet DS-1 Rev 1.4 section
+3.2.1 disagrees: Interrupt Status (`0x000024`, page 85) and Interrupt Mask
+(`0x000028`, page 87) both put DMA1 on bit 9 and mark bit 10 reserved (the
+mask also sets bit 8 for PCI). Both registers reset to `0x00000000`, so bit 9
+started masked. The driver therefore unmasked a reserved bit, left the real
+interrupt masked, and `sm750_dma_irq_handler()` tested bit 10 as well, so even
+a correctly routed line would have been read as a different source. Section
+1.3.11 page 31 states the property that makes this fatal rather than merely
+quiet: "The Host Interrupt remains asserted as long as there is any bit set
+in the System Interrupt Status register."
+
+The VBIOS was exonerated before the header was changed.
+`vbios-re/model/panel.c:26-45` clears only `MISC_CTRL` bit 16 and
+`vbios-re/model/clock.c:99-113` toggles only bit 6, and the driver writes
+`MISC_CTRL` only for `DAC_POWER_OFF` (`src/sm750_drm.c:5118-5119`). The
+`MISC_CTRL_INT_OUTPUT_INVERT` bit 24 set in the live `0x01020060` read is a
+reset default, not the cause.
+
+Fixed in 0.6.14: `INT_STATUS_DMA1` is `BIT(9)` (`src/ddk750_reg.h:270`) and
+`INT_MASK_DMA1` is `BIT(9)` (`:291`); the two DMA0 aliases are gone; and the
+timeout branch now dumps the registers (`src/sm750_drm.c:1807-1810`) so the
+next failure carries `int_status`, `int_mask`, `raw_int` and `dma_control`.
+The gate `tests/check-shadow-dma.sh` pins the bit and adds a planted control
+`dma1-bit10` that rewrites the masked bit back to `BIT(10)` and requires the
+gate to reject it, so a silent regression cannot pass.
+
+Proven on hardware with 0.6.14, `srcversion 8266AA5F6E74C999192AFC9`: IRQ 25
+counted 1 on CPU 7, the first assertion since boot, and dmesg carried
+`[drm] DMA1 interrupt-driven completion enabled on IRQ 25` with no fallback
+line.
+
+What this does not prove: the interrupt now fires, but scanout uploads still
+take the `memcpy_toio` fallback, because an RGB565 row is 3840 bytes at 1920
+pixels and 1536 at 1024, below `shadow_dma_min_bytes` (4096), so `dma_bytes`
+stays 0. That is A73 and it is unchanged.
+
+Evidence: `docs/evidence/runtime/62-dma1-interrupt-bit.txt`.

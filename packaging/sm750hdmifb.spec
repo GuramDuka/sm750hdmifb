@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.13
+%global dkms_version  0.6.14
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.13
+Version:        0.6.14
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -357,6 +357,8 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.14-1
+- Release 0.6.14: the DMA1 completion interrupt bit is corrected to bit 9 per the datasheet, so the PCI interrupt line asserts.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.13-1
 - Release 0.6.13: a client frame identical to the one already on the panel is
   no longer uploaded. The shadow worker keeps a snapshot of the pixels it last

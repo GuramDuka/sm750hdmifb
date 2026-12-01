@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.13"
+#define SM750_DRM_VERSION "0.6.14"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 13
+#define DRIVER_PATCHLEVEL 14
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -1805,7 +1805,9 @@ static int sm750_dma_wait_active(struct sm750_drm_device *sdev)
 		poke32(DMA_ABORT_INTERRUPT,
 			control & ~DMA_ABORT_INTERRUPT_INT_1);
 		drm_info(&sdev->drm,
-			 "DMA1 IRQ was not delivered; reverting to completion polling\n");
+			 "DMA1 IRQ was not delivered; reverting to completion polling (int_status=0x%08x int_mask=0x%08x raw_int=0x%08x dma_control=0x%08x)\n",
+			 peek32(INT_STATUS), peek32(INT_MASK), peek32(RAW_INT),
+			 control);
 		sm750_dma_irq_disable(sdev);
 		sdev->dma_active = false;
 		return 0;
