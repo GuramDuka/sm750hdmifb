@@ -6964,3 +6964,13 @@ docs/plan/ and docs/LOGBOOK.md only.
 - Files: docs/evidence/packaging/11-t5-before.txt (new), docs/ROOT-ACTIONS.md (row 18, 3.19, 3.20), docs/LOGBOOK.md. Scratch: /mega/tmp/sm750/t5/{pointer-mover.c,pointer-mover,README.txt,uinput-smoke.txt,param-enable-staging_timing.txt}.
 - No VT, seat, logind, plasmalogin or RPM install action was taken; staging_timing stays Y for the before arm.
 - Outcome: committed and pushed to origin main.
+
+### 2026-12-02T13:33:11Z | gem-devops (subagent) | T5 arm A measurement: before pointer sweep on 0.6.20, AC4 FAIL
+
+- Sweep run in the foreground, bounded, no install, no plasmalogin restart, no VT/seat/logind change. Helper: allowlisted sm750-mouse (wrapper 1478 B sha256 e9e6dd94; binary 14008 B sha256 ebbe7c55). The 1 px scratch mover cannot run (/dev/uinput 0600 root:root), so the smallest built-in step jitter (3 px x / 2 px y) was used: sudo -n /usr/local/sbin/sm750-mouse --seconds 20 --rate 10 --pattern jitter, 200 single-step moves at 100 ms intervals, 20.4 s, exit 0, "virtual pointer removed after 200 events".
+- Rate 1 was rejected first: tools/sm750-mouse.c:265 sets delay.tv_nsec=1000000000/rate, which is 1000000000 at rate 1 and nanosleep rejects it (EINVAL), so 200 events free-ran in 0.41 s and coalesced; rate 10 gives a valid 100000000 ns interval.
+- Start marker date 2026-12-02T13:31:34Z, uptime 32741.45; definitive sweep window uptime 32774.33..32794.77. Module sm750hdmidrm 0.6.20, kernel 7.3.5-100.fc43.x86_64, staging_timing Y. Renderer string not obtained read-only (/proc/2446701/environ EPERM, no journal line); session is stock Mesa kms_swrast per the handoff.
+- Window: 247 staging-bench lines, rows_total=1080 constant, rows_copied min 0 / max 1080 / median 0 (0 x153, 24 x1, 45 x77, 679 x1, 1061 x1, 1080 x14), dma_bytes total 0, batches total 0, upload_us min 4679 / max 29003 / median 6945, cursor_us absent (field not in the 0.6.20 format).
+- AC4 verdict: FAIL for the before arm. dma_bytes=0 is within 16384, but rows_copied reaches 1080 (16 of 247 lines above 64), so a pointer step still stages a full 4147200-byte frame. This is the expected before baseline. tools/staging-results.py is incompatible with a single window (needs 14 phase-*.log files over rows 4..128, exits 1); the window was parsed directly with the same regex.
+- Evidence: docs/evidence/packaging/11-t5-before-sweep.txt (247 window lines plus markers and summary).
+- staging_timing stays Y for the after arm. No VT, seat, logind, plasmalogin or RPM install action taken.
