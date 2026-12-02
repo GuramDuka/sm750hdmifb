@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 KDIR ?= /lib/modules/$(shell uname -r)/build
+CC ?= /usr/bin/gcc
 
 .PHONY: all clean check check-deps check-package check-pkg check-all-kernels module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops tools install-tools
 
@@ -9,7 +10,8 @@ all:
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR)/src clean
 	$(RM) tests/check-vblank tests/test-bbdither-rgb565 \
-		tests/test-scale-optimizations tools/sm750-smi
+		tests/test-scale-optimizations tools/sm750-smi \
+		tools/sm750-mouse
 
 # Prerequisite target, not a recipe line, so the documented command count of
 # the check target is unchanged. Fail here with an actionable message instead
@@ -152,11 +154,16 @@ tools/staging-pattern: tools/staging-pattern.c
 # Monitoring and control utility (tools/sm750-smi.c).  It reads sysfs, the
 # DRM card node through libdrm and optional debugfs; the gate builds it from
 # synthetic trees, so no GPU and no root are needed by `make check`.
-tools: tools/sm750-smi
+tools: tools/sm750-smi tools/sm750-mouse
 
 tools/sm750-smi: tools/sm750-smi.c
 	$(CC) -O2 -Wall -Wextra -Werror $$(pkg-config --cflags libdrm) \
 		-o $@ $< $$(pkg-config --libs libdrm)
 
-install-tools: tools/sm750-smi
+tools/sm750-mouse: tools/sm750-mouse.c
+	$(CC) -O2 -Wall -Wextra -Werror -o $@ $<
+
+install-tools: tools/sm750-smi tools/sm750-mouse
 	install -D -m 0755 tools/sm750-smi $(DESTDIR)/usr/local/sbin/sm750-smi
+	install -D -m 0755 tools/sm750-mouse $(DESTDIR)/usr/local/lib/sm750hdmifb/sm750-mouse
+	install -D -m 0755 tools/sm750-mouse.sh $(DESTDIR)/usr/local/sbin/sm750-mouse

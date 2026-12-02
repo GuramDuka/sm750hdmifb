@@ -808,4 +808,18 @@ control pm_silent_failure plant_pm_silent_failure
 # is unchanged.
 ./tests/check-param-helper.sh
 
+# T69: tools/sm750-mouse.c plus its root wrapper tools/sm750-mouse.sh, the
+# synthetic pointer installed as /usr/local/sbin/sm750-mouse (ROOT-ACTIONS.md
+# section 3.20). The helper exists so the per-frame cost can be measured with
+# a known pointer workload instead of a human at a real mouse; the root
+# allowlist it needs is only tolerable while the uinput device it creates is
+# a relative pointer and cannot emit a key or a button. The gate pins the
+# capability set to EV_REL/EV_SYN with REL_X/REL_Y, the 1..300 s and 1..250 Hz
+# clamps, the destroy path on both the normal and the signal exit, and a
+# wrapper that checks root before it looks at an argument and resolves the
+# binary from its own directory. Source-level, with five planted controls; it
+# is invoked from here, so the documented count of 18 `make check` recipe
+# commands is unchanged.
+./tests/check-mouse-helper.sh
+
 echo "DRM mode policy checks passed ($guard_count runtime-guard assertions, $control_count planted controls)"

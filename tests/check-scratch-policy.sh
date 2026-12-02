@@ -56,6 +56,7 @@ scripts=(
 	tests/check-format-switch.sh
 	tests/check-color-correction.sh
 	tests/check-param-helper.sh
+	tests/check-mouse-helper.sh
 	tools/benchmark-staging.sh
 	tools/sm750-crc-cycle.sh
 	tools/sm750-pmtest.sh

@@ -6124,3 +6124,37 @@ Operational note for the measurement itself: the gates must not be run in
 parallel, they share scratch paths. One parallel `check-drm-policy.sh` run
 failed its headless-helper pristine control and passed standalone and in an
 isolated rerun.
+
+### 2026-12-02T08:30Z | orchestrator | a synthetic pointer for measuring the present cost, and why libinput ignores it
+
+The per-frame cost of this driver is only visible under pointer motion, and a
+human at a mouse cannot hold a rate or repeat a path. `tools/sm750-mouse.c` and
+`tools/sm750-mouse.sh` create one uinput device, move it with a fixed pattern at
+a fixed rate, and destroy it again, so a measurement run needs no operator. The
+device declares only `EV_REL` with `REL_X`/`REL_Y` and `EV_SYN`: no key, no
+button, no absolute axis, and no code path that could emit one, which the gate
+asserts by forbidding those names in the source. The grant is one allowlisted
+copy of the wrapper, documented in `docs/ROOT-ACTIONS.md` 3.20.
+
+Measured at the kernel level: `virtual pointer: /dev/input/event13`, then
+`virtual pointer removed after 3600 events` in 30.87 s, exactly the requested
+120 Hz; the 20 s run emitted 2400 events.
+
+Measured at the compositor level: nothing. With `staging_timing=Y`, a 20 s
+injection produced 2 `staging-bench` lines and moved `frames_skipped` from 168 to
+210 - the compositor kept presenting byte-identical frames, so it never saw the
+motion. The cause is udev classification, not the events: `/run/udev/data/c13:77`
+holds only `E:ID_INPUT=1`, and the parent `/run/udev/data/+input:input17` holds
+only `E:ID_INPUT=1` and `G:seat`. A device with relative axes and no button is
+not a mouse, so there is no `ID_INPUT_MOUSE`, and libinput ignores devices
+without a class tag. The remedy is one name-matched rule setting
+`ID_INPUT_MOUSE` and `ID_SEAT`, recorded in `docs/ROOT-ACTIONS.md` 3.20, with
+`uaccess` deliberately omitted because that would let any process in the session
+inject pointer motion.
+
+Also recorded: `sm750-vt show` printed `holders: 0 userspace processes hold the
+card` while `refcnt=7` and kwin_wayland held DRM master, so `holders` is not
+proof that the card is idle - `refcnt` is.
+
+Counts: 42 gate scripts, 164 payload files. No version bump: tool, gate and
+documentation only, the driver payload is byte-identical to 0.6.18.

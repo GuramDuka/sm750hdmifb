@@ -2554,3 +2554,78 @@ Source: `tools/sm750-param.sh`, 139 lines, sha256
 The gate `tests/check-param-helper.sh` pins the root check before the first
 write, the whitelist without a wildcard, the per-name value validation, the
 read-back inside the writing function, and six planted controls.
+
+### 3.20 `/usr/local/sbin/sm750-mouse` (synthetic pointer motion, proposed)
+
+The per-frame cost of the SM750 driver is measured under pointer motion, and
+a human at a real mouse cannot hold a known rate or a repeatable path. This
+helper creates one uinput device, moves the pointer with a fixed pattern and
+destroys the device again, so a measurement run needs no human and no seat.
+
+The grant is deliberately narrow: the device declares only `EV_REL` with
+`REL_X`/`REL_Y` and `EV_SYN`. There is no key, button, absolute or LED
+capability and no code path that could emit one, so the helper cannot type and
+cannot click. It can move the pointer and nothing else. The wrapper refuses a
+non-root caller before it reads an argument, and it carries nothing but the
+three documented options through.
+
+Install (must be root), from the repository root:
+
+```sh
+sudo install -m 0755 -o root -g root tools/sm750-mouse.sh /usr/local/sbin/sm750-mouse
+sudo install -D -m 0755 -o root -g root tools/sm750-mouse /usr/local/lib/sm750hdmifb/sm750-mouse
+```
+
+Add one line to the allowlist:
+
+```
+coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mouse
+```
+
+Then:
+
+```sh
+sudo -n /usr/local/sbin/sm750-mouse
+sudo -n /usr/local/sbin/sm750-mouse --seconds 60 --rate 120 --pattern circle
+sudo -n /usr/local/sbin/sm750-mouse --seconds 20 --rate 60 --pattern sweep
+```
+
+#### If libinput ignores the device
+
+A device that declares `REL_X`/`REL_Y` and no button is classified as generic
+input, not as a mouse: udev reports only `E:ID_INPUT=1` and `G:seat`, with no
+`ID_INPUT_MOUSE` and no `ID_SEAT`, and libinput then ignores the device, so the
+compositor never sees the motion. This is measured behaviour on this host, not a
+defect of the helper - the kernel-side capability set is correct and the events
+are emitted at the requested rate.
+
+To let the compositor use it, add one rule (root), reload, and re-run:
+
+```sh
+sudo tee /etc/udev/rules.d/99-sm750-probe-pointer.rules >/dev/null <<'RULE'
+SUBSYSTEM=="input", ATTRS{name}=="sm750 probe pointer", ENV{ID_INPUT_MOUSE}="1", ENV{ID_SEAT}="seat0"
+RULE
+sudo udevadm control --reload-rules
+```
+
+The rule sets the class and the seat but deliberately does NOT add `uaccess`:
+with `uaccess` any process in the logged-in session could inject pointer motion,
+which is a worse trade than a measurement helper that needs a root grant.
+
+The wrapper resolves the compiled helper next to itself first (so
+`tools/sm750-mouse.sh` runs the `tools/sm750-mouse` build), and falls back to
+`/usr/local/lib/sm750hdmifb/sm750-mouse` when the sibling is the wrapper
+itself, which is the installed layout. It prints only what the helper prints:
+the node it created and the removal line with the number of steps emitted.
+`--seconds` defaults to 30 and clamps to 1..300, `--rate` defaults to 120 Hz
+and clamps to 1..250, `--pattern` is `circle` (default), `sweep` or `jitter`.
+Exit codes: 0 the motion completed, 1 the wrapper was not root, 2 bad usage,
+3 `/dev/uinput` could not be opened, 4 a uinput ioctl failed. On SIGINT,
+SIGTERM, SIGQUIT and on normal completion the device is destroyed and the node
+closed, so a stopped run leaves no virtual input device behind.
+
+Source: `tools/sm750-mouse.c` and `tools/sm750-mouse.sh`. The gate
+`tests/check-mouse-helper.sh` pins the pointer-only capability set, the two
+clamps, the destroy path on the normal and the signal exit, the root check
+before the first argument, the `$(dirname "$0")` binary resolution, and the
+build and ignore wiring, with five planted controls.

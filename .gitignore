@@ -16,6 +16,7 @@ modules.order
 /tests/test-scale-optimizations
 /tools/staging-pattern
 /tools/sm750-smi
+/tools/sm750-mouse
 __pycache__/
 
 # Editor and desktop files
