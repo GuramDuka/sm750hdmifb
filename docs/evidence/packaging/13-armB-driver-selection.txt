@@ -1,0 +1,161 @@
+Evidence: Arm B driver selection under the session environment; module rebuilt from
+HEAD with cursor_us in the staging-bench format
+Date: 2026-12-02. Actor: gem-devops subagent, parent task T5 arm B (HEAD 54b4662,
+branch main). Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64, device /dev/dri/card0
+(126f:0750). No plasmalogin or session service restart, no chvt, no seat/VT/logind
+change, no other-uid process touched, no module unload, no sleep.
+Scratch: /mega/tmp/sm750/t5/prove/.
+
+Environment under test: the two variables the compositor session inherits,
+per docs/evidence/packaging/12-armB-selector.txt:
+  LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+  LD_LIBRARY_PATH=/usr/local/cuda/lib64
+Earlier result (12-armB-selector.txt): the private libEGL cannot beat the stock
+soname because dri_gbm.so maps /lib64/libgallium-25.3.6.so first; only the
+LD_PRELOAD of the private libgallium makes EGL_DRIVER=sm750hdmidrm win.
+
+1. Probe run A - LD_PRELOAD only, clean environment
+
+  cmd: env -i PATH=/usr/bin:/bin HOME=/home/coder \
+         LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so \
+         python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+  exit: 0
+  output (verbatim, probe-preload-only.txt):
+    pci id for fd 4: 126f:0750, driver (null)
+    pci id for fd 5: 126f:0750, driver (null)
+    EGL_VERSION: 1.5
+    EGL_DRIVER: sm750hdmidrm
+    EGL_CONFIG: ok
+    EGL_CURRENT: ok
+    GL_ERROR: 0
+    GL_VENDOR: Mesa
+    GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+    GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+    RESULT: PASS
+
+2. Probe run B - same plus LD_LIBRARY_PATH=/usr/local/cuda/lib64
+
+  cmd: env -i PATH=/usr/bin:/bin HOME=/home/coder \
+         LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so \
+         LD_LIBRARY_PATH=/usr/local/cuda/lib64 \
+         python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+  exit: 0
+  output (verbatim, probe-preload-cuda.txt):
+    pci id for fd 4: 126f:0750, driver (null)
+    pci id for fd 5: 126f:0750, driver (null)
+    EGL_VERSION: 1.5
+    EGL_DRIVER: sm750hdmidrm
+    EGL_CONFIG: ok
+    EGL_CURRENT: ok
+    GL_ERROR: 0
+    GL_VENDOR: Mesa
+    GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+    GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+    RESULT: PASS
+
+  Both runs identical: EGL_DRIVER sm750hdmidrm, GL_ERROR 0, exit 0. Adding
+  LD_LIBRARY_PATH=/usr/local/cuda/lib64 changes nothing for driver selection.
+
+3. What this proves and what it does not
+
+  Proven: a NEW process started with exactly these two variables plus a clean
+  PATH/HOME resolves EGL_DRIVER=sm750hdmidrm through the preloaded private
+  libgallium, and that driver opens the SM750 and makes a current GL context
+  (GL_ERROR 0, RESULT: PASS). LD_LIBRARY_PATH=/usr/local/cuda/lib64 does not
+  disturb that selection.
+
+  NOT proven: what the already-running kwin_wayland resolved. The probe
+  measures a fresh process, not the live compositor; kwin (pid 2341874, uid
+  duka) is another user's process and its /proc/<pid>/environ was not read.
+  The only proof for kwin is a compositor-side read by the owner (for example
+  the EGL driver name and GL_RENDERER kwin reports at startup); the file
+  ~/.config/environment.d/90-sm750-mesa.conf belongs to that account and was
+  not read here.
+
+4. Module before rebuild (running instance and on-disk artifact)
+
+  /sys/module/sm750hdmidrm/version   0.6.20
+  /sys/module/sm750hdmidrm/srcversion E297416802CDA0427EF5E0C
+  /sys/module/sm750hdmidrm/refcnt    7   (lsmod: sm750hdmidrm 233472 7)
+  /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+    83028 B, sha256 b7f4c40cfc000ea20781bd32f62eaa96c8d844159a9239803fa2be97d6cde25f
+  xzcat ... | strings | grep -F cursor_us -> no match (exit 1)
+  dmesg, last staging-bench line, pre-rebuild:
+    [34385.777218] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16
+    frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6429 flip_us=9892
+    ok=1 rows_total=1080 rows_copied=80
+  No cursor_us. HEAD commit 54b4662 contains 3037ec7, which appends
+  cursor_us=%llu at src/sm750_drm.c:2962; Version stayed 0.6.20 across that
+  commit, so the installed 0.6.20 carrier and DKMS module predate it
+  (/usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c had zero occurrences).
+
+5. Packaging change and build
+
+  Both specs bumped Release 1 -> 2 (Version unchanged 0.6.20) with a
+  changelog entry saying the carrier now matches HEAD 54b4662 whose
+  staging-bench line appends cursor_us; release 1 shipped the pre-3037ec7
+  tree; no source change relative to git.
+  Rootless rpmbuild from the tree (docs/PACKAGING-RPM.md section 3):
+    sm750hdmifb-0.6.20-2.fc43.noarch.rpm       165069 B
+    sm750hdmifb-tools-0.6.20-2.fc43.x86_64.rpm 32116 B
+  Rootless module build from that tarball with
+  `make KDIR=/usr/src/kernels/7.3.5-100.fc43.x86_64 all` (exit 0) produced
+  src/sm750hdmidrm.ko 2638576 B whose strings contain the full format string
+  ending rows_copied=%llu cursor_us=%llu: HEAD source yields the field.
+
+6. Install rounds
+
+  Round 1, `sudo -n /usr/local/sbin/sm750-pkg install` (exit 0): installed the
+  -2 packages, but DKMS answered "Module sm750hdmifb/0.6.20 already built for
+  kernel ..." for every kernel and re-installed the cached pre-cursor .ko; the
+  7.3.5 .ko.xz stayed byte-identical (83028 B, sha256 b7f4c40c...) and grep for
+  cursor_us stayed empty. The version-keyed DKMS cache, not the RPM, decided.
+
+  Fix, same allowlisted helper (dkms force for 0.6.20 is not in the sudoers
+  allowlist; only 0.6.0/0.6.1 are):
+    sudo -n /usr/local/sbin/sm750-pkg remove   -> exit 0
+      (%preun ran dkms remove --all; dkms status then listed no sm750hdmifb)
+    sudo -n /usr/local/sbin/sm750-pkg install  -> exit 0
+      per kernel: "Building module(s).... done." then
+      "Installing /lib/modules/<k>/extra/sm750hdmidrm.ko.xz"
+  rpm -q: sm750hdmifb-0.6.20-2.fc43.noarch, sm750hdmifb-tools-0.6.20-2.fc43.x86_64
+  dkms status: sm750hdmifb/0.6.20 installed for 7.2.15, 7.3.3, 7.3.4, 7.3.5.
+  Logs: before-install.txt, install.log, remove.log, install2.log,
+  after-install2.txt under /mega/tmp/sm750/t5/prove/.
+
+7. Module after rebuild (artifact on disk; running instance untouched)
+
+  /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+    83100 B, sha256 0cfc70f415de7e751ee26a02ce8602969c56a5b1569fb36ed5b61c5eb9cb5f5d
+    mtime 2026-12-02 17:40:53 +0300
+  decompressed copy /mega/tmp/sm750/t5/prove/sm750hdmidrm-0.6.20-2-7.3.5.ko
+    456501 B, sha256 7c35aee1bc39cc75a29114172320b3a8ad642f74e68645cdff1a25a475b79302
+  xzcat ... | strings | grep -F cursor_us -> match (exit 0), verbatim:
+    [drm] staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u
+    upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu
+    cursor_us=%llu
+  All four installed kernels carry it (strings count 1 each):
+    7.2.15 672944227fb777b25c5a13b1292acbe15e468edbe16c060ac24e3a9e4fff93ca
+    7.3.3  517523afa938433cef924ea8e47300188df9ee6b76148101e850378a96dbf521
+    7.3.4  b37752fd62eb7839249083026650a39d05d9c779b1ca9a10252cc3aca95a8989
+    7.3.5  0cfc70f415de7e751ee26a02ce8602969c56a5b1569fb36ed5b61c5eb9cb5f5d
+
+  No reload was attempted. refcnt stayed 7, srcversion stayed
+  E297416802CDA0427EF5E0C and the loaded version stayed 0.6.20, so the running
+  instance is still the old image; the dmesg staging-bench line will carry
+  cursor_us only after the module is reloaded into a kernel without holders.
+
+8. Owner-only remainder
+
+  kwin holds card0 (refcnt 7), so the reload needs the compositor session
+  stopped, which only the owner may do. After the session ends so that no
+  process holds /dev/dri/card0:
+
+    sudo -n /usr/local/sbin/sm750-vt off
+    sudo -n /usr/local/sbin/sm750-vt on
+
+  'off' unbinds fbcon and PCI 0000:01:00.0, runs modprobe -r, then modprobe
+  (loading the new .ko.xz), waits for re-probe and refcnt 0, and re-binds
+  fbcon; it refuses while any userspace process holds the card. It is the
+  documented route from docs/ROOT-ACTIONS.md row 11; a 2026-11-26 hot reload
+  wedged the module (A65), which is why the holder check matters.

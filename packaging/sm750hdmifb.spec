@@ -24,7 +24,7 @@
 
 Name:           sm750hdmifb
 Version:        0.6.20
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -359,6 +359,12 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Wed Dec 02 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-2
+- Rebuild carrier at release 2: the shipped source tree now matches HEAD
+  54b4662, whose staging-bench line appends cursor_us (commit 3037ec7).
+  Release 1 shipped the pre-3037ec7 tree, so a DKMS rebuild for
+  7.3.5-100.fc43 kept the older format string. No source change relative
+  to git; only the packaged tree and the release number move.
 * Wed Dec 02 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-1
 - Release 0.6.20: add the cursor_debug module parameter, off by default,
   which logs the cursor plane state on each changed atomic check and
