@@ -1,0 +1,134 @@
+sm750-smi --set and parameter domains
+host 7.3.5-100.fc43.x86_64, uid 1005, 2026-12-02T15:55:55Z
+
+$ ./tools/sm750-smi --list-fields
+name                        Driver name                                                       read-only  source: sysfs device uevent DRIVER (fallback: driver symlink)
+driver_version              Driver version from the module                                    read-only  source: sysfs /sys/module/sm750hdmidrm/version
+srcversion                  Build srcversion of the loaded module                             read-only  source: sysfs /sys/module/sm750hdmidrm/srcversion
+bus_id                      PCI bus id (domain:bus:slot.function)                             read-only  source: sysfs device uevent PCI_SLOT_NAME
+pci.device_id               PCI vendor:device id                                              read-only  source: sysfs device/{vendor,device}
+pci.subsystem_id            PCI subsystem vendor:device id                                    read-only  source: sysfs device/{subsystem_vendor,subsystem_device}
+pci.revision                PCI revision id                                                   read-only  source: sysfs device/revision
+memory.total                Total VRAM in bytes                                               read-only  source: sysfs device/mem_info_vram_total or device/vram_total_bytes
+memory.used                 VRAM in use in bytes                                              read-only  source: sysfs device/mem_info_vram_used or device/vram_used_bytes
+memory.free                 VRAM not in use in bytes                                          read-only  source: derived: memory.total - memory.used
+display.connector           Active connector name                                             read-only  source: sysfs class/drm/cardN-*/status ordering
+display.connected           Connector connection state                                        read-only  source: sysfs class/drm/cardN-*/status
+display.mode                Active mode geometry WxH                                          read-only  source: sysfs device/active_mode or cardN-*/modes first line
+display.refresh_hz          Active refresh rate in Hz                                         read-only  source: sysfs device/active_mode_refresh_hz or libdrm mode timings
+display.pixel_clock_khz     Active pixel clock in kHz                                         read-only  source: sysfs device/active_mode_pixel_clock_khz or libdrm mode clock
+display.hpd                 HPD line state                                                    read-only  source: sysfs device/hpd
+display.rxsense             Receiver sense line state                                         read-only  source: sysfs device/rxsense
+display.link                Link state                                                        read-only  source: sysfs device/link_state
+crtc.index                  Active CRTC index                                                 read-only  source: sysfs device/active_crtc or libdrm encoder CRTC
+vblank.count                Vblank sequence of the active CRTC                                read-only  source: sysfs device/vblank_count or libdrm drmCrtcGetSequence
+crc.support                 Scanout CRC availability                                          read-only  source: sysfs device/crc_supported or debugfs crtc-N/crc/control
+test_pattern                test_pattern module parameter                                     writable   source: sysfs /sys/module/sm750hdmidrm/parameters/test_pattern
+test_pattern_period_ms      test_pattern_period_ms module parameter                           writable   source: sysfs .../parameters/test_pattern_period_ms
+test_pattern_anim_ms        test_pattern_anim_ms module parameter                             writable   source: sysfs .../parameters/test_pattern_anim_ms
+processes.count             Processes holding the card node                                   read-only  source: scan of <proc>/<pid>/fd matched against the card node
+power.runtime_status        PCI runtime power status                                          read-only  source: sysfs device/power/runtime_status
+module_loaded               Whether sm750hdmidrm is loaded                                    read-only  source: presence of sysfs /sys/module/sm750hdmidrm
+
+Settable module parameters (mode 0644; --set NAME=VALUE):
+  NAME                       ACCESS    TYPE   DEFAULT           DOMAIN                                                           src=SOURCE
+  a65_trace                  writable  bool   0                 0|1                                                              src=src/sm750_drm.c:426
+  a65_watchdog_ms            writable  uint   8000              0 (disabled) or 1000..120000 ms                                  src=src/sm750_drm.c:437
+  color_brightness           writable  int    0                 -100..100                                                        src=src/sm750_drm.c:347
+  color_contrast             writable  int    0                 -100..100                                                        src=src/sm750_drm.c:349
+  color_gain_blue            writable  int    100               50..150                                                          src=src/sm750_drm.c:355
+  color_gain_green           writable  int    100               50..150                                                          src=src/sm750_drm.c:353
+  color_gain_red             writable  int    100               50..150                                                          src=src/sm750_drm.c:351
+  crc_window_bytes           writable  uint   262144            4096..4294967295 bytes, rounded down to 4, clamped to the frame  src=src/sm750_drm.c:380
+  cursor_debug               writable  bool   0                 0|1                                                              src=src/sm750_drm.c:366
+  dither_green_gain          writable  int    100               0..100                                                           src=src/sm750_drm.c:357
+  dma_batch_rows             writable  uint   16                1..128 rows (driver clamps)                                      src=src/sm750_drm.c:371
+  panel_gamma                writable  bool   0                 0|1 (read back as N|Y)                                           src=src/sm750_drm.c:360
+  scanout_format             writable  string rgb565-bbdither   xrgb8888|rgb565|rgb565-bbdither (alias rgb565-dither)            src=src/sm750_drm.c:344
+  staging_timing             writable  bool   0                 0|1                                                              src=src/sm750_drm.c:372
+  test_pattern               writable  string auto              off|auto|always (parsed at probe; a write takes effect on reload) src=src/sm750_drm.c:473
+  test_pattern_anim_ms       writable  uint   40                0 (disabled) or 10..1000 ms                                      src=src/sm750_drm.c:475
+  test_pattern_period_ms     writable  uint   5000              0 (static) or 500..600000 ms                                     src=src/sm750_drm.c:474
+
+$ ./tools/sm750-smi --set color_brightness=10
+sm750-smi: /sys/module/sm750hdmidrm/parameters/color_brightness: cannot write: Permission denied (EACCES)
+sm750-smi: --set color_brightness=10: nothing written
+exit=1
+
+$ ./tools/sm750-smi --set color_brightness=500
+sm750-smi: --set color_brightness=500: 500 is outside -100..100
+sm750-smi: nothing written to /sys/module/sm750hdmidrm/parameters/color_brightness
+exit=1
+
+$ ./tools/sm750-smi --set nosuch_param=1
+sm750-smi: no module parameter 'nosuch_param' in /sys/module/sm750hdmidrm/parameters
+exit=1
+
+$ ./tools/sm750-smi --set test_pattern=always --query=memory.total
+sm750-smi: /sys/module/sm750hdmidrm/parameters/test_pattern: cannot write: Permission denied (EACCES)
+sm750-smi: --set test_pattern=always: nothing written
+16777216
+exit=1
+
+$ ./tools/sm750-smi   # module parameters section of the default view
+Module parameters (/sys/module/sm750hdmidrm/parameters):
+  NAME                         VALUE                ACCESS       DOMAIN
+  a65_trace                    N                    [writable]   0|1
+  a65_watchdog_ms              8000                 [writable]   0 (disabled) or 1000..120000 ms
+  async_updates                Y                    [read-only]  -
+  backbuffer_staging           Y                    [read-only]  -
+  color_brightness             0                    [writable]   -100..100
+  color_contrast               0                    [writable]   -100..100
+  color_gain_blue              100                  [writable]   50..150
+  color_gain_green             100                  [writable]   50..150
+  color_gain_red               100                  [writable]   50..150
+  crc_window_bytes             262144               [writable]   4096..4294967295 bytes, rounded down to 4, clamped to the frame
+  cursor_debug                 N                    [writable]   0|1
+  disable_dma                  N                    [read-only]  -
+  disable_hardware_cursor      N                    [read-only]  -
+  dither_green_gain            100                  [writable]   0..100
+  dma_batch_rows               16                   [writable]   1..128 rows (driver clamps)
+  double_shadow                N                    [read-only]  -
+  dvo_clock_phase              -1                   [read-only]  -
+  edid_only                    Y                    [read-only]  -
+  enable_dma                   N                    [read-only]  -
+  panel_gamma                  N                    [writable]   0|1 (read back as N|Y)
+  preferred_height             0                    [read-only]  -
+  preferred_refresh            0                    [read-only]  -
+  preferred_width              0                    [read-only]  -
+  scanout_format               rgb565-bbdither      [writable]   xrgb8888|rgb565|rgb565-bbdither (alias rgb565-dither)
+  shadow_dma_min_bytes         4096                 [read-only]  -
+  sharpen                      N                    [read-only]  -
+  sii9024_clean_init           N                    [read-only]  -
+  sii9024_dvi                  N                    [read-only]  -
+  sii9024_falling_edge         N                    [read-only]  -
+  sii9024_force_black          N                    [read-only]  -
+  sii9024_force_termination    N                    [read-only]  -
+  sii9024_no_termination       N                    [read-only]  -
+  sii9024_rom_exact            N                    [read-only]  -
+  sii9024_rom_hdmi             N                    [read-only]  -
+  sii9024_scl                  12                   [read-only]  -
+  sii9024_sda                  13                   [read-only]  -
+  sii9024_tpi_totals           Y                    [read-only]  -
+  softscale_wide               N                    [read-only]  -
+  staging_timing               N                    [writable]   0|1
+  test_pattern                 auto                 [writable]   off|auto|always (parsed at probe; a write takes effect on reload)
+  test_pattern_anim_ms         40                   [writable]   0 (disabled) or 10..1000 ms
+  test_pattern_period_ms       5000                 [writable]   0 (static) or 500..600000 ms
+  to change one: sm750-smi --set NAME=VALUE (see --list-fields)
+
+exit=0
+
+$ ./tests/check-sm750-smi.sh
+planted control 'set-skips-domain-check' rejected: color_gain_red=20 written past the 50..150 domain (exit 0)
+planted control 'set-does-not-write' rejected: --set alpha_param=2 exited 0 and left ''
+sm750-smi checks passed (27 fields, 16 fixtures, 9 planted controls)
+exit=0
+
+$ ./tests/audit-release.sh
+Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt
+exit=0
+
+$ make check   # stops in tests/check-console-blank.sh, a foreign in-progress A79 edit
+26:Console blank: the diagnostic does not state the KD_GRAPHICS precondition
+make check exit=2 (check-console-blank.sh only; the other recipe commands pass)

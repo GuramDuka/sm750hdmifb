@@ -1404,7 +1404,99 @@ static int find_field(const char *name)
 /* ------------------------------------------------------------------ */
 
 #define SMI_PARAM_MAX     256
-#define SMI_PARAM_HELPER  "/usr/local/sbin/sm750-param"
+
+/*
+ * Writable module parameters and their domains, taken from src/, not from
+ * memory.  Each row cites the module_param/module_param_cb declaration; the
+ * setter or clamp named by the domain comment is what enforces it:
+ *   src/sm750_drm.c:6306 sm750_color_param_set  -> -ERANGE outside min..max
+ *   src/sm750_drm.c:6355 sm750_scanout_format_parse -> -EINVAL on a bad name
+ *   src/sm750_drm.c:6333 sm750_panel_gamma_set + plain bool params -> kstrtobool
+ *   src/sm750_drm.c:4579/4600 and the clamp sites below clamp a uint instead
+ *   of rejecting it; --set refuses what the driver would only clamp, so the
+ *   printed domain is the effective one and a typo never becomes a boundary.
+ * A parameter absent from this table stays settable when its file mode allows
+ * a write, but its domain is reported as unknown and not validated: inventing
+ * a domain the source does not enforce would be worse than saying so.
+ */
+enum param_domain_kind {
+	PD_BOOL,
+	PD_ENUM,
+	PD_RANGE,
+};
+
+struct param_domain {
+	const char *name;
+	const char *type;
+	const char *dflt;
+	const char *domain;
+	const char *src;
+	enum param_domain_kind kind;
+	long long min;
+	long long max;
+	int zero_ok;		/* PD_RANGE: 0 is a documented value */
+	const char *const *values;
+};
+
+static const char *const scanout_format_values[] = {
+	"xrgb8888", "rgb565", "rgb565-bbdither", "rgb565-dither", NULL,
+};
+
+static const char *const test_pattern_values[] = {
+	"off", "auto", "always", NULL,
+};
+
+static const struct param_domain param_domains[] = {
+	{ "a65_trace", "bool", "0", "0|1", "src/sm750_drm.c:426",
+	  PD_BOOL, 0, 0, 0, NULL },
+	{ "a65_watchdog_ms", "uint", "8000", "0 (disabled) or 1000..120000 ms",
+	  "src/sm750_drm.c:437", PD_RANGE, 1000, 120000, 1, NULL },
+	{ "color_brightness", "int", "0", "-100..100",
+	  "src/sm750_drm.c:347", PD_RANGE, -100, 100, 0, NULL },
+	{ "color_contrast", "int", "0", "-100..100",
+	  "src/sm750_drm.c:349", PD_RANGE, -100, 100, 0, NULL },
+	{ "color_gain_blue", "int", "100", "50..150",
+	  "src/sm750_drm.c:355", PD_RANGE, 50, 150, 0, NULL },
+	{ "color_gain_green", "int", "100", "50..150",
+	  "src/sm750_drm.c:353", PD_RANGE, 50, 150, 0, NULL },
+	{ "color_gain_red", "int", "100", "50..150",
+	  "src/sm750_drm.c:351", PD_RANGE, 50, 150, 0, NULL },
+	{ "crc_window_bytes", "uint", "262144",
+	  "4096..4294967295 bytes, rounded down to 4, clamped to the frame",
+	  "src/sm750_drm.c:380", PD_RANGE, 4096, 4294967295LL, 0, NULL },
+	{ "cursor_debug", "bool", "0", "0|1",
+	  "src/sm750_drm.c:366", PD_BOOL, 0, 0, 0, NULL },
+	{ "dither_green_gain", "int", "100", "0..100",
+	  "src/sm750_drm.c:357", PD_RANGE, 0, 100, 0, NULL },
+	{ "dma_batch_rows", "uint", "16", "1..128 rows (driver clamps)",
+	  "src/sm750_drm.c:371", PD_RANGE, 1, 128, 0, NULL },
+	{ "panel_gamma", "bool", "0", "0|1 (read back as N|Y)",
+	  "src/sm750_drm.c:360", PD_BOOL, 0, 0, 0, NULL },
+	{ "scanout_format", "string", "rgb565-bbdither",
+	  "xrgb8888|rgb565|rgb565-bbdither (alias rgb565-dither)",
+	  "src/sm750_drm.c:344", PD_ENUM, 0, 0, 0, scanout_format_values },
+	{ "staging_timing", "bool", "0", "0|1",
+	  "src/sm750_drm.c:372", PD_BOOL, 0, 0, 0, NULL },
+	{ "test_pattern", "string", "auto",
+	  "off|auto|always (parsed at probe; a write takes effect on reload)",
+	  "src/sm750_drm.c:473", PD_ENUM, 0, 0, 0, test_pattern_values },
+	{ "test_pattern_anim_ms", "uint", "40", "0 (disabled) or 10..1000 ms",
+	  "src/sm750_drm.c:475", PD_RANGE, 10, 1000, 1, NULL },
+	{ "test_pattern_period_ms", "uint", "5000",
+	  "0 (static) or 500..600000 ms",
+	  "src/sm750_drm.c:474", PD_RANGE, 500, 600000, 1, NULL },
+};
+
+#define PARAM_DOMAIN_COUNT (sizeof(param_domains) / sizeof(param_domains[0]))
+
+static const struct param_domain *param_domain_find(const char *name)
+{
+	for (size_t i = 0; i < PARAM_DOMAIN_COUNT; i++) {
+		if (strcmp(param_domains[i].name, name) == 0)
+			return &param_domains[i];
+	}
+	return NULL;
+}
 
 struct param_row {
 	char name[256];
@@ -1506,31 +1598,225 @@ static void print_params(struct smi_ctx *c)
 		printf("  (the parameter directory is empty)\n");
 		return;
 	}
-	printf("  %-28s %-20s %s\n", "NAME", "VALUE", "ACCESS");
-	for (int i = 0; i < n; i++)
-		printf("  %-28s %-20s %s\n", rows[i].name, rows[i].value,
-		       param_state(rows[i].writable));
-	printf("  to change one: sudo -n %s set <name> <value>\n",
-	       SMI_PARAM_HELPER);
+	printf("  %-28s %-20s %-12s %s\n", "NAME", "VALUE", "ACCESS",
+	       "DOMAIN");
+	for (int i = 0; i < n; i++) {
+		const struct param_domain *d = param_domain_find(rows[i].name);
+		const char *domain;
+
+		if (rows[i].writable > 0)
+			domain = d != NULL ? d->domain : "(unknown)";
+		else
+			domain = "-";
+		printf("  %-28s %-20s %-12s %s\n", rows[i].name, rows[i].value,
+		       param_state(rows[i].writable), domain);
+	}
+	printf("  to change one: %s --set NAME=VALUE (see --list-fields)\n",
+	       SMI_TOOL_NAME);
 }
 
 /*
- * Refuse a parameter write.  This tool is unprivileged by design: the one
- * narrow root grant on this host is the sm750-param helper, and giving the
- * monitoring tool root would widen that grant for no benefit.
+ * Name the errno a parameter write can return, so an unprivileged refusal
+ * reads as EACCES (Permission denied) and not just as prose.  The driver
+ * setter can also answer EINVAL/ERANGE for a bad value, EOPNOTSUPP when the
+ * live path cannot switch scanout format, ENOSPC when there is no room, and
+ * ENODEV when the device is gone.
  */
-static int refuse_param_set(const char *dir, const char *name)
+static const char *errno_name(int err)
 {
-	char path[SMI_PATH_MAX];
+	switch (err) {
+	case EACCES: return "EACCES";
+	case EPERM: return "EPERM";
+	case EINVAL: return "EINVAL";
+	case ERANGE: return "ERANGE";
+	case ENOSPC: return "ENOSPC";
+	case ENODEV: return "ENODEV";
+	case EOPNOTSUPP: return "EOPNOTSUPP";
+	case EBUSY: return "EBUSY";
+	case EIO: return "EIO";
+	default: return NULL;
+	}
+}
 
-	/* The tool must never open a parameter for writing. */
-	if (join2(path, sizeof(path), dir, name) == 0)
-		fprintf(stderr, "%s: %s is not writable by this tool\n",
+/*
+ * Reject a value outside the domain printed by --list-fields before the file
+ * is opened.  PD_RANGE takes strtoll base 0 because the driver setters parse
+ * with kstrtoint/kstrtouint base 0, so 0x10 means sixteen there too.
+ */
+static int param_domain_check(const struct param_domain *d, const char *value,
+			      char *why, size_t cap)
+{
+	if (d->kind == PD_BOOL) {
+		if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) {
+			snprintf(why, cap, "expected 0|1, got '%s'", value);
+			return -1;
+		}
+		return 0;
+	}
+	if (d->kind == PD_ENUM) {
+		for (int i = 0; d->values[i] != NULL; i++) {
+			if (strcmp(value, d->values[i]) == 0)
+				return 0;
+		}
+		snprintf(why, cap, "expected %s, got '%s'", d->domain, value);
+		return -1;
+	}
+	{
+		char *end = NULL;
+		long long v;
+
+		errno = 0;
+		v = strtoll(value, &end, 0);
+		if (end == value || *end != '\0' || errno == ERANGE) {
+			snprintf(why, cap, "expected an integer in %s, got '%s'",
+				 d->domain, value);
+			return -1;
+		}
+		if ((d->zero_ok && v == 0) || (v >= d->min && v <= d->max))
+			return 0;
+		snprintf(why, cap, "%lld is outside %s", v, d->domain);
+		return -1;
+	}
+}
+
+/*
+ * Write one parameter file directly.  No helper, no shell, no new dependency:
+ * the path is /sys/module/<module>/parameters/<name> and the value goes in a
+ * single write(2), which is what the module_param store methods expect.  The
+ * mode bits are checked first so a read-only parameter fails with a message
+ * rather than a write the kernel would have to reject.
+ */
+static int write_param(const char *dir, const char *name, const char *value,
+		       int writable)
+{
+	const struct param_domain *d;
+	char path[SMI_PATH_MAX];
+	char why[SMI_VALUE_MAX];
+	size_t len = strlen(value);
+	ssize_t n;
+	int fd;
+
+	if (join2(path, sizeof(path), dir, name) != 0) {
+		fprintf(stderr, "%s: parameter path is too long\n",
+			SMI_TOOL_NAME);
+		return -1;
+	}
+	if (writable < 0) {
+		fprintf(stderr, "%s: %s: cannot read the file mode\n",
 			SMI_TOOL_NAME, path);
-	fprintf(stderr,
-		"%s: to set a parameter, run: sudo -n %s set %s <value>\n",
-		SMI_TOOL_NAME, SMI_PARAM_HELPER, name);
-	return SMI_ERR;
+		fprintf(stderr, "%s: --set %s=%s: nothing written\n",
+			SMI_TOOL_NAME, name, value);
+		return -1;
+	}
+	if (!writable) {
+		fprintf(stderr,
+			"%s: %s: not writable: the file mode refuses a write (EACCES)\n",
+			SMI_TOOL_NAME, path);
+		fprintf(stderr,
+			"%s: --set %s=%s: nothing written; --list-fields shows which parameters are writable\n",
+			SMI_TOOL_NAME, name, value);
+		return -1;
+	}
+	d = param_domain_find(name);
+	if (d != NULL && param_domain_check(d, value, why, sizeof(why)) != 0) {
+		fprintf(stderr, "%s: --set %s=%s: %s\n", SMI_TOOL_NAME, name,
+			value, why);
+		fprintf(stderr, "%s: nothing written to %s\n", SMI_TOOL_NAME,
+			path);
+		return -1;
+	}
+	/*
+	 * O_TRUNC keeps a plain file (the test fixture) from retaining the tail
+	 * of a shorter value; sysfs ignores it, as the shell's ">" does.
+	 */
+	fd = open(path, O_WRONLY | O_TRUNC);
+	if (fd < 0) {
+		int e = errno;
+		const char *nm = errno_name(e);
+
+		fprintf(stderr, "%s: %s: cannot write: %s", SMI_TOOL_NAME, path,
+			strerror(e));
+		if (nm != NULL)
+			fprintf(stderr, " (%s)", nm);
+		fputc('\n', stderr);
+		fprintf(stderr, "%s: --set %s=%s: nothing written\n",
+			SMI_TOOL_NAME, name, value);
+		return -1;
+	}
+	n = write(fd, value, len);
+	if (n < 0 || (size_t)n != len) {
+		int e = n < 0 ? errno : EIO;
+		const char *nm = errno_name(e);
+
+		fprintf(stderr, "%s: %s: write failed: %s", SMI_TOOL_NAME, path,
+			n < 0 ? strerror(e) : "short write");
+		if (nm != NULL)
+			fprintf(stderr, " (%s)", nm);
+		fputc('\n', stderr);
+		close(fd);
+		fprintf(stderr, "%s: --set %s=%s: nothing written\n",
+			SMI_TOOL_NAME, name, value);
+		return -1;
+	}
+	close(fd);
+	/* Diagnostics stay off stdout so --query output remains parseable. */
+	fprintf(stderr, "%s: %s: wrote '%s'\n", SMI_TOOL_NAME, path, value);
+	return 0;
+}
+
+/*
+ * One NAME=VALUE item.  The name must already be a file in the parameter
+ * directory, so a typo can never create anything, and the value is checked
+ * against the source-derived domain before the write.
+ */
+static int apply_set(const char *dir, int n, const char *item,
+		     const struct param_row *rows)
+{
+	char name[SMI_PARAM_MAX];
+	const char *eq = strchr(item, '=');
+	size_t nlen;
+	int found = -1;
+
+	if (eq == NULL || eq == item) {
+		fprintf(stderr, "%s: --set needs NAME=VALUE, got '%s'\n",
+			SMI_TOOL_NAME, item);
+		return -1;
+	}
+	nlen = (size_t)(eq - item);
+	if (nlen >= sizeof(name)) {
+		fprintf(stderr, "%s: --set name is too long in '%s'\n",
+			SMI_TOOL_NAME, item);
+		return -1;
+	}
+	memcpy(name, item, nlen);
+	name[nlen] = '\0';
+	if (strchr(name, '/') != NULL) {
+		fprintf(stderr, "%s: --set name '%s' contains '/'\n",
+			SMI_TOOL_NAME, name);
+		return -1;
+	}
+	if (*(eq + 1) == '\0') {
+		fprintf(stderr, "%s: --set %s: empty value\n", SMI_TOOL_NAME,
+			name);
+		return -1;
+	}
+	if (n < 0) {
+		fprintf(stderr, "%s: module not loaded: %s is absent\n",
+			SMI_TOOL_NAME, dir);
+		return -1;
+	}
+	for (int i = 0; i < n; i++) {
+		if (strcmp(rows[i].name, name) == 0) {
+			found = i;
+			break;
+		}
+	}
+	if (found < 0) {
+		fprintf(stderr, "%s: no module parameter '%s' in %s\n",
+			SMI_TOOL_NAME, name, dir);
+		return -1;
+	}
+	return write_param(dir, name, eq + 1, rows[found].writable);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1778,8 +2064,9 @@ static void usage(FILE *out)
 "       the card node, or from debugfs; a value that cannot be read is shown\n"
 "       as n/a together with the reason.  The module parameters of the\n"
 "       loaded driver are enumerated from /sys/module/sm750hdmidrm/parameters\n"
-"       and listed with their current value and, for each file, whether its\n"
-"       mode bits allow a write.\n"
+"       and listed with their current value, whether its mode bits allow a\n"
+"       write, and for the writable ones the allowed values or inclusive\n"
+"       range.  --set changes a writable parameter.\n"
 "\n"
 "OPTIONS\n"
 "       --query=FIELD[,FIELD...]\n"
@@ -1790,13 +2077,22 @@ static void usage(FILE *out)
 "              Output shape.  The default for --query is csv,noheader; the\n"
 "              default device view is table.\n"
 "       --list-fields\n"
-"              List every supported field, a one-line description and its\n"
-"              data source, then exit.\n"
-"       --set NAME=VALUE\n"
-"              Check that NAME is a parameter of the loaded module, then\n"
-"              refuse: this tool never writes a parameter and never runs\n"
-"              sudo.  It names the one permitted command and exits 1.\n"
-"              One name per invocation.\n"
+"              List every supported field with a one-line description, its\n"
+"              data source and whether --set can change it, then a table of\n"
+"              the settable module parameters with type, default, allowed\n"
+"              values or inclusive range, and the source line that sets the\n"
+"              domain.\n"
+"       --set=NAME=VALUE\n"
+"              Write VALUE to /sys/module/sm750hdmidrm/parameters/NAME, a\n"
+"              direct file write: no helper, no sudo, no shell.  Repeat the\n"
+"              option, and one option may carry a comma separated list\n"
+"              (--set a=1,b=2).  The value is checked against the domain that\n"
+"              --list-fields prints before the file is opened, so an unknown,\n"
+"              read-only or out-of-domain name changes nothing and exits 1\n"
+"              with a message naming the path.  The parameter files are\n"
+"              root-owned mode 0644, so an unprivileged caller fails with\n"
+"              EACCES.  A failed write does not abort a run that also asked\n"
+"              for fields: they are printed and the exit code is 1.\n"
 "       --loop=SECONDS\n"
 "              Redraw every SECONDS seconds (minimum 1).  SIGINT exits 0.\n"
 "       --once\n"
@@ -1822,20 +2118,24 @@ static void usage(FILE *out)
 "\n"
 "EXIT STATUS\n"
 "       0  success\n"
-"       1  usage or I/O error in the tool itself\n"
+"       1  usage or I/O error in the tool itself, or a --set that was\n"
+"          rejected or failed\n"
 "       2  the card node is not accessible; the PCI-only view was printed\n"
 "       3  --strict was given and at least one requested field is unresolved\n"
 "\n"
 "FIELDS\n"
-"       Run --list-fields for the authoritative list, its descriptions and\n"
-"       the data source of each value.\n"
+"       Run --list-fields for the authoritative list, its descriptions, the\n"
+"       data source of each value, and the writable parameters with their\n"
+"       allowed values or range.\n"
 "\n"
 "EXAMPLES\n"
 "       sm750-smi\n"
 "       sm750-smi --query=driver_version,memory.total,memory.used\n"
 "       sm750-smi --query=display.mode,display.refresh_hz --format=json\n"
 "       sm750-smi --loop=2 --no-color\n"
-"       sm750-smi --set test_pattern=1\n",
+"       sm750-smi --list-fields\n"
+"       sm750-smi --set=color_brightness=10\n"
+"       sm750-smi --set test_pattern=always,cursor_debug=1\n",
 	      out);
 }
 
@@ -1999,11 +2299,13 @@ int main(int argc, char **argv)
 	int strict = 0;
 	int no_color = 0;
 	int id_given = 0;
+	int set_failed = 0;
 	int opt;
 	int rc = SMI_OK;
 	char card_buf[SMI_PATH_MAX];
 	char card_real[SMI_PATH_MAX];
-	char *set_arg = NULL;
+	const char *set_args[64];
+	int set_n = 0;
 	static struct param_row set_rows[SMI_PARAM_MAX];
 
 	memset(&ctx, 0, sizeof(ctx));
@@ -2078,13 +2380,12 @@ int main(int argc, char **argv)
 			strict = 1;
 			break;
 		case 'P':
-			if (set_arg != NULL) {
-				fprintf(stderr,
-					"%s: --set may be given once per invocation\n",
+			if (set_n >= (int)(sizeof(set_args) / sizeof(set_args[0]))) {
+				fprintf(stderr, "%s: too many --set options\n",
 					SMI_TOOL_NAME);
 				return SMI_ERR;
 			}
-			set_arg = optarg;
+			set_args[set_n++] = optarg;
 			break;
 		case 'h':
 			usage(stdout);
@@ -2111,56 +2412,87 @@ int main(int argc, char **argv)
 		}
 	}
 
+	if (list_fields && set_n > 0) {
+		fprintf(stderr,
+			"%s: --list-fields and --set cannot be combined\n",
+			SMI_TOOL_NAME);
+		return SMI_ERR;
+	}
+
 	if (list_fields) {
-		for (size_t i = 0; i < FIELD_COUNT; i++)
-			printf("%-26s  %-64s  source: %s\n", fields[i].name,
-			       fields[i].desc, fields[i].source);
+		for (size_t i = 0; i < FIELD_COUNT; i++) {
+			printf("%-26s  %-64s  %-9s  source: %s\n",
+			       fields[i].name, fields[i].desc,
+			       param_domain_find(fields[i].name) != NULL ?
+			       "writable" : "read-only",
+			       fields[i].source);
+		}
+		printf("\nSettable module parameters (mode 0644; --set NAME=VALUE):\n");
+		printf("  %-26s %-9s %-6s %-17s %-64s src=%s\n", "NAME",
+		       "ACCESS", "TYPE", "DEFAULT", "DOMAIN", "SOURCE");
+		for (size_t i = 0; i < PARAM_DOMAIN_COUNT; i++) {
+			const struct param_domain *d = &param_domains[i];
+
+			printf("  %-26s %-9s %-6s %-17s %-64s src=%s\n",
+			       d->name, "writable", d->type, d->dflt,
+			       d->domain, d->src);
+		}
 		return SMI_OK;
 	}
 
 	/*
-	 * --set only validates and refuses.  The write itself belongs to the
-	 * sm750-param helper, the single narrow root grant on this host.
+	 * --set writes the parameter file directly.  A rejected or failed write
+	 * sets set_failed but never aborts the run: a query in the same command
+	 * still prints its fields, and the exit code reports the failed write.
 	 */
-	if (set_arg != NULL) {
+	if (set_n > 0) {
 		char dir[SMI_PATH_MAX];
-		char *eq = strchr(set_arg, '=');
-		int n;
-		int found = -1;
+		int n = -1;
 
-		if (eq == NULL || eq == set_arg) {
-			fprintf(stderr, "%s: --set needs NAME=VALUE\n",
+		if (param_dir(dir, sizeof(dir), ctx.sysfs_root) != 0) {
+			fprintf(stderr, "%s: sysfs path is too long\n",
 				SMI_TOOL_NAME);
-			return SMI_ERR;
-		}
-		*eq = '\0';
-		if (strchr(set_arg, '/') != NULL) {
-			fprintf(stderr, "%s: '%s' is not a parameter name\n",
-				SMI_TOOL_NAME, set_arg);
-			return SMI_ERR;
-		}
-		if (param_dir(dir, sizeof(dir), ctx.sysfs_root) != 0)
-			return SMI_ERR;
-		n = scan_params(dir, set_rows, SMI_PARAM_MAX);
-		if (n < 0) {
-			fprintf(stderr, "%s: module not loaded (%s is absent)\n",
-				SMI_TOOL_NAME, dir);
-			return SMI_ERR;
-		}
-		for (int i = 0; i < n; i++) {
-			if (strcmp(set_rows[i].name, set_arg) == 0) {
-				found = i;
-				break;
+			set_failed = 1;
+		} else {
+			n = scan_params(dir, set_rows, SMI_PARAM_MAX);
+			for (int i = 0; i < set_n; i++) {
+				const char *item = set_args[i];
+
+				while (item != NULL) {
+					const char *comma = strchr(item, ',');
+					size_t len = comma != NULL ?
+						     (size_t)(comma - item) :
+						     strlen(item);
+					char one[SMI_VALUE_MAX];
+
+					if (len == 0) {
+						fprintf(stderr,
+							"%s: --set has an empty item in '%s'\n",
+							SMI_TOOL_NAME,
+							set_args[i]);
+						set_failed = 1;
+					} else if (len >= sizeof(one)) {
+						fprintf(stderr,
+							"%s: --set item is too long in '%s'\n",
+							SMI_TOOL_NAME,
+							set_args[i]);
+						set_failed = 1;
+					} else {
+						memcpy(one, item, len);
+						one[len] = '\0';
+						if (apply_set(dir, n, one,
+							      set_rows) != 0)
+							set_failed = 1;
+					}
+					item = comma != NULL ? comma + 1 : NULL;
+				}
 			}
 		}
-		if (found < 0) {
-			fprintf(stderr,
-				"%s: no module parameter '%s' in %s\n",
-				SMI_TOOL_NAME, set_arg, dir);
-			return SMI_ERR;
-		}
-		return refuse_param_set(dir, set_arg);
 	}
+
+	/* A --set run that asked for no fields does not render the device. */
+	if (set_n > 0 && query_n < 0 && loop == 0)
+		return set_failed ? SMI_ERR : SMI_OK;
 
 	/* Re-scan argv for --query: getopt already advanced it. */
 	for (int i = 1; i < argc; i++) {
@@ -2251,14 +2583,14 @@ int main(int argc, char **argv)
 				}
 			}
 		}
-		return SMI_OK;
+		return set_failed ? SMI_ERR : SMI_OK;
 	}
 
 	render_once(&ctx, query_idx, query_n, fmt, query_n == (int)FIELD_COUNT,
 		    strict);
 
 	if (!ctx.card_stat_ok)
-		return SMI_NO_CARD;
+		return set_failed ? SMI_ERR : SMI_NO_CARD;
 	if (strict) {
 		char values[FIELD_COUNT][SMI_VALUE_MAX];
 		const char *reasons[FIELD_COUNT];
@@ -2272,5 +2604,7 @@ int main(int argc, char **argv)
 		if (unresolved > 0)
 			rc = SMI_STRICT;
 	}
+	if (set_failed)
+		rc = SMI_ERR;
 	return rc;
 }

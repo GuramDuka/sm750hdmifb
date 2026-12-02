@@ -6,15 +6,50 @@ runtime. Use `sm750hdmidrm.name=value` on the kernel command line or an
 `options sm750hdmidrm ...` line in `/etc/modprobe.d/`. Runtime parameters
 override build-time defaults.
 
-Seven diagnostic parameters are deliberately writable after load:
-`dma_batch_rows`, `staging_timing`, `test_pattern`,
-`test_pattern_period_ms`, `test_pattern_anim_ms`, `crc_window_bytes` and
-`a65_trace` are exposed with mode `0644`, so they can be changed through
-`/sys/module/sm750hdmidrm/parameters/` to compare upload batching and timing
-on a live system, to turn the test card on and off, to widen the scanout
-readback window without reloading the module, or to trace the teardown of a
-hot remove. Every other parameter is `0444`
-and is fixed once the module is loaded.
+Seventeen parameters are deliberately writable after load and exposed with
+mode `0644`, so they can be changed through
+`/sys/module/sm750hdmidrm/parameters/` without a module reload: the scanout
+format and the bbdither tone curve, upload batching and staging timing, the
+test card, the scanout readback window, the A65 teardown trace and its
+watchdog, and the panel gamma bit. Every other parameter is `0444` and is
+fixed once the module is loaded.
+
+`sm750-smi --list-fields` prints the allowed values or range of each writable
+parameter next to its source line, and `sm750-smi --set NAME=VALUE` writes one
+of these files directly. The tool checks the value against the same bound
+before it opens the file, so a value the driver would clamp or reject is
+refused rather than silently rounded.
+
+## Writable parameters and their domains
+
+The "Allowed" column is what the driver enforces, not a suggestion. Numeric
+bounds are checked in `sm750_color_param_set` (`src/sm750_drm.c:6306`); the
+rows that say "clamped" are bounded where the value is sampled, as noted.
+`tests/check-sm750-smi.sh` asserts that the table the tool prints still
+matches these lines.
+
+| Parameter | Type | Default | Allowed | Declared at |
+|---|---|---:|---|---|
+| `scanout_format` | string | `rgb565-bbdither` | `xrgb8888`, `rgb565`, `rgb565-bbdither`; the deprecated alias `rgb565-dither` is accepted | `src/sm750_drm.c:344` |
+| `dither_green_gain` | int | `100` | 0 to 100 | `src/sm750_drm.c:357` |
+| `color_brightness` | int | `0` | -100 to 100; refused with `EOPNOTSUPP` while the bbdither backend is inactive | `src/sm750_drm.c:347` |
+| `color_contrast` | int | `0` | -100 to 100; same backend condition | `src/sm750_drm.c:349` |
+| `color_gain_red` | int | `100` | 50 to 150; same backend condition | `src/sm750_drm.c:351` |
+| `color_gain_green` | int | `100` | 50 to 150; same backend condition | `src/sm750_drm.c:353` |
+| `color_gain_blue` | int | `100` | 50 to 150; same backend condition | `src/sm750_drm.c:355` |
+| `panel_gamma` | bool | `0` (`N`) | `0` or `1`; read back as `N` or `Y` | `src/sm750_drm.c:360` |
+| `cursor_debug` | bool | `0` | `0` or `1` | `src/sm750_drm.c:366` |
+| `dma_batch_rows` | uint | `16` | 1 to 128 rows; clamped at sampling (`src/sm750_drm.c:2917`) | `src/sm750_drm.c:371` |
+| `staging_timing` | bool | `0` | `0` or `1` | `src/sm750_drm.c:372` |
+| `crc_window_bytes` | uint | `262144` | 4096 to 4294967295 bytes; rounded down to a multiple of 4 and clamped to the visible scanout area (`src/sm750_drm.c:3830`) | `src/sm750_drm.c:380` |
+| `a65_trace` | bool | `0` | `0` or `1` | `src/sm750_drm.c:426` |
+| `a65_watchdog_ms` | uint | `8000` | 0 disables it, otherwise 1000 to 120000 ms, clamped at sampling (`src/sm750_drm.c:523`) | `src/sm750_drm.c:437` |
+| `test_pattern` | string | `auto` | `off`, `auto`, `always`; read once at probe, so a write takes effect on reload | `src/sm750_drm.c:473` |
+| `test_pattern_period_ms` | uint | `5000` | 0 holds a static card, otherwise 500 to 600000 ms, clamped at sampling | `src/sm750_drm.c:474` |
+| `test_pattern_anim_ms` | uint | `40` | 0 disables animation, otherwise 10 to 1000 ms, clamped at sampling | `src/sm750_drm.c:475` |
+
+`pm_probe` is not a module parameter and is not reachable through `--set`; it
+is the one writable device attribute and is described below.
 
 ## Everyday options
 

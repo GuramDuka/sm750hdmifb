@@ -74,6 +74,46 @@ query_all=$("$tool" --query="$(IFS=,; echo "${fields[*]}")" --format=csv,noheade
 [ "$(awk -F, '{print NF}' <<<"$query_all")" -eq "${#fields[@]}" ] ||
 	complain "querying all fields does not return ${#fields[@]} CSV columns"
 
+# --- (b2) writable parameters show their allowed values or range ------------
+# Each row of the settable table must name the parameter, say writable, print
+# its domain and cite the source line that enforces it.  A parameter the tool
+# cannot place in the table is still settable but must say the domain is not
+# known, never invent one.
+rows=$(grep -c ' src=src/' <<<"$list" || true)
+if [ "$rows" -ne 17 ]; then
+	complain "--list-fields tabulates $rows settable parameters, expected 17"
+fi
+for row in "a65_trace 0|1" "a65_watchdog_ms 0 (disabled) or 1000..120000 ms" \
+	   "color_brightness -100..100" "color_contrast -100..100" \
+	   "color_gain_blue 50..150" "color_gain_green 50..150" \
+	   "color_gain_red 50..150" "crc_window_bytes 4096..4294967295 bytes" \
+	   "cursor_debug 0|1" "dither_green_gain 0..100" \
+	   "dma_batch_rows 1..128 rows" "panel_gamma 0|1 (read back as N|Y)" \
+	   "scanout_format xrgb8888|rgb565|rgb565-bbdither" \
+	   "staging_timing 0|1" "test_pattern off|auto|always" \
+	   "test_pattern_anim_ms 0 (disabled) or 10..1000 ms" \
+	   "test_pattern_period_ms 0 (static) or 500..600000 ms"; do
+	name=${row%% *}
+	domain=${row#* }
+	line=$(grep -E "^  ${name} " <<<"$list" || true)
+	if [ -z "$line" ]; then
+		complain "--list-fields does not tabulate $name"
+		continue
+	fi
+	grep -qF "writable" <<<"$line" ||
+		complain "--list-fields does not mark $name writable"
+	grep -qF -- "$domain" <<<"$line" ||
+		complain "--list-fields does not print '$domain' for $name: $line"
+	grep -qE ' src=src/sm750_drm\.c:[0-9]+$' <<<"$line" ||
+		complain "--list-fields does not cite the source line of $name: $line"
+done
+# A read-only field says so and never appears in the settable table.
+grep -qE '^memory\.total +.*read-only +source: ' <<<"$list" ||
+	complain "--list-fields does not mark memory.total read-only"
+if grep -qE '^  memory\.total ' <<<"$list"; then
+	complain "--list-fields tabulates the read-only field memory.total as settable"
+fi
+
 # --- fixture builder --------------------------------------------------------
 # fixture <root>: a complete synthetic device with every source present.
 fixture() {
@@ -113,9 +153,21 @@ fixture() {
 	printf '1920x1080\n1280x720\n' >"$root/sys/class/drm/card0-HDMI-A-1/modes"
 	echo 9.9.9 >"$root/sys/module/sm750hdmidrm/version"
 	echo TEST1234 >"$root/sys/module/sm750hdmidrm/srcversion"
-	echo 1 >"$root/sys/module/sm750hdmidrm/parameters/test_pattern"
-	echo 1000 >"$root/sys/module/sm750hdmidrm/parameters/test_pattern_period_ms"
-	echo 33 >"$root/sys/module/sm750hdmidrm/parameters/test_pattern_anim_ms"
+	# The 17 writable parameters of src/sm750_drm.c, mode 0644, at a
+	# plausible value: the domain table and --set need real files to run
+	# against.  The domain of each is commented in the tool's table.
+	for pair in a65_trace=0 a65_watchdog_ms=8000 color_brightness=0 \
+		    color_contrast=0 color_gain_blue=100 color_gain_green=100 \
+		    color_gain_red=100 crc_window_bytes=262144 cursor_debug=0 \
+		    dither_green_gain=100 dma_batch_rows=16 panel_gamma=0 \
+		    scanout_format=rgb565-bbdither staging_timing=0 \
+		    test_pattern=always test_pattern_anim_ms=33 \
+		    test_pattern_period_ms=1000; do
+		printf '%s\n' "${pair#*=}" \
+			>"$root/sys/module/sm750hdmidrm/parameters/${pair%%=*}"
+		chmod 0644 \
+			"$root/sys/module/sm750hdmidrm/parameters/${pair%%=*}"
+	done
 	echo alpha >"$root/sys/module/sm750hdmidrm/parameters/alpha_param"
 	chmod 0644 "$root/sys/module/sm750hdmidrm/parameters/alpha_param"
 	# 0444: the kernel offers this parameter read-only.
@@ -174,7 +226,7 @@ expected=(
 	"crtc.index|0"
 	"vblank.count|123456"
 	"crc.support|yes"
-	"test_pattern|1"
+	"test_pattern|always"
 	"test_pattern_period_ms|1000"
 	"test_pattern_anim_ms|33"
 	"processes.count|2"
@@ -204,32 +256,39 @@ param_dir=$full/sys/module/sm750hdmidrm/parameters
 sect=$(sed -n '/^Module parameters/,/^$/p' <<<"$table")
 [ -n "$sect" ] || complain "parameter section is missing from the default view"
 for want in "alpha_param alpha" "read_only_param locked" \
-	    "group_write_param gwrite" "test_pattern 1" \
+	    "group_write_param gwrite" "test_pattern always" \
 	    "test_pattern_anim_ms 33" "test_pattern_period_ms 1000"; do
 	name=${want%% *}
 	val=${want#* }
 	grep -qE "^  ${name} +${val} +\[" <<<"$sect" ||
 		complain "parameter section does not list ${name} with value ${val}"
 done
-listed=$(awk '$NF ~ /^\[/ {print $1}' <<<"$sect")
+listed=$(awk '{for (i = 1; i <= NF; i++) if ($i ~ /^\[/) {print $1; break}}' \
+	<<<"$sect")
 want_listed=$(cd "$param_dir" && ls | LC_ALL=C sort)
 [ "$listed" = "$want_listed" ] ||
 	complain "parameter section lists [$(tr '\n' ' ' <<<"$listed")], directory holds [$(tr '\n' ' ' <<<"$want_listed")]"
 LC_ALL=C sort -c <<<"$listed" 2>/dev/null ||
 	complain "parameter section is not sorted by name"
-grep -qE '^  read_only_param +locked +\[read-only\]$' <<<"$sect" ||
+grep -qE '^  read_only_param +locked +\[read-only\] +-$' <<<"$sect" ||
 	complain "parameter section does not mark the 0444 file read-only"
-grep -qE '^  group_write_param +gwrite +\[writable\]$' <<<"$sect" ||
+grep -qE '^  group_write_param +gwrite +\[writable\] +\(unknown\)$' <<<"$sect" ||
 	complain "parameter section does not mark the group-write file writable"
-grep -qE '^  alpha_param +alpha +\[writable\]$' <<<"$sect" ||
+grep -qE '^  alpha_param +alpha +\[writable\] +\(unknown\)$' <<<"$sect" ||
 	complain "parameter section does not mark the 0644 file writable"
+# A writable parameter the table knows must carry its allowed domain, and a
+# read-only one must not pretend to have one.
+grep -qE '^  color_gain_red +100 +\[writable\] +50\.\.150$' <<<"$sect" ||
+	complain "parameter section does not print the domain of color_gain_red"
+grep -qE '^  dma_batch_rows +16 +\[writable\] +1\.\.128 rows' <<<"$sect" ||
+	complain "parameter section does not print the domain of dma_batch_rows"
 
 # The section reflects the driver, so it must not be a hardcoded list.
 dynamic=$scratch/params-dynamic
 fixture "$dynamic"
 echo late >"$dynamic/sys/module/sm750hdmidrm/parameters/added_later"
 dyn=$(run "$dynamic")
-grep -qE '^  added_later +late +\[writable\]$' <<<"$dyn" ||
+grep -qE '^  added_later +late +\[writable\] +\(unknown\)$' <<<"$dyn" ||
 	complain "parameter section ignores a parameter added to the directory"
 
 # Module absent: the section says so, the banner still works, exit stays 0.
@@ -248,19 +307,41 @@ grep -qF "sm750-smi - Silicon Motion SM750 monitoring" <<<"$out" ||
 [ "$(value "$f10" module_loaded)" = "no" ] ||
 	complain "no-module fixture: module_loaded is not no"
 
-# --- (c3) --set refuses and names the one permitted command -----------------
-"$tool" --help | grep -qF -- "--set NAME=VALUE" ||
-	complain "--help does not document --set"
-before=$(cat "$param_dir/alpha_param")
+# --- (c3) --set writes a writable parameter, after checking its domain -----
+"$tool" --help | grep -qF -- "--set=NAME=VALUE" ||
+	complain "--help does not document --set=NAME=VALUE"
+"$tool" --help | grep -qF "no helper, no sudo, no shell" ||
+	complain "--help does not say --set writes the file directly"
+
+# A writable parameter is written through the fixture tree, not /sys, and the
+# write is reported with the path it touched.
 set +e
 out=$(run "$full" --set alpha_param=2 2>&1)
 rc=$?
 set -e
-[ "$rc" -ne 0 ] || complain "--set alpha_param=2 exited 0, expected a refusal"
-grep -qF "to set a parameter, run: sudo -n /usr/local/sbin/sm750-param set alpha_param <value>" <<<"$out" ||
-	complain "--set refusal does not name the sm750-param command: $out"
-[ "$(cat "$param_dir/alpha_param")" = "$before" ] ||
-	complain "--set modified the parameter file itself"
+[ "$rc" -eq 0 ] || complain "--set alpha_param=2 exit $rc, expected 0: $out"
+grep -qF "wrote '2'" <<<"$out" ||
+	complain "--set alpha_param=2 does not report the write: $out"
+grep -qF "$param_dir/alpha_param" <<<"$out" ||
+	complain "--set alpha_param=2 does not name the file it wrote: $out"
+[ "$(cat "$param_dir/alpha_param")" = "2" ] ||
+	complain "--set alpha_param=2 did not write the file"
+
+# Repeated options and one option carrying a comma separated list both work.
+run "$full" --set alpha_param=3 --set dma_batch_rows=64 >/dev/null 2>&1 ||
+	complain "repeated --set failed"
+[ "$(cat "$param_dir/alpha_param")" = "3" ] ||
+	complain "repeated --set did not write alpha_param"
+[ "$(cat "$param_dir/dma_batch_rows")" = "64" ] ||
+	complain "repeated --set did not write dma_batch_rows"
+run "$full" --set alpha_param=4,dma_batch_rows=96 >/dev/null 2>&1 ||
+	complain "comma separated --set failed"
+[ "$(cat "$param_dir/alpha_param")" = "4" ] ||
+	complain "comma separated --set did not write alpha_param"
+[ "$(cat "$param_dir/dma_batch_rows")" = "96" ] ||
+	complain "comma separated --set did not write dma_batch_rows"
+
+# An unknown name is refused and writes nothing.
 set +e
 out=$(run "$full" --set nosuch_param=1 2>&1)
 rc=$?
@@ -268,11 +349,89 @@ set -e
 [ "$rc" -ne 0 ] || complain "--set with an unknown name exited 0"
 grep -qF "no module parameter 'nosuch_param'" <<<"$out" ||
 	complain "--set with an unknown name does not say so: $out"
+
+# A read-only file is refused with the path and EACCES, and keeps its value.
 set +e
-run "$full" --set alpha_param >/dev/null 2>&1
+out=$(run "$full" --set read_only_param=x 2>&1)
 rc=$?
 set -e
-[ "$rc" -ne 0 ] || complain "--set without = exited 0"
+[ "$rc" -ne 0 ] || complain "--set on a read-only parameter exited 0"
+grep -qF "$param_dir/read_only_param" <<<"$out" ||
+	complain "--set refusal does not name the read-only path: $out"
+grep -qF "EACCES" <<<"$out" ||
+	complain "--set refusal does not name EACCES: $out"
+grep -qF "the file mode refuses a write" <<<"$out" ||
+	complain "--set refusal does not say the file mode refuses a write: $out"
+[ "$(cat "$param_dir/read_only_param")" = "locked" ] ||
+	complain "--set wrote a read-only parameter"
+
+# An out-of-domain value is rejected before the file is opened, so the file
+# keeps the value it had.
+for bad in color_gain_red=20 color_gain_red=151 dma_batch_rows=0 \
+	   dma_batch_rows=129 cursor_debug=2 cursor_debug=true \
+	   scanout_format=rgb888 test_pattern=maybe a65_watchdog_ms=999 \
+	   test_pattern_anim_ms=5; do
+	name=${bad%%=*}
+	old=$(cat "$param_dir/$name")
+	set +e
+	out=$(run "$full" --set "$bad" 2>&1)
+	rc=$?
+	set -e
+	[ "$rc" -ne 0 ] || complain "--set $bad exited 0, expected a refusal"
+	grep -qF "$param_dir/$name" <<<"$out" ||
+		complain "--set $bad does not name the path: $out"
+	[ "$(cat "$param_dir/$name")" = "$old" ] ||
+		complain "--set $bad changed the file"
+done
+
+# A run that also asks for fields prints them; the exit code alone reports the
+# failed write, so monitoring is never aborted by a refused --set.
+set +e
+out=$(run "$full" --set alpha_param=7 --query=memory.total 2>/dev/null)
+rc=$?
+set -e
+[ "$rc" -eq 0 ] ||
+	complain "a valid --set plus --query exited $rc, expected 0"
+[ "$out" = "1073741824" ] ||
+	complain "a valid --set plus --query printed '$out' on stdout, expected only the field"
+[ "$(cat "$param_dir/alpha_param")" = "7" ] ||
+	complain "--set plus --query did not write the parameter"
+set +e
+out=$(run "$full" --set read_only_param=x --query=memory.total 2>/dev/null)
+rc=$?
+err=$(run "$full" --set read_only_param=x --query=memory.total 2>&1 >/dev/null)
+set -e
+[ "$rc" -ne 0 ] || complain "a refused --set plus --query exited 0"
+[ "$out" = "1073741824" ] ||
+	complain "a refused --set suppressed the queried field: $out"
+grep -qF "EACCES" <<<"$err" ||
+	complain "a refused --set plus --query does not report EACCES: $err"
+
+# Without permission the open itself fails.  group_write_param is mode 0422:
+# a group bit makes the mode check accept it, while the owner class denies the
+# write, so the kernel returns EACCES and nothing is written.  Root bypasses
+# the mode bits, so this can only be proved for an unprivileged caller.
+if [ "$(id -u)" -eq 0 ]; then
+	echo "sm750-smi gate: SKIP unwritable-path --set (running as root)" >&2
+else
+	f12=$scratch/f12-unwritable
+	fixture "$f12"
+	pdir=$f12/sys/module/sm750hdmidrm/parameters
+	before=$(cat "$pdir/group_write_param")
+	set +e
+	out=$(run "$f12" --set group_write_param=x 2>&1)
+	rc=$?
+	set -e
+	[ "$rc" -ne 0 ] || complain "--set on an unwritable file exited 0"
+	grep -qF "$pdir/group_write_param" <<<"$out" ||
+		complain "--set on an unwritable file does not name the path: $out"
+	grep -qF "EACCES" <<<"$out" ||
+		complain "--set on an unwritable file does not name EACCES: $out"
+	grep -qF "nothing written" <<<"$out" ||
+		complain "--set on an unwritable file does not say nothing was written"
+	[ "$(cat "$pdir/group_write_param")" = "$before" ] ||
+		complain "--set on an unwritable file changed the file"
+fi
 
 # F2: debugfs missing -> CRC unresolved for a reason, not invented.
 f2=$scratch/f2-debugfs-missing
@@ -632,7 +791,7 @@ else
 	fi
 fi
 
-# 6. The tool opens the parameter file and writes it itself.
+# 6. The mode-bit precheck is skipped, so a read-only parameter is attempted.
 p6=$scratch/plant6
 mkdir -p "$p6/tools"
 cp "$src" "$p6/tools/sm750-smi.c"
@@ -640,38 +799,29 @@ python3 - "$p6/tools/sm750-smi.c" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-needle = "\t/* The tool must never open a parameter for writing. */\n"
-assert needle in s, "planted control 'writes-the-file' anchor missing"
-plant = (
-    "\t{ char wp[SMI_PATH_MAX]; FILE *wf;\n"
-    "\t  if (join2(wp, sizeof(wp), dir, name) == 0 &&\n"
-    "\t      (wf = fopen(wp, \"w\")) != NULL) {\n"
-    "\t\tfputs(\"planted-by-control\\n\", wf);\n"
-    "\t\tfclose(wf);\n"
-    "\t} }\n"
-)
-open(p, "w").write(s.replace(needle, needle + plant, 1))
+needle = "\tif (!writable) {\n"
+assert needle in s, "planted control 'set-ignores-mode-bits' anchor missing"
+open(p, "w").write(s.replace(needle, "\tif (0) {\n", 1))
 PY
 if ! build_copy "$p6" "$scratch/plant6.bin"; then
-	complain "planted control 'writes-the-file' did not build"
+	complain "planted control 'set-ignores-mode-bits' did not build"
 else
 	pw=$scratch/plant6-fixture
 	fixture "$pw"
-	pw_param=$pw/sys/module/sm750hdmidrm/parameters/alpha_param
-	pw_before=$(cat "$pw_param")
+	pw_param=$pw/sys/module/sm750hdmidrm/parameters/read_only_param
 	set +e
 	out=$("$scratch/plant6.bin" --sysfs-root "$pw/sys" \
 		--card "$pw/dev/dri/card0" --proc-root "$pw/proc" \
-		--no-color --set alpha_param=2 2>&1)
+		--no-color --set read_only_param=x 2>&1)
 	rc=$?
 	set -e
-	if [ "$(cat "$pw_param")" != "$pw_before" ]; then
-		report_rejected writes-the-file \
-			"--set rewrote the parameter file (exit $rc)"
-	elif ! grep -qF "sm750-param" <<<"$out"; then
-		complain "planted control 'writes-the-file' failed for the wrong reason: $out"
+	if [ "$rc" -ne 0 ] &&
+	   grep -qF "the file mode refuses a write" <<<"$out" &&
+	   [ "$(cat "$pw_param")" = "locked" ]; then
+		complain "planted control 'set-ignores-mode-bits' was not rejected"
 	else
-		complain "planted control 'writes-the-file' was not rejected"
+		report_rejected set-ignores-mode-bits \
+			"read-only parameter attempted, exit $rc: '$(head -n 1 <<<"$out")'"
 	fi
 fi
 
@@ -694,8 +844,8 @@ else
 	p7sect=$("$scratch/plant7.bin" --sysfs-root "$full/sys" \
 		--card "$full/dev/dri/card0" --proc-root "$full/proc" \
 		--no-color 2>&1 | sed -n '/^Module parameters/,/^$/p')
-	if grep -qE '^  read_only_param +locked +\[read-only\]$' <<<"$p7sect" &&
-	   grep -qE '^  group_write_param +gwrite +\[writable\]$' <<<"$p7sect"; then
+	if grep -qE '^  read_only_param +locked +\[read-only\] +-$' <<<"$p7sect" &&
+	   grep -qE '^  group_write_param +gwrite +\[writable\] +\(unknown\)$' <<<"$p7sect"; then
 		complain "planted control 'access-instead-of-mode-bits' was not rejected"
 	else
 		report_rejected access-instead-of-mode-bits \
@@ -703,5 +853,69 @@ else
 	fi
 fi
 
+# 8. The domain check is skipped, so an out-of-domain value reaches the file.
+p8=$scratch/plant8
+mkdir -p "$p8/tools"
+cp "$src" "$p8/tools/sm750-smi.c"
+python3 - "$p8/tools/sm750-smi.c" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+needle = "\tif (d != NULL && param_domain_check("
+assert needle in s, "planted control 'set-skips-domain-check' anchor missing"
+open(p, "w").write(s.replace(needle, "\tif (0 && param_domain_check(", 1))
+PY
+if ! build_copy "$p8" "$scratch/plant8.bin"; then
+	complain "planted control 'set-skips-domain-check' did not build"
+else
+	p8f=$scratch/plant8-fixture
+	fixture "$p8f"
+	p8_param=$p8f/sys/module/sm750hdmidrm/parameters/color_gain_red
+	set +e
+	out=$("$scratch/plant8.bin" --sysfs-root "$p8f/sys" \
+		--card "$p8f/dev/dri/card0" --proc-root "$p8f/proc" \
+		--no-color --set color_gain_red=20 2>&1)
+	rc=$?
+	set -e
+	if [ "$(cat "$p8_param")" = "100" ]; then
+		complain "planted control 'set-skips-domain-check' was not rejected: $out"
+	else
+		report_rejected set-skips-domain-check \
+			"color_gain_red=20 written past the 50..150 domain (exit $rc)"
+	fi
+fi
+
+# 9. The write is neutralised, so a reported success leaves the file untouched.
+p9=$scratch/plant9
+mkdir -p "$p9/tools"
+cp "$src" "$p9/tools/sm750-smi.c"
+python3 - "$p9/tools/sm750-smi.c" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+needle = "\tn = write(fd, value, len);\n"
+assert needle in s, "planted control 'set-does-not-write' anchor missing"
+open(p, "w").write(s.replace(needle, "\tn = (ssize_t)len;\n", 1))
+PY
+if ! build_copy "$p9" "$scratch/plant9.bin"; then
+	complain "planted control 'set-does-not-write' did not build"
+else
+	p9f=$scratch/plant9-fixture
+	fixture "$p9f"
+	p9_param=$p9f/sys/module/sm750hdmidrm/parameters/alpha_param
+	set +e
+	out=$("$scratch/plant9.bin" --sysfs-root "$p9f/sys" \
+		--card "$p9f/dev/dri/card0" --proc-root "$p9f/proc" \
+		--no-color --set alpha_param=2 2>&1)
+	rc=$?
+	set -e
+	if [ "$rc" -eq 0 ] && [ "$(cat "$p9_param")" = "2" ]; then
+		complain "planted control 'set-does-not-write' was not rejected"
+	else
+		report_rejected set-does-not-write \
+			"--set alpha_param=2 exited $rc and left '$(cat "$p9_param")'"
+	fi
+fi
+
 [ "$fail" -eq 0 ] || exit 1
-echo "sm750-smi checks passed (${#fields[@]} fields, 12 fixtures, 7 planted controls)"
+echo "sm750-smi checks passed (${#fields[@]} fields, 16 fixtures, 9 planted controls)"

@@ -419,9 +419,12 @@ Every option and its default is listed in
 
 ### sm750-smi
 
-`tools/sm750-smi` is a monitoring and control utility modelled on `nvidia-smi`;
-the reporting side is read-only, and the tunable `test_pattern*` parameters are
-reported with their live values.
+`tools/sm750-smi` is a monitoring and control utility modelled on `nvidia-smi`.
+Reporting is read-only; control is one explicit option: `--set NAME=VALUE`
+writes a writable module parameter through
+`/sys/module/sm750hdmidrm/parameters/` with no helper, no `sudo` and no shell,
+after checking the value against the allowed values or range that
+`--list-fields` prints for it.
 It needs no root: it reads sysfs, the DRM card node through libdrm and, where
 it exists, debugfs. A value that cannot be read is printed as `n/a` with the
 reason instead of a guess, and `--strict` turns such a value into exit code 3
@@ -437,7 +440,9 @@ sudo make install-tools
 sm750-smi                                  # banner, one device block, processes
 sm750-smi --query=display.mode,vblank.count    # values only, CSV
 sm750-smi --format=json --query=memory.total
-sm750-smi --list-fields                    # fields, descriptions, data sources
+sm750-smi --list-fields                    # fields, access, domains, source lines
+sm750-smi --set=color_brightness=10        # write one writable parameter
+sm750-smi --set test_pattern=always,cursor_debug=1
 sm750-smi --loop=2                         # redraw every 2 s, Ctrl-C exits 0
 ```
 
@@ -497,6 +502,47 @@ rebuild: with a 0.6.2 module those rows print
 point the tool at a synthetic tree, which is how `tests/check-sm750-smi.sh`
 exercises every field without a GPU; a missing card node prints the PCI-only
 view and exits 2.
+
+### Writable parameters
+
+`--list-fields` labels every field `read-only` or `writable` and follows the
+fields with the settable module parameters: type, default, the allowed values
+or inclusive range, and the source line that enforces it. Output of this host's
+build, first and last rows of that table:
+
+```
+Settable module parameters (mode 0644; --set NAME=VALUE):
+  NAME                       ACCESS    TYPE   DEFAULT           DOMAIN                                                           src=SOURCE
+  a65_trace                  writable  bool   0                 0|1                                                              src=src/sm750_drm.c:426
+  a65_watchdog_ms            writable  uint   8000              0 (disabled) or 1000..120000 ms                                  src=src/sm750_drm.c:437
+  color_brightness           writable  int    0                 -100..100                                                        src=src/sm750_drm.c:347
+  ...
+  test_pattern_anim_ms       writable  uint   40                0 (disabled) or 10..1000 ms                                      src=src/sm750_drm.c:475
+  test_pattern_period_ms     writable  uint   5000              0 (static) or 500..600000 ms                                     src=src/sm750_drm.c:474
+```
+
+A value outside that domain, or a name the module does not have, is refused
+before any file is opened. Run here as a normal user, so the check passes and
+the kernel's write permission then refuses, naming the path and `EACCES`, with
+exit 1:
+
+```
+$ sm750-smi --set color_brightness=10
+sm750-smi: /sys/module/sm750hdmidrm/parameters/color_brightness: cannot write: Permission denied (EACCES)
+sm750-smi: --set color_brightness=10: nothing written
+$ sm750-smi --set color_brightness=500
+sm750-smi: --set color_brightness=500: 500 is outside -100..100
+sm750-smi: nothing written to /sys/module/sm750hdmidrm/parameters/color_brightness
+$ echo $?
+1
+```
+
+A write that does not match the printed domain never reaches the driver, and a
+refused `--set` does not suppress a field run it was combined with: the fields
+are printed, the diagnostics go to stderr, and the exit code is 1. The
+parameter files are root-owned mode 0644, so a real write needs root;
+`tests/check-sm750-smi.sh` covers the write itself against a synthetic sysfs
+tree.
 
 ## Ultrawide scaling
 
