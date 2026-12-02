@@ -6342,3 +6342,33 @@ with this retraction in hand.
 - Evidence: `docs/evidence/runtime/66-egl-dmabuf-import.txt:77`.
 - Outcome: `make check` is green again without weakening a check. No root
   action, no module reload, no VT or seat change was performed.
+
+### 2026-12-02T09:33Z | gem-planner | revision 3 of the SM750 Mesa gallium plan
+
+- Action: wrote revision 3 of `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`
+  after the second and last blocking plan-review verdict. The plan review gate
+  is exhausted (two blocking attempts, maximum two), so revision 3 proceeds
+  without a third critic and records that residual risk in the plan and in T6.
+- Owner decisions bound: D1 fallback-safe means any working software renderer,
+  with the Mesa 25.3.6 chain kernel driver -> zink (`gbm_dri.c:286-301`) ->
+  kms_swrast (`gbm_dri.c:304-318`) and kms_swrast exercised through
+  `GBM_ALWAYS_SOFTWARE=1`; D2 the exact Mesa Requires pin and rebuild per Mesa
+  update stay; D3 G6 is a measured per-step A/B under KWin, not a disjunction
+  and not renderer identity alone.
+- Fixes: acceptance criterion 4 now states the pass threshold in measured units
+  (zero `staging-bench` lines is the best outcome and a pass; otherwise rows at
+  most 64 and dma_bytes at most 16384 per pointer step, one 64x64 ARGB cursor
+  update at `src/sm750_drm.c:5550-5583`); wave-1 G2 proves file-name resolution
+  rootlessly from a scratch driver directory with `LIBGL_DRIVERS_PATH`, while
+  the host install at `/usr/lib64/dri` is reserved for the owner-gated T5 with
+  the exact rollback; G4 requires KWin's own renderer string, a rendered frame
+  and at least one owner pointer-driven present; S1 is an unconditional NO-GO
+  when screen creation fails.
+- Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml` (revision 3,
+  replan_count 2, status approved), `docs/LOGBOOK.md`.
+- Evidence: the plan file itself; no hardware run, no root action, no module
+  install, no VT, seat or logind change was performed in this step.
+- Outcome: plan revision 3 written and validated (PyYAML parses, 0 non-ASCII
+  bytes, six tasks in waves 1-5 with resolved dependencies); committed and
+  pushed with `git ls-remote origin refs/heads/main` equal to
+  `git rev-parse HEAD`.

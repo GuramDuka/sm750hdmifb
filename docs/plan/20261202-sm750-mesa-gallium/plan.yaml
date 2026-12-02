@@ -10,7 +10,9 @@ acceptance_criteria:
     binaries or blobs) and builds against Mesa 25.3.6 producing a DRI driver
     module; libEGL on /dev/dri/card0 creates a display, a config and a context
     from that module, KWin's EGL compositor runs on it, and a screen-creation
-    failure still degrades to kms_swrast."
+    failure still leaves a working software renderer: Mesa 25.3.6 tries the
+    kernel driver name, then retries zink (gbm_dri.c:286-301), then kms_swrast
+    (gbm_dri.c:304-318), with kms_swrast verified through GBM_ALWAYS_SOFTWARE=1."
   - "The driver creates a screen from the KMS fd, imports a linear ARGB8888
     dmabuf by fd, and exports its own scanout resources by fd, each proven by a
     repeatable probe under docs/evidence/."
@@ -20,13 +22,16 @@ acceptance_criteria:
     7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100; the module is not rebuilt
     per kernel."
   - "On hardware, one pointer step no longer presents a full frame: on one named
-    sm750hdmidrm build, a before/after comparison with staging_timing=1 records
-    rows, frame_bytes, dma_bytes, batches and upload_us, and the after
-    per-pointer-step cost falls below the measured cost of a single cursor
-    update; the before figure is re-taken because enable_dma defaults to 0
-    (src/sm750_drm.c:241-242) and the 2026-12-01 figure of about 81 ms is not
-    reproducible; PANEL_HWC_ADDRESS is recorded as a diagnostic, not an
-    acceptance disjunct; evidence file plus logbook entry."
+    sm750hdmidrm build, before (kms_swrast) and after (sm750hdmidrm_dri.so) arms
+    with staging_timing=1 record, per pointer step, the staging rows,
+    frame_bytes, dma_bytes, batches and upload_us, plus the measured cursor-plane
+    update time; the after arm passes when a pointer-driven window produces zero
+    staging-bench lines (the best outcome) or, where lines appear, rows are at
+    most 64 and dma_bytes at most 16384 per step, the size of one 64x64 ARGB
+    cursor update (src/sm750_drm.c:5550-5583); the before figure is re-taken
+    because enable_dma defaults to 0 (src/sm750_drm.c:241-242); PANEL_HWC_ADDRESS
+    is a diagnostic, not an acceptance disjunct; evidence file plus logbook
+    entry."
   - "Every claim has an evidence path under docs/evidence/; docs/LOGBOOK.md gets
     one append-only entry per action, committed and pushed with
     git ls-remote origin refs/heads/main equal to git rev-parse HEAD."
@@ -39,12 +44,14 @@ risk_signals:
   - mesa_internal_abi
   - rebuild_per_mesa_update
   - owner_gated_card0
-  - fallback_loss_if_context_fails
-status: "pending"
+  - software_fallback_chain
+  - review_gate_exhausted
+status: "approved"
 tldr: |
-  Revision 2 after a blocking pre-execution critic verdict (needs_replan) and
-  three owner decisions: D1 fallback-safe, D2 exact Mesa pin, D3 wave 1 must
-  prove the mechanism. No task has run; revision 1 is f9d340a.
+  Revision 3 fixes the second blocking critic verdict and binds the owner
+  decisions D1 (fallback-safe means any working software renderer), D2 (exact
+  Mesa pin) and D3 (wave 1 proves the mechanism by measurement). No task has
+  run; revisions 1 (f9d340a) and 2 (5735a78) are committed and pushed.
 
   What the driver is expected to buy: a named EGL/GBM screen whose driver is
   sm750hdmidrm_dri.so, so KWin's EGL compositor renders through SM750-owned
@@ -54,59 +61,78 @@ tldr: |
   driver anyway and that choice is not re-litigated here.
 
   Selection mechanism: Mesa 25.3.6 builds the module path as
-  "<dri-dir>/<kernel-driver-name><suffix>.so" (loader.c:849-876), so installing
-  /usr/lib64/dri/sm750hdmidrm_dri.so is the selection. No loader source change,
-  no egl_vendor json, no edit to 50_mesa.json or mesa-dri-drivers. The
+  "<dri-dir>/<kernel-driver-name><suffix>.so" (loader.c:849-876), so the file
+  name /usr/lib64/dri/sm750hdmidrm_dri.so is the selection. Wave 1 proves
+  resolution rootlessly with LIBGL_DRIVERS_PATH against a scratch directory
+  under /mega/tmp/sm750; the host file appears only at T5. No loader source
+  change, no egl_vendor json, no edit to 50_mesa.json or mesa-dri-drivers. The
   __DRI_MESA version lock (loader.c:827-830) is why every Mesa update requires a
   matching rebuild.
+
+  Fallback chain in Mesa 25.3.6 (gbm_dri.c): the kernel driver name first, then
+  a retry with zink (:286-301), then kms_swrast (:304-318, with plain swrast
+  last), wrapped at :1229-1238. zink_dri.so, kms_swrast_dri.so and swrast_dri.so
+  are all installed on this host, so the zink retry is live and zink runs on
+  lavapipe software Vulkan. kms_swrast is exercised separately with
+  GBM_ALWAYS_SOFTWARE=1.
 
   Wave 1 is research plus proof with a stop/go decision and no implementation.
   GO requires all seven:
   G1 build model: a named cold command pair builds the module in at most 20
      minutes with no vendor blob (01-build-model.txt).
-  G2 selection: unique-file install under /usr/lib64/dri, no Fedora-owned file
-     replaced, file-name resolution shown (02-loader-selection.txt).
+  G2 selection: rootless resolution of sm750hdmidrm_dri.so from a scratch driver
+     directory with LIBGL_DRIVERS_PATH, by kernel-driver file name, with no host
+     install in wave 1 and no Fedora-owned file replaced (02-loader-selection.txt).
   G3 load: display, config and current context from the module on card0
      (03-load-probe.txt).
-  G4 KWin on it: KWin's own EGL renderer string and a rendered frame from the
-     module; owner-gated, runs only after G3 (04-kwin-egl.txt).
-  G5 fallback: a forced screen-creation failure still leaves kms_swrast usable
-     (03-load-probe.txt).
-  G6 mechanism (D3): STOP-GO.md names and evidences how selecting the module
-     changes KWin's renderer or its per-step damage cost.
+  G4 KWin on it: KWin's own EGL renderer string, a rendered frame, and at least
+     one owner pointer-driven present from the module; owner-gated, runs only
+     after G3 (04-kwin-egl.txt).
+  G5 fallback: forced primary screen failure reaches a working renderer through
+     zink, and GBM_ALWAYS_SOFTWARE=1 reaches kms_swrast with a display and a
+     context (03-load-probe.txt).
+  G6 mechanism (D3): a measured per-step A/B under KWin in the same owner-gated
+     session: before on the installed 0.6.20 kernel driver with kms_swrast, after
+     on sm750hdmidrm_dri.so resolved from the scratch driver directory; both with
+     staging_timing=1 and the owner moving the pointer. STOP-GO.md records rows,
+     frame_bytes, dma_bytes, batches and upload_us per step, both renderer
+     strings, and the mechanism by which selection changes the per-step cost.
+     Renderer identity alone is G4, not G6.
   G7 licence facts recorded in 01-build-model.txt; the attribution row in
      docs/PROVENANCE.md belongs to T2.
 
   STOP and NO-GO:
-  S1 screen creation fails: keep kms_swrast, record it, evaluate whether
-     anything is gained; NO-GO unless G6 survives.
+  S1 screen creation fails: unconditional NO-GO; the module is never installed
+     for the host, the scratch driver directory is removed, and the report names
+     the KWin-side options.
   S2 screen creation succeeds but no GL context: hard stop, it is a KWin
      regression.
   S3 KWin's EGL compositor does not end up on sm750hdmidrm_dri.so or cannot
      render there: hard stop.
-  S4 no D3 mechanism: NO-GO, report the KWin-side options, no wave 2.
+  S4 no measured G6 mechanism: NO-GO, report the KWin-side options, no wave 2.
   S5 the install must replace or conflict with a Fedora-owned file: NO-GO.
   S6 build fails with a log that cannot be fixed within 1500 lines of Mesa-core
      change: NO-GO.
 
   On NO-GO: evidence plus a report to the owner with Path B (standalone
   DRI-interface module) and the KWin-side options; no owner hardware session
-  beyond the single optional 04 capture; wave 2 does not start.
+  beyond the single G4/G6 session; wave 2 does not start.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 2
-replan_count: 1
+revision: 3
+replan_count: 2
 planner_revision_used: true
 
 decisions:
   - "Wave 1 is a bounded research and proof wave with an explicit stop/go decision; implementation starts only on GO."
   - "The driver uses Path A: a pinned Mesa 25.3.6 tree with a new gallium driver and a new DRI target, built out of tree; Path B (standalone DRI-interface module) is the owner-only switch on NO-GO."
   - "Path A maintenance cost is recorded: the module is rebuilt for every Mesa update because loader.c:827-830 compares the libgallium interface version and fails on a mismatch, and the internal gallium ABI is not stable."
-  - "Selection is installing /usr/lib64/dri/sm750hdmidrm_dri.so; Mesa 25.3.6 resolves the module by that file name (loader.c:762-786, :849-876), so no loader change, no egl_vendor json and no edit to 50_mesa.json are needed."
-  - "No Fedora-owned file is replaced; the module is a unique file and the package owns only that path plus its licence notice."
-  - "D1 fallback-safe: the DRI module is installed only after a passing card0 context probe; kms_swrast stays the fallback wherever screen or context creation fails; the package ships a rollback path; losing swrast is a risk, never a goal."
+  - "Selection is the file name /usr/lib64/dri/sm750hdmidrm_dri.so; Mesa 25.3.6 resolves the module by that name (loader.c:762-786, :849-876), so no loader change, no egl_vendor json and no edit to 50_mesa.json are needed."
+  - "No Fedora-owned file is replaced; the module is a unique file and the package owns only that path plus its licence notice. Wave 1 proves resolution rootlessly with LIBGL_DRIVERS_PATH; the host path is written only in the owner-gated T5 install."
+  - "D1 fallback-safe (owner decision, revision 3): any working software renderer counts. The Mesa chain is kernel driver, then zink, then kms_swrast (gbm_dri.c:286-301, :304-318, :1229-1238); zink on this host uses lavapipe software Vulkan, and kms_swrast is exercised separately with GBM_ALWAYS_SOFTWARE=1. The module is installed only after a passing card0 context probe, the package ships a rollback path, and losing the fallback is a risk, never a goal."
   - "D2 exact Mesa Requires pin is deliberate: every Mesa update requires a matching sm750hdmifb-mesa rebuild, documented in docs/PACKAGING-RPM.md and asserted by tests/check-mesa-rpm.sh."
-  - "D3 wave 1 must prove the mechanism by which selecting sm750hdmidrm_dri.so changes KWin's renderer or per-step damage cost; without it wave 1 is NO-GO."
+  - "D3 wave 1 must prove the mechanism by measurement (G6), not by a disjunction and not by renderer identity alone: G6 is a per-step A/B under KWin with both arms instrumented, or wave 1 is NO-GO."
+  - "The plan review gate is exhausted after two blocking attempts (maximum two). Revision 3 fixes the findings and proceeds without a third critic; the residual risk that revision 3 is not independently re-reviewed is recorded and T6 independent acceptance still applies."
   - "The DKMS package stays noarch and kernel-only; the DRI module ships in one architecture-specific RPM and is not built per kernel."
   - "make check has 18 recipe commands (Makefile:32-51, docs/AUDIT.md:23, docs/TEST-STRATEGY.md:85), not 17; the count is frozen and the new gate is opt-in."
   - "Hardware install, session restart and measurement are owner-gated; plasmalogin owns card0, so the owner stops it and no agent touches seat, VT or another uid."
@@ -114,24 +140,28 @@ decisions:
 
 assumptions:
   - "The Mesa 25.3.6 source is the Fedora SRPM /mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm (MIT); T1 records licence facts and T2 writes the attribution row."
-  - "The SM750 cursor plane and PANEL_HWC_ADDRESS path exist in kernel module 0.6.20 (src/sm750_drm.c:3546-3655); whether the installed build programs it is a diagnostic, not an acceptance gate."
+  - "The SM750 cursor plane is 64x64 ARGB (src/sm750_drm.c:5550-5583), so one cursor update is at most 64 rows and 16384 bytes; PANEL_HWC_ADDRESS remains a diagnostic, not an acceptance gate."
   - "Probes can open /dev/dri/card0 without DRM master and can avoid gbm.h by using EGL_EXT_device_drm; the dmabuf comes from a libdrm dumb buffer plus drmPrimeHandleToFD."
   - "Fedora 43 built this exact SRPM with the installed toolchain (mesa.spec:129 requires meson >= 1.3.0; mesa.spec:207-210 requires python3-devel, python3-mako, python3-pycparser, python3-pyyaml), so Python 3.14.10 is a recorded fact, not a stop risk unless a build fails with its log."
-  - "A forced screen-creation failure can be produced from the probe itself without touching Fedora files, which is how the kms_swrast fallback is demonstrated."
+  - "A forced screen-creation failure can be produced from the probe itself without touching Fedora files, which is how the fallback chain is demonstrated."
+  - "LIBGL_DRIVERS_PATH is honoured for a normal user (loader.c search_path_vars), so a KWin session started with that variable can resolve the module from the scratch directory before the host install exists."
 
 planning_context:
   task_clarifications:
     - "The owner was shown that the earlier EGL dmabuf import failure was a probe defect and still chose the gallium driver (option 1) explicitly; do not re-litigate the choice, but state what the driver is expected to buy, because dmabuf import already works without it."
     - "Owner words: 'delai nastoyashchii gallium draiver upakovka v nash DKMS/RPM'; acceptance: no acceleration expected, KWin's standard cursor mechanism must work."
     - "plasmalogin.service is active and holds card0 (module refcnt 6). Never touch seat, VT, other users, or card1..card3; a module install or reload needs the owner to stop plasmalogin, so the hardware wave is owner-gated."
-    - "D1: install the DRI module for card0 only after a passing context probe; keep kms_swrast as the fallback; the package must roll back cleanly."
+    - "D1 (revision 3): fallback-safe means any working software renderer, not kms_swrast specifically. Mesa 25.3.6 tries the kernel driver name, then zink (gbm_dri.c:286-301), then kms_swrast (:304-318); zink uses lavapipe software Vulkan; kms_swrast is verified separately with GBM_ALWAYS_SOFTWARE=1."
     - "D2: the exact Mesa Requires pin is deliberate; every Mesa update requires a matching sm750hdmifb-mesa rebuild; the policy is recorded in docs/PACKAGING-RPM.md and asserted by tests/check-mesa-rpm.sh."
-    - "D3: wave 1 must prove the mechanism by which selecting sm750hdmidrm_dri.so changes KWin's renderer or per-step damage cost; if none survives, wave 1 is NO-GO and reports the KWin-side options."
+    - "D3 (revision 3): G6 is a measured per-step A/B under KWin, with both arms instrumented and the owner moving the pointer; renderer identity alone is G4. No 'or' remains in the gate."
+    - "Review gate: exhausted after two blocking attempts (maximum two). Revision 3 proceeds without a third critic; the residual risk is recorded and T6 independent acceptance still applies."
+    - "AC4 threshold (owner decision, revision 3): a pointer-driven window with zero staging-bench lines is the best outcome and a pass; otherwise rows must be at most 64 and dma_bytes at most 16384 per step, the size of one 64x64 ARGB cursor update."
   relevant_context:
-    - "Host: Fedora 43, kernel 7.3.5-100.fc43, Mesa 25.3.6 (mesa-libEGL, mesa-libGL, mesa-dri-drivers), 63 files in /usr/lib64/dri including kms_swrast_dri.so and kmsro drivers such as hx8357d_dri.so; no gbm.pc and no gbm.h on the host; libdrm dev recipe in docs/ENVIRONMENT.md section 3 (PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig, PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm)."
+    - "Host: Fedora 43, kernel 7.3.5-100.fc43, Mesa 25.3.6 (mesa-libEGL, mesa-libGL, mesa-dri-drivers), 63 files in /usr/lib64/dri including kms_swrast_dri.so, zink_dri.so, swrast_dri.so and kmsro drivers such as hx8357d_dri.so; no gbm.pc and no gbm.h on the host; libdrm dev recipe in docs/ENVIRONMENT.md section 3 (PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig, PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm)."
     - "Owner-installed dev packages: mesa-libGL-devel-25.3.6-3.fc43 (/usr/include/GL/internal/dri_interface.h, glcore.h), libdrm-devel-2.4.134-1 (/usr/include/xf86drm.h, /usr/include/libdrm/{drm.h,drm_fourcc.h,drm_mode.h}), libpciaccess-devel-0.16-16. gbm.pc and gbm.h are still absent, so probes must not use the gbm client API."
     - "Toolchain: meson 1.8.5, ninja 1.13.1, gcc 14.4.1, python3 3.14.10; Fedora 43 built the same SRPM with these tools (mesa.spec:129, :207-210)."
-    - "Mesa loader: loader_get_driver_for_fd at loader.c:762-786 uses MESA_LOADER_DRIVER_OVERRIDE, then USE_DRICONF, then the PCI map, then the kernel driver name; loader_open_driver_lib at loader.c:849-876 builds '<dir>/<driver_name><suffix>.so' (snprintf at :870-876); the __DRI_MESA version lock is loader.c:827-830."
+    - "Mesa loader: loader_get_driver_for_fd at loader.c:762-786 uses MESA_LOADER_DRIVER_OVERRIDE, then USE_DRICONF, then the PCI map, then the kernel driver name; loader_open_driver_lib at loader.c:849-876 builds '<dir>/<driver_name><suffix>.so' (snprintf at :870-876); the __DRI_MESA version lock is loader.c:827-830; LIBGL_DRIVERS_PATH is consulted for a normal user."
+    - "Mesa gbm_dri fallback chain: dri_screen_create calls loader_get_driver_for_fd and retries with zink on failure (gbm_dri.c:286-301); dri_screen_create_sw tries kms_swrast then plain swrast and sets software=true (gbm_dri.c:304-318); the primary call is wrapped at gbm_dri.c:1229-1238."
     - "KWin 6.7.6: src/backends/drm/drm_layer.cpp:34-54 planeToLayerType() maps a Cursor plane to CursorOnly only when !plane || isVirtualMachine(), otherwise EfficientOverlay; src/opengl/egldisplay.cpp:254,275,384 import dmabufs as EGLImages with EGL_NO_CONTEXT."
     - "Symptom: a pointer step stages and DMA1-copies a full 4147200-byte frame, about 81 ms at enable_dma=0; DMA1 via memcpy_toio measured 59 MB/s against 171 MB/s on the faster path; PANEL_HWC_ADDRESS read 0x00000000 in 86 samples with a compositor running (docs/LOGBOOK.md 2026-12-01T20:25Z)."
     - "src/sm750_drm.c:241-242 sets SM750_DRM_DEFAULT_ENABLE_DMA 0 and src/sm750_drm.c:309 makes that the default, so the 2026-12-01 figure is not a reproducible before baseline."
@@ -141,7 +171,9 @@ planning_context:
     - "Repo: kernel module sm750hdmidrm 0.6.20, src/ is the truth; packaging/sm750hdmifb.spec (noarch DKMS source carrier), packaging/sm750hdmifb-tools.spec (arch precedent, rationale at packaging/sm750hdmifb.spec:9-14), build-package.sh, dkms.conf; plan of record docs/plan/20261117-sm750-driver-prod/plan.yaml; open T12/T13/T14 in docs/plan/20261127-sm750-strict-production/plan.yaml are not ours to close."
     - "Hard constraints: ASCII only; root only through allowlisted /usr/local/sbin sm750-* helpers; scratch only under /mega/tmp/sm750/; never write to $HOME; no vendor binaries, firmware blobs or closed libraries (docs/PROVENANCE.md); do not weaken a check to make a suite pass; commit only paths the task owns."
   review_findings:
-    - "Critic verdict needs_replan: AC1 had no positive load test and a misleading no-fallback clause; AC4 relied on an unreproducible 81 ms figure; loader selection was described as an unnamed mechanism; the provenance gate sat in a task that does not own docs/PROVENANCE.md; 17-command count was wrong; the 20-minute gate named no command; Python 3.14 was a false stop risk; tools/mesa-gallium/ ownership was not split; D1/D2/D3 were unanswered."
+    - "Critic verdict 1 needs_replan (revision 1): AC1 had no positive load test and a misleading no-fallback clause; AC4 relied on an unreproducible 81 ms figure; loader selection was described as an unnamed mechanism; the provenance gate sat in a task that does not own docs/PROVENANCE.md; 17-command count was wrong; the 20-minute gate named no command; Python 3.14 was a false stop risk; tools/mesa-gallium/ ownership was not split; D1/D2/D3 were unanswered."
+    - "Critic verdict 2 needs_replan (revision 2): AC4's after threshold was not stated in measured units and a zero-line window was not a pass; G6 kept an 'or' and did not require a measured A/B; the fallback chain ignored zink at gbm_dri.c:286-301 and treated kms_swrast as the immediate fallback; T5 did not state the arm order or require both renderer strings; G2 assumed a host install in wave 1; G4 accepted a single frame without a pointer-driven present; S1 was conditional."
+    - "Review gate exhausted after two blocking attempts (maximum two); revision 3 proceeds without a third critic; T6 remains the independent acceptance review."
   baseline: null
   current_plan: null
 
@@ -160,8 +192,8 @@ baseline:
     - "Every claim has an evidence path under docs/evidence/; docs/LOGBOOK.md gets one append-only entry per action, committed and pushed with git ls-remote origin refs/heads/main == git rev-parse HEAD."
   captured_at: "2026-12-02T12:15:00Z"
 replan:
-  reason: "Blocking pre-execution critic verdict plus three owner decisions. AC1 had no positive load test and a misleading no-fallback clause; AC4 relied on an unreproducible 81 ms figure measured at enable_dma=0; loader selection was described as an unnamed packaged mechanism although Mesa resolves the file name <kernel-driver>_dri.so; the provenance gate sat in T1, which does not own docs/PROVENANCE.md; the make check count is 18, not 17; the 20-minute gate named no command or target set; Python 3.14.10 was treated as a stop risk although Fedora 43 built this SRPM; tools/mesa-gallium/ ownership was not split between T2 and T3. Owner answered D1 fallback-safe, D2 exact Mesa pin, D3 mechanism proof."
-  changed_tasks: [T1, T2, T3, T4, T5, T6]
+  reason: "Second blocking critic verdict plus four owner decisions. AC4's threshold was not in measured units and a zero-line window was not a pass; G6 kept a disjunction and did not require a measured A/B under KWin; the fallback chain is kernel driver, then zink (gbm_dri.c:286-301), then kms_swrast (gbm_dri.c:304-318), and kms_swrast must be verified with GBM_ALWAYS_SOFTWARE=1; T5 did not state the control-arm order or require both renderer strings and the build sha256; G2 assumed a host install in wave 1 although T5 owns it; G4 accepted a single frame without a pointer-driven present; S1 was conditional. The plan review gate is exhausted after two blocking attempts, so revision 3 proceeds without a third critic."
+  changed_tasks: [T1, T2, T5, T6]
   added_tasks: []
   removed_tasks: []
   preserved_acceptance_criteria:
@@ -169,9 +201,10 @@ replan:
     - "Every claim has an evidence path under docs/evidence/; docs/LOGBOOK.md gets one append-only entry per action, committed and pushed with git ls-remote origin refs/heads/main == git rev-parse HEAD."
   new_risks:
     - "Path A maintenance: every Mesa update requires a matching sm750hdmifb-mesa rebuild, enforced by the exact Requires pin and the loader.c:827-830 interface lock."
-    - "A passing generic EGL context does not prove KWin uses the new driver; wave 1 must capture KWin's own EGL renderer string."
-    - "Fallback to kms_swrast is lost only if screen or context creation fails, so the install gate must probe before leaving the module in place and must ship a rollback path."
-  progress_signal: "No task has run; revision 1 is committed in f9d340a and pushed; objective and wave structure preserved."
+    - "The immediate fallback is zink on lavapipe, not kms_swrast; kms_swrast is only proven by an explicit GBM_ALWAYS_SOFTWARE=1 run."
+    - "G6 runs in wave 1 against a scratch driver directory injected through the KWin environment; if LIBGL_DRIVERS_PATH does not reach the compositor, G6 cannot be measured and wave 1 is NO-GO."
+    - "The plan review gate is exhausted, so revision 3 carries unreviewed fixes; T6 independent acceptance is the remaining check."
+  progress_signal: "No task has run; revisions 1 (f9d340a) and 2 (5735a78) are committed and pushed; revision 3 fixes the second critic verdict."
   invalidated_tasks: []
   invalidated_assumptions:
     - "Wave 1 could stop at a generic EGL probe without observing KWin's own renderer."
@@ -179,11 +212,12 @@ replan:
     - "Loader selection needs a packaged mechanism beyond installing <kernel-driver-name>_dri.so."
     - "Python 3.14.10 is a build stop risk for the Fedora 43 Mesa 25.3.6 SRPM."
     - "make check has 17 recipe commands."
+    - "Renderer identity alone proves the D3 mechanism, and kms_swrast is the immediate fallback when the primary screen fails."
 
 tasks:
   - id: T1
     title: "Prove the build, load and KWin mechanism for an out-of-tree SM750 gallium driver"
-    description: "Deliver the bounded wave-1 proof that the driver can be built out of tree and selected by Mesa, and a GO or NO-GO decision."
+    description: "Deliver the bounded wave-1 proof that the driver can be built out of tree, resolved rootlessly, selected by Mesa, and measured against the current path under KWin, with a GO or NO-GO decision."
     wave: 1
     depends_on: []
     agent: gem-researcher
@@ -192,21 +226,21 @@ tasks:
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/01-build-model.txt names the pinned Mesa 25.3.6 source, the exact cold commands (meson setup with -Dgallium-drivers=sm750, then ninja -C build src/gallium/targets/dri/), the wall time of that pair, the produced module path and sha256, and shows the wall time is at most 20 minutes with no vendor blob in the source delta."
-      - "Verify docs/evidence/mesa-gallium/02-loader-selection.txt shows the file-name resolution (loader.c:762-786, :870-876), the resulting /usr/lib64/dri/sm750hdmidrm_dri.so, the interface lock at loader.c:827-830, and that no loader source, egl_vendor json, 50_mesa.json or mesa-dri-drivers file is edited."
-      - "Verify docs/evidence/mesa-gallium/03-load-probe.txt shows libEGL on /dev/dri/card0 creating a display, a config and a current context from sm750hdmidrm_dri.so with the renderer string and exact environment, and shows that with screen creation forced to fail kms_swrast still creates a display and a context."
-      - "Verify docs/evidence/mesa-gallium/04-kwin-egl.txt records KWin's own EGL renderer string from the kwin_wayland journal and an in-session EGL vendor and renderer capture showing the compositor on sm750hdmidrm_dri.so and a rendered frame, or records the exact failure; this step runs only after criterion 3 passes and only with the owner present."
-      - "Verify docs/evidence/mesa-gallium/STOP-GO.md gives an explicit GO or NO-GO for each gate G1-G7, names the D3 mechanism by which selecting sm750hdmidrm_dri.so changes KWin's renderer or per-step damage cost, or records NO-GO with the KWin-side options, and cites the evidence file for each gate."
+      - "Verify docs/evidence/mesa-gallium/02-loader-selection.txt shows the file-name resolution (loader.c:762-786, :870-876), resolves sm750hdmidrm_dri.so from a scratch driver directory under /mega/tmp/sm750 with LIBGL_DRIVERS_PATH and records the renderer string, shows the interface lock at loader.c:827-830, states that /usr/lib64/dri is not written in wave 1, and shows that no loader source, egl_vendor json, 50_mesa.json or mesa-dri-drivers file is edited."
+      - "Verify docs/evidence/mesa-gallium/03-load-probe.txt shows libEGL on /dev/dri/card0 creating a display, a config and a current context from sm750hdmidrm_dri.so with the renderer string and exact environment, and shows both fallbacks: after a forced primary screen-creation failure with zink_dri.so present, a working software renderer is reached (gbm_dri.c:286-301); with GBM_ALWAYS_SOFTWARE=1, kms_swrast creates a display and a context (gbm_dri.c:304-318)."
+      - "Verify docs/evidence/mesa-gallium/04-kwin-egl.txt records KWin's own EGL renderer string from the kwin_wayland journal and an in-session EGL vendor and renderer capture showing the compositor on sm750hdmidrm_dri.so, a rendered frame, and at least one owner pointer-driven present, or records the exact failure; this step runs only after criterion 3 passes and only with the owner present."
+      - "Verify docs/evidence/mesa-gallium/STOP-GO.md gives an explicit GO or NO-GO for each gate G1-G7, records the G6 per-step A/B numbers (rows, frame_bytes, dma_bytes, batches, upload_us, both renderer strings) and names the mechanism by which selection changes the per-step cost, or records NO-GO with the KWin-side options, and cites the evidence file for each gate."
       - "Verify the wave writes only docs/evidence/mesa-gallium/ and /mega/tmp/sm750/ scratch plus one append-only docs/LOGBOOK.md entry, and that git ls-remote origin refs/heads/main equals git rev-parse HEAD after its commit."
     handoff:
       constraints:
         - "Owns docs/evidence/mesa-gallium/01-04 and STOP-GO.md; no repo source, test, packaging or plan edits; the Mesa tree is extracted only under /mega/tmp/sm750/ and never committed."
         - "Records the Mesa licence facts (MIT, tarball name, origin) and that the driver contains no blob, but does not write docs/PROVENANCE.md; T2 owns that attribution row."
-        - "The only owner-gated step is the 04 KWin capture, taken only after G3 passes: the owner stops plasmalogin for the session and states the window; never switch VT, signal another uid, or touch seat or logind state; root only through allowlisted sm750-* helpers."
-        - "If G3 fails, record it and stop; do not spend an owner session. On NO-GO, report Path B and the KWin-side options with evidence."
+        - "The only owner-gated step is one KWin session after G3 passes: the owner starts or restarts his own session with LIBGL_DRIVERS_PATH pointing at the scratch driver directory for the after arm and moves the pointer during the fixed before and after windows. Wave 1 installs nothing under /usr/lib64/dri; the agent never stops plasmalogin, switches VT, signals another uid or touches seat or logind state."
+        - "If G3 or G5 fails, record it and stop; S1 is an unconditional NO-GO and the owner session is not spent. On NO-GO, report Path B and the KWin-side options with evidence."
         - "Append the docs/LOGBOOK.md entry, commit only owned paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6/src/loader/loader.c:762-786"
-        - "/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6/src/loader/loader.c:827-830"
+        - "/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6/src/gbm/backends/dri/gbm_dri.c:286-318"
         - "/mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm"
       high_risk_signals:
         - architecture
@@ -226,7 +260,7 @@ tasks:
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/05-driver-build.txt shows mesa/build.sh rebuilding the module from the pinned tree with zero errors, an ASCII-only tree, the module sha256, and the exact commands."
-      - "Verify docs/evidence/mesa-gallium/06-select-card0.txt shows libEGL on card0 creating a display, a config and a context from sm750hdmidrm_dri.so and not kms_swrast, and shows kms_swrast still usable when screen creation is forced to fail."
+      - "Verify docs/evidence/mesa-gallium/06-select-card0.txt shows libEGL on card0 creating a display, a config and a context from sm750hdmidrm_dri.so and not kms_swrast, and shows both fallbacks (zink after a forced primary failure, and kms_swrast through GBM_ALWAYS_SOFTWARE=1)."
       - "Verify tests/check-mesa-gallium.sh exits 0 on the tree and exits non-zero when the screen-create entry point is removed."
       - "Verify make check exits 0 with its 18-command recipe unchanged (Makefile:32-51), tests/check-drm-module.sh passes with no diff to its asserted command count, and the new gate is reachable only through an opt-in target."
       - "Verify docs/PROVENANCE.md gains an attribution row for the Mesa source (MIT, tarball name, origin) and for the driver's own licence, and the built module links no vendor blob."
@@ -287,7 +321,7 @@ tasks:
     acceptance_criteria:
       - "Verify packaging/sm750hdmifb-mesa.spec builds an x86_64 RPM twice from the same inputs with an identical payload file list and module sha256, recorded in docs/evidence/mesa-gallium/10-rpmbuild.txt."
       - "Verify rpm -qlp lists /usr/lib64/dri/sm750hdmidrm_dri.so and the licence notice, rpm -qpR pins the exact mesa-libEGL and mesa-dri-drivers versions, and docs/PACKAGING-RPM.md states the rebuild-per-Mesa-update policy that tests/check-mesa-rpm.sh asserts."
-      - "Verify the spec ships a rollback path that removes only the module file and leaves the kms_swrast fallback intact, and a rootless rpm2cpio or rpmroot inspection shows no Fedora-owned file modified."
+      - "Verify the spec ships a rollback path that removes only the module file and leaves every software renderer intact, and a rootless rpm2cpio or rpmroot inspection shows no Fedora-owned file modified."
       - "Verify the DKMS kernel-module flow is unchanged: it stays kernel-only and noarch, dkms build succeeds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100, and tests/check-rpm-dkms.sh exits 0."
       - "Verify ./tests/audit-release.sh exits 0 with mesa/ in the source archive and no development-only path, and the source-excludes decision is recorded in docs/PACKAGING-RPM.md."
     handoff:
@@ -315,19 +349,20 @@ tasks:
     status: "pending"
     retries_used: 0
     acceptance_criteria:
-      - "Verify docs/evidence/mesa-gallium/11-pointer-step.txt records the fallback-safe install: the module is installed only after the card0 context probe passes, and a forced screen-creation failure still leaves kms_swrast usable, or the rollback is executed and recorded."
-      - "Verify the same file records one named sm750hdmidrm build (version and sha256) used for both arms, the fixed measurement duration, the exact commands and the sample counts, and that every sample is a staging-bench line from the kernel journal with the owner moving the pointer and no synthetic injection."
-      - "Verify the before and after tables carry rows, frame_bytes, dma_bytes, batches and upload_us, and the after per-pointer-step cost is below the measured cost of a single cursor update; the before arm is re-taken on the installed 0.6.20 build because enable_dma defaults to 0 (src/sm750_drm.c:241-242) and the 2026-12-01 figure of about 81 ms is not reproducible."
+      - "Verify docs/evidence/mesa-gallium/11-pointer-step.txt records the install in the stated order: save the /usr/lib64/dri listing; run the before arm on the installed 0.6.20 build with kms_swrast and record its renderer string; install the built RPM with the exact command (owner, or an allowlisted sm750-mesa-install helper whose docs/ROOT-ACTIONS.md row is added first); restart plasmalogin; run the after arm on sm750hdmidrm_dri.so and record its renderer string; a forced primary screen failure after install still reaches a working software renderer, with kms_swrast also confirmed through GBM_ALWAYS_SOFTWARE=1; otherwise roll back and stop."
+      - "Verify the same file records the named sm750hdmidrm build (version and sha256), the DRI module sha256 used for the after arm, the fixed duration of both windows, the exact commands and the sample counts; the owner moves the pointer and no synthetic injection is used."
+      - "Verify the before and after tables carry rows, frame_bytes, dma_bytes, batches and upload_us, and the measured cursor-plane update time; a pointer-driven window with zero staging-bench lines counts as the best outcome and a pass, and where lines appear the after rows are at most 64 and dma_bytes at most 16384 per step; the before arm is re-taken because enable_dma defaults to 0 (src/sm750_drm.c:241-242) and the 2026-12-01 figure of about 81 ms is not reproducible."
       - "Verify PANEL_HWC_ADDRESS is recorded as a diagnostic for both arms and not as an acceptance disjunct, and docs/evidence/mesa-gallium/11-pointer-step.txt claims no acceleration."
-      - "Verify docs/LOGBOOK.md gains an entry naming each owner-gated step (plasmalogin stop, module installation, session restart, measurement window, rollback) and its outcome."
+      - "Verify the rollback is executed and recorded after the measurement unless the owner keeps the module: rpm -e sm750hdmifb-mesa, then a diff of ls -1 /usr/lib64/dri against the saved listing is empty and no Fedora-owned file was replaced."
+      - "Verify docs/LOGBOOK.md gains an entry naming each owner-gated step (plasmalogin stop, RPM install, session restart, measurement window, rollback) and its outcome."
       - "Verify git ls-remote origin refs/heads/main equals git rev-parse HEAD after the evidence and logbook commit."
     handoff:
       constraints:
-        - "Owner-gated: stopping plasmalogin, installing the module, restarting the session with the new driver and granting the measurement window are owner actions stated before execution."
+        - "Owner-gated: stopping plasmalogin, installing the RPM, restarting the session with the new driver, granting both measurement windows and the final rollback are owner actions stated before execution; the exact commands are recorded in the evidence file and, for any root step, in docs/ROOT-ACTIONS.md with the GAP row it closes."
         - "Never switch VT, signal another uid's process, or touch seat or logind state; use only allowlisted sm750-* helpers for any root step; the owner moves the pointer because libinput ignores tools/sm750-mouse (docs/TEST-STRATEGY.md S37)."
         - "Instrument with printf 'Y' into /sys/module/sm750hdmidrm/parameters/staging_timing and aggregate the staging-bench lines with tools/staging-results.py; tools/benchmark-staging.sh supplies the phase and journal convention but its staging-pattern client is not the pointer source."
-        - "Owns docs/evidence/mesa-gallium/11-pointer-step.txt and its docs/LOGBOOK.md entry; do not edit source, packaging or the plan to make the measurement pass; if the install probe fails, roll back and stop."
-        - "Commit the evidence and logbook entries, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+        - "Owns docs/evidence/mesa-gallium/11-pointer-step.txt, docs/ROOT-ACTIONS.md and its docs/LOGBOOK.md entry; do not edit source, packaging or the plan to make the measurement pass; if the install probe fails, roll back and stop."
+        - "Commit the evidence, ROOT-ACTIONS and logbook entries, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "src/sm750_drm.c:2960-2962"
         - "src/sm750_drm.c:241-242"
@@ -349,6 +384,7 @@ tasks:
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/ACCEPTANCE.md gives a PASS, GAP or FAIL verdict for each of the five acceptance criteria in this revision, each citing an evidence path that exists."
       - "Verify every GAP names the missing artifact and the owner action, and every FAIL names the task and wave that must redo the work."
+      - "Verify docs/evidence/mesa-gallium/ACCEPTANCE.md records the exhausted plan-review gate (two blocking attempts, no third critic) and the residual risk that revision 3 was not re-reviewed by a critic."
       - "Verify git ls-remote origin refs/heads/main equals git rev-parse HEAD and make check exits 0 at the reviewed commit."
     handoff:
       constraints:
