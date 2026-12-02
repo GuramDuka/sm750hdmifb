@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.19
+%global dkms_version  0.6.20
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.19
+Version:        0.6.20
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -359,6 +359,10 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Wed Dec 02 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-1
+- Release 0.6.20: add the cursor_debug module parameter, off by default,
+  which logs the cursor plane state on each changed atomic check and
+  update so a rejected KWin TEST_ONLY commit can be diagnosed.
 * Wed Dec 02 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.19-1
 - Release 0.6.19: the CPU shadow path keeps one RGB565 copy per backbuffer
   and compares each dithered row before copying it, so a row the target

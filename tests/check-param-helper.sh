@@ -112,11 +112,11 @@ elif [ "$root_line" -ge "$write_line" ]; then
 fi
 ok "root check before the first write"
 
-# The whitelist is a literal list of eleven names, with no wildcard branch.
+# The whitelist is a literal list of twelve names, with no wildcard branch.
 known_body=$(func_body "$helper" known)
 for name in staging_timing scanout_format dma_batch_rows shadow_dma_min_bytes \
 	color_brightness color_contrast color_gain_red color_gain_green color_gain_blue \
-	panel_gamma dither_green_gain; do
+	panel_gamma dither_green_gain cursor_debug; do
 	case $known_body in
 	*"$name"*) ;;
 	*) bad "known() does not list $name" ;;
@@ -125,7 +125,7 @@ done
 case $known_body in
 *'*)'*'return 0'*) bad "known() accepts any name through a wildcard" ;;
 esac
-ok "whitelist of eleven names, no wildcard"
+ok "whitelist of twelve names, no wildcard"
 
 # Per-name validation instead of pass-through.
 valid_body=$(func_body "$helper" valid_value)
@@ -159,6 +159,14 @@ case $valid_body in
 *) bad "valid_value() does not enumerate panel_gamma as 0|1|Y|N" ;;
 esac
 ok "colour ranges bounded, panel_gamma enumerated"
+
+# cursor_debug is a bool knob, so it takes the same enumeration as panel_gamma
+# and must be a branch of its own rather than falling through to no branch.
+case $valid_body in
+*'panel_gamma | cursor_debug)'*) ;;
+*) bad "valid_value() does not handle cursor_debug" ;;
+esac
+ok "cursor_debug enumerated as a boolean"
 
 # `show` must judge the mode bits: root passes -w on a 0444 file.
 has "$helper" '-?w*' "show judges the file mode instead of -w"
@@ -210,10 +218,11 @@ printf '100' >"$params/color_gain_green"
 printf '100' >"$params/color_gain_blue"
 printf 'Y' >"$params/panel_gamma"
 printf '50' >"$params/dither_green_gain"
+printf 'N' >"$params/cursor_debug"
 chmod 0644 "$params/staging_timing" "$params/scanout_format" "$params/dma_batch_rows" \
 	"$params/color_brightness" "$params/color_contrast" "$params/color_gain_red" \
 	"$params/color_gain_green" "$params/color_gain_blue" "$params/panel_gamma" \
-	"$params/dither_green_gain"
+	"$params/dither_green_gain" "$params/cursor_debug"
 chmod 0444 "$params/shadow_dma_min_bytes"
 printf '#!/bin/sh\nprintf "0\\n"\n' >"$scratch/bin/id"
 chmod 0755 "$scratch/bin/id"
@@ -310,6 +319,13 @@ contains "set panel_gamma 1" "$out" "panel_gamma: Y -> 1"
 run set panel_gamma 2
 expect_exit "set panel_gamma 2" "$rc" 1
 contains "set panel_gamma 2" "$out" "refuses the value"
+
+run set cursor_debug 1
+expect_exit "set cursor_debug 1" "$rc" 0
+contains "set cursor_debug 1" "$out" "cursor_debug: N -> 1"
+run set cursor_debug 2
+expect_exit "set cursor_debug 2" "$rc" 1
+contains "set cursor_debug 2" "$out" "refuses the value"
 
 run set dither_green_gain 100
 expect_exit "set dither_green_gain 100" "$rc" 0

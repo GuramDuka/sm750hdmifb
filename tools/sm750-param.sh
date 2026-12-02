@@ -7,7 +7,8 @@
 # turns the per-frame staging measurement on, scanout_format switches the scanout
 # backend without a reload, dma_batch_rows sizes the DMA1 batch, and the colour
 # knobs (color_brightness, color_contrast, the per-channel color_gain_*,
-# panel_gamma and dither_green_gain) tune the panel without a reload. The driver
+# panel_gamma, dither_green_gain and cursor_debug) tune the panel without a
+# reload. The driver
 # exposes them as mode 0644 files under /sys/module, so only root can write them,
 # and a blanket write grant on /sys would be worse than the problem it solves.
 # This helper is the narrow grant: a fixed whitelist of names, a value validated
@@ -27,7 +28,7 @@ PROG=sm750-param
 PARAM_DIR=/sys/module/sm750hdmidrm/parameters
 NAMES="staging_timing scanout_format dma_batch_rows shadow_dma_min_bytes
 color_brightness color_contrast color_gain_red color_gain_green color_gain_blue
-panel_gamma dither_green_gain"
+panel_gamma dither_green_gain cursor_debug"
 
 usage() {
 	printf 'usage: %s show | get <name> | set <name> <value>\n' "$PROG" >&2
@@ -42,7 +43,7 @@ known() { # known NAME - the whitelist, and the only way a name becomes a path
 	case $1 in
 	staging_timing | scanout_format | dma_batch_rows | shadow_dma_min_bytes | \
 	color_brightness | color_contrast | color_gain_red | color_gain_green | \
-	color_gain_blue | panel_gamma | dither_green_gain)
+	color_gain_blue | panel_gamma | dither_green_gain | cursor_debug)
 		return 0
 		;;
 	esac
@@ -111,7 +112,7 @@ valid_value() { # valid_value NAME VALUE
 		[ "$2" -ge 50 ] && [ "$2" -le 150 ] && return 0
 		return 1
 		;;
-	panel_gamma)
+	panel_gamma | cursor_debug)
 		case $2 in
 		0 | 1 | Y | N) return 0 ;;
 		esac

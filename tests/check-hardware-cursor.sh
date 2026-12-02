@@ -4,6 +4,24 @@ set -euo pipefail
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 source_file=$project_dir/src/sm750_drm.c
+export TMPDIR=${TMPDIR:-/mega/tmp/sm750/tmp}
+
+assertions=0
+controls=0
+fail=0
+
+bad() {
+	echo "Hardware cursor check failed: $*" >&2
+	fail=1
+}
+
+# body_of FILE SIGNATURE: print the body of the function whose first line is
+# SIGNATURE, up to the closing brace in column 1.
+body_of() {
+	awk -v sig="$2" 'index($0, sig) == 1 { in_fn = 1 }
+		in_fn { print }
+		in_fn && /^}/ { exit }' "$1"
+}
 
 for requirement in \
 	'#define SM750_DRM_CURSOR_WIDTH 64' \
@@ -36,6 +54,7 @@ for requirement in \
 		echo "Missing hardware-cursor requirement: $requirement" >&2
 		exit 1
 	}
+	assertions=$((assertions + 1))
 done
 
 # The cursor plane advertises ARGB8888, so the DRM core requires a blend mode
@@ -46,6 +65,7 @@ if grep -F 'drm_plane_create_alpha_property' "$source_file" >/dev/null; then
 	echo "Cursor plane must not expose a plane alpha property" >&2
 	exit 1
 fi
+assertions=$((assertions + 1))
 
 awk '
 function div_up(value, divisor) {
@@ -63,5 +83,146 @@ BEGIN {
 		exit 1
 }
 ' /dev/null
+assertions=$((assertions + 1))
 
-echo "Hardware cursor plane checks passed"
+# The cursor_debug parameter is diagnostic only: it must default to off, read
+# and log the plane state, and never write a state field. check_cursor_debug()
+# is also run against mutated copies below; each mutation must be rejected.
+check_cursor_debug() {
+	local file=$1
+	local f=0
+	local body fmt token new_code
+
+	probe() {
+		if ! grep -F -- "$1" "$file" >/dev/null; then
+			echo "Missing cursor-debug requirement in $file: $1" >&2
+			f=1
+		fi
+		assertions=$((assertions + 1))
+	}
+
+	probe 'static bool cursor_debug;'
+	if grep -F 'static bool cursor_debug = true;' "$file" >/dev/null; then
+		echo "cursor_debug must be false by default in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+	probe 'module_param(cursor_debug, bool, 0644);'
+	probe 'MODULE_PARM_DESC(cursor_debug,'
+	probe '"Log cursor plane atomic check state (default off)"'
+
+	body=$(body_of "$file" \
+		'static void sm750_cursor_debug_check(struct drm_plane *plane,')
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_debug_check body in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+	# Stop at the line that closes the format literal (\n"), so the tokens
+	# are checked in the format string and not in the pr_info arguments.
+	fmt=$(printf '%s\n' "$body" |
+		awk '/pr_info\(/ { in_fmt = 1 } in_fmt { print } in_fmt && /\\n"/ { exit }')
+	for token in x1 y1 x2 y2 dst visible ret; do
+		if ! printf '%s\n' "$fmt" | grep -F -- "$token" >/dev/null; then
+			echo "Cursor-debug log format lacks token $token in $file" >&2
+			f=1
+		fi
+		assertions=$((assertions + 1))
+	done
+	if ! printf '%s\n' "$fmt" | grep -F -- 'decoded' >/dev/null; then
+		echo "Cursor-debug log format lacks the decoded source in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+
+	probe 'static struct sm750_cursor_debug_state cursor_debug_last;'
+	probe 'static struct sm750_cursor_debug_update_state cursor_debug_update_last;'
+	probe 'cursor_debug_last.x1 == state->src.x1'
+	probe 'cursor_debug_last.ret == ret'
+	probe 'cursor_debug_last.valid = false;'
+	probe 'cursor_debug_update_last.valid = false;'
+	probe 'cursor update: src width='
+	probe '" (before HWC_ADDRESS poke)\n"'
+
+	new_code=$(
+		body_of "$file" \
+			'static void sm750_cursor_debug_check(struct drm_plane *plane,'
+		body_of "$file" \
+			'static void sm750_cursor_debug_update(unsigned int width, unsigned int height,'
+		body_of "$file" \
+			'static int sm750_cursor_atomic_check(struct drm_plane *plane,'
+		body_of "$file" \
+			'static void sm750_cursor_atomic_update(struct drm_plane *plane,'
+	)
+	if printf '%s\n' "$new_code" |
+		grep -Eq 'state->[A-Za-z0-9_.]*[[:space:]]*[-+*/]?=[^=]'; then
+		echo "Cursor-debug code assigns a plane state field in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+
+	return "$f"
+}
+
+check_cursor_debug "$source_file" || exit 1
+
+scratch=$(mktemp -d "${TMPDIR}/hwc-cursor.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+# Planted control 1: remove the writable 0644 mode from the parameter.
+cp "$source_file" "$scratch/mode.c"
+sed -i 's/module_param(cursor_debug, bool, 0644);/module_param(cursor_debug, bool, 0444);/' \
+	"$scratch/mode.c"
+if grep -F 'module_param(cursor_debug, bool, 0644);' "$scratch/mode.c" >/dev/null; then
+	echo "Planted control did not apply: 0644 mode removal" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_debug "$scratch/mode.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: cursor_debug mode 0444" >&2
+	fail=1
+fi
+
+# Planted control 2: remove the differ-from-last guard on the returned value.
+cp "$source_file" "$scratch/dedup.c"
+python3 - "$scratch/dedup.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+old = "cursor_debug_last.ret == ret)"
+new = "cursor_debug_last.valid)"
+text = open(path, encoding="ascii").read()
+assert text.count(old) == 1, text.count(old)
+open(path, "w", encoding="ascii").write(text.replace(old, new))
+PY
+controls=$((controls + 1))
+if ( check_cursor_debug "$scratch/dedup.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: differ-from-last guard removed" >&2
+	fail=1
+fi
+
+# Planted control 3: remove the visible token from the log format.
+cp "$source_file" "$scratch/format.c"
+python3 - "$scratch/format.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+old = " visible=%d ret=%d"
+new = " vis=%d ret=%d"
+text = open(path, encoding="ascii").read()
+assert text.count(old) == 1, text.count(old)
+open(path, "w", encoding="ascii").write(text.replace(old, new))
+PY
+controls=$((controls + 1))
+if ( check_cursor_debug "$scratch/format.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: visible token removed" >&2
+	fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+	echo "Hardware cursor plane checks failed" >&2
+	exit 1
+fi
+
+printf 'Hardware cursor plane checks passed (%s assertions, %s planted controls)\n' \
+	"$assertions" "$controls"

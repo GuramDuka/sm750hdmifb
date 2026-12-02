@@ -29,6 +29,7 @@ scripts=(
 	build-package.sh
 	tests/audit-release.sh
 	tests/check-a65-trace.sh
+	tests/check-hardware-cursor.sh
 	tests/check-identical-frame.sh
 	tests/check-drm-xorg-config.sh
 	tests/check-drm-module.sh

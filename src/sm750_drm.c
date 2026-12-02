@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.19"
+#define SM750_DRM_VERSION "0.6.20"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 19
+#define DRIVER_PATCHLEVEL 20
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -305,6 +305,7 @@ static bool sharpen = SM750_DRM_DEFAULT_SHARPEN;
 static bool double_shadow = SM750_DRM_DEFAULT_DOUBLE_SHADOW;
 static bool disable_hardware_cursor =
 	SM750_DRM_DEFAULT_DISABLE_HARDWARE_CURSOR;
+static bool cursor_debug;
 static bool enable_dma = SM750_DRM_DEFAULT_ENABLE_DMA;
 static bool disable_dma;
 static bool async_updates = SM750_DRM_DEFAULT_ASYNC_UPDATES;
@@ -362,6 +363,7 @@ module_param(softscale_wide, bool, 0444);
 module_param(sharpen, bool, 0444);
 module_param(double_shadow, bool, 0444);
 module_param(disable_hardware_cursor, bool, 0444);
+module_param(cursor_debug, bool, 0644);
 module_param(enable_dma, bool, 0444);
 module_param(disable_dma, bool, 0444);
 module_param(async_updates, bool, 0444);
@@ -400,6 +402,8 @@ MODULE_PARM_DESC(double_shadow,
 	"Enable source snapshots and difference-based damage trimming");
 MODULE_PARM_DESC(disable_hardware_cursor,
 	"Disable the hardware cursor plane and use software cursor rendering");
+MODULE_PARM_DESC(cursor_debug,
+	"Log cursor plane atomic check state (default off)");
 MODULE_PARM_DESC(enable_dma,
 	"Opt-in eight-row DMA1 shadow uploads (default off): on a full "
 	"1920x1080 RGB565 frame memcpy_toio measured 171 MB/s against "
@@ -3383,6 +3387,129 @@ static void sm750_cursor_encode(struct sm750_drm_device *sdev,
 	}
 }
 
+/*
+ * KWin submits an atomic commit every frame, so an unconditional pr_info per
+ * check would flood the ring buffer. Log only when the cursor state changes;
+ * clearing valid while the parameter is off makes a later 0 -> 1 toggle log
+ * the next state again. The statics are diagnostic only: a stale line is
+ * acceptable, so no lock is taken here.
+ */
+struct sm750_cursor_debug_state {
+	int x1;
+	int y1;
+	int x2;
+	int y2;
+	int dst_x1;
+	int dst_y1;
+	int dst_x2;
+	int dst_y2;
+	u32 fb_width;
+	int ret;
+	bool valid;
+};
+
+static struct sm750_cursor_debug_state cursor_debug_last;
+
+static void sm750_cursor_debug_check(struct drm_plane *plane,
+				     struct drm_plane_state *state, int ret)
+{
+	struct drm_framebuffer *fb = state->fb;
+
+	if (!cursor_debug) {
+		cursor_debug_last.valid = false;
+		return;
+	}
+	if (cursor_debug_last.valid &&
+	    cursor_debug_last.x1 == state->src.x1 &&
+	    cursor_debug_last.y1 == state->src.y1 &&
+	    cursor_debug_last.x2 == state->src.x2 &&
+	    cursor_debug_last.y2 == state->src.y2 &&
+	    cursor_debug_last.dst_x1 == state->dst.x1 &&
+	    cursor_debug_last.dst_y1 == state->dst.y1 &&
+	    cursor_debug_last.dst_x2 == state->dst.x2 &&
+	    cursor_debug_last.dst_y2 == state->dst.y2 &&
+	    cursor_debug_last.fb_width == (fb ? fb->width : 0) &&
+	    cursor_debug_last.ret == ret)
+		return;
+
+	cursor_debug_last.x1 = state->src.x1;
+	cursor_debug_last.y1 = state->src.y1;
+	cursor_debug_last.x2 = state->src.x2;
+	cursor_debug_last.y2 = state->src.y2;
+	cursor_debug_last.dst_x1 = state->dst.x1;
+	cursor_debug_last.dst_y1 = state->dst.y1;
+	cursor_debug_last.dst_x2 = state->dst.x2;
+	cursor_debug_last.dst_y2 = state->dst.y2;
+	cursor_debug_last.fb_width = fb ? fb->width : 0;
+	cursor_debug_last.ret = ret;
+	cursor_debug_last.valid = true;
+
+	pr_info("%s: cursor check crtc=%d fb=%d src x1=%d y1=%d x2=%d y2=%d"
+		" (16.16) decoded x1=%d/%u y1=%d/%u x2=%d/%u y2=%d/%u"
+		" dst=%d,%d,%d,%d fb=%ux%u pitch0=%u format=%08x"
+		" modifier=%#llx visible=%d ret=%d\n",
+		plane->name, state->crtc != NULL, fb != NULL,
+		state->src.x1, state->src.y1, state->src.x2, state->src.y2,
+		state->src.x1 >> 16, (u32)state->src.x1 & 0xffff,
+		state->src.y1 >> 16, (u32)state->src.y1 & 0xffff,
+		state->src.x2 >> 16, (u32)state->src.x2 & 0xffff,
+		state->src.y2 >> 16, (u32)state->src.y2 & 0xffff,
+		state->dst.x1, state->dst.y1, state->dst.x2, state->dst.y2,
+		fb ? fb->width : 0, fb ? fb->height : 0,
+		fb ? fb->pitches[0] : 0,
+		fb ? fb->format->format : 0,
+		(unsigned long long)(fb ? fb->modifier : 0),
+		state->visible, ret);
+}
+
+/*
+ * Same differ-from-last treatment for the update hook; the line is emitted
+ * just before the final SM750_DRM_HWC_ADDRESS poke and records whether the
+ * disable branch was taken.
+ */
+struct sm750_cursor_debug_update_state {
+	unsigned int width;
+	unsigned int height;
+	int physical_x;
+	int physical_y;
+	u32 location;
+	bool disabled;
+	bool valid;
+};
+
+static struct sm750_cursor_debug_update_state cursor_debug_update_last;
+
+static void sm750_cursor_debug_update(unsigned int width, unsigned int height,
+				      int physical_x, int physical_y,
+				      u32 location, bool disabled)
+{
+	if (!cursor_debug) {
+		cursor_debug_update_last.valid = false;
+		return;
+	}
+	if (cursor_debug_update_last.valid &&
+	    cursor_debug_update_last.width == width &&
+	    cursor_debug_update_last.height == height &&
+	    cursor_debug_update_last.physical_x == physical_x &&
+	    cursor_debug_update_last.physical_y == physical_y &&
+	    cursor_debug_update_last.location == location &&
+	    cursor_debug_update_last.disabled == disabled)
+		return;
+
+	cursor_debug_update_last.width = width;
+	cursor_debug_update_last.height = height;
+	cursor_debug_update_last.physical_x = physical_x;
+	cursor_debug_update_last.physical_y = physical_y;
+	cursor_debug_update_last.location = location;
+	cursor_debug_update_last.disabled = disabled;
+	cursor_debug_update_last.valid = true;
+
+	pr_info("cursor update: src width=%u height=%u physical_x=%d"
+		" physical_y=%d location=%#x disabled=%d"
+		" (before HWC_ADDRESS poke)\n",
+		width, height, physical_x, physical_y, location, disabled);
+}
+
 static int sm750_cursor_atomic_check(struct drm_plane *plane,
 				    sm750_atomic_commit *atomic_state)
 {
@@ -3391,19 +3518,28 @@ static int sm750_cursor_atomic_check(struct drm_plane *plane,
 	struct drm_crtc_state *crtc_state;
 	int ret;
 
-	if (!state->crtc || !state->fb)
+	if (!state->crtc || !state->fb) {
+		sm750_cursor_debug_check(plane, state, 0);
 		return 0;
+	}
 	crtc_state = drm_atomic_get_new_crtc_state(atomic_state, state->crtc);
 	ret = drm_atomic_helper_check_plane_state(state, crtc_state,
 			DRM_PLANE_NO_SCALING, DRM_PLANE_NO_SCALING, true, true);
-	if (ret || !state->visible)
+	if (ret || !state->visible) {
+		sm750_cursor_debug_check(plane, state, ret);
 		return ret;
+	}
 	if ((state->src.x1 | state->src.y1 | state->src.x2 | state->src.y2) &
-	    0xffff)
+	    0xffff) {
+		sm750_cursor_debug_check(plane, state, -EINVAL);
 		return -EINVAL;
+	}
 	if (drm_rect_width(&state->src) > (SM750_DRM_CURSOR_WIDTH << 16) ||
-	    drm_rect_height(&state->src) > (SM750_DRM_CURSOR_HEIGHT << 16))
+	    drm_rect_height(&state->src) > (SM750_DRM_CURSOR_HEIGHT << 16)) {
+		sm750_cursor_debug_check(plane, state, -EINVAL);
 		return -EINVAL;
+	}
+	sm750_cursor_debug_check(plane, state, 0);
 	return 0;
 }
 
@@ -3433,12 +3569,14 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	mutex_lock(&sdev->cursor_lock);
 	if (!state || !state->fb || !state->visible) {
 		sm750_cursor_disable_locked(sdev);
+		sm750_cursor_debug_update(0, 0, 0, 0, 0, true);
 		goto unlock;
 	}
 	shadow = to_drm_shadow_plane_state(state);
 	source = &shadow->data[0];
 	if (iosys_map_is_null(source)) {
 		sm750_cursor_disable_locked(sdev);
+		sm750_cursor_debug_update(0, 0, 0, 0, 0, true);
 		goto unlock;
 	}
 	source_x = state->src.x1 >> 16;
@@ -3447,6 +3585,7 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	source_height = drm_rect_height(&state->src) >> 16;
 	if (!source_width || !source_height) {
 		sm750_cursor_disable_locked(sdev);
+		sm750_cursor_debug_update(0, 0, 0, 0, 0, true);
 		goto unlock;
 	}
 	output_width = source_width;
@@ -3464,6 +3603,7 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	    physical_x + output_width <= 0 ||
 	    physical_y + source_height <= 0) {
 		sm750_cursor_disable_locked(sdev);
+		sm750_cursor_debug_update(0, 0, 0, 0, 0, true);
 		goto unlock;
 	}
 
@@ -3503,6 +3643,8 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	}
 	location |= ((physical_y << 16) & SM750_DRM_HWC_LOCATION_Y_MASK) |
 		(physical_x & SM750_DRM_HWC_LOCATION_X_MASK);
+	sm750_cursor_debug_update(source_width, source_height,
+				  physical_x, physical_y, location, false);
 	poke32(SM750_DRM_HWC_LOCATION, location);
 	wmb();
 	poke32(SM750_DRM_HWC_ADDRESS,
@@ -3522,6 +3664,8 @@ static void sm750_cursor_atomic_disable(struct drm_plane *plane,
 	sm750_cursor_disable_locked(sdev);
 	sdev->cursor_image_valid = false;
 	mutex_unlock(&sdev->cursor_lock);
+	cursor_debug_last.valid = false;
+	cursor_debug_update_last.valid = false;
 }
 
 static const struct drm_plane_funcs sm750_cursor_plane_funcs = {
