@@ -78,3 +78,25 @@ Scope note:
   confirming that DRM_CAP_ADDFB2_MODIFIERS is 0, so linear is checked rather than
   assumed.  Two runs in fresh processes reproduce the same result.  The probe
   never takes DRM master (drmIsMaster 0).
+
+Forced-failure run (T3 negative control, same library and device as above):
+  Command:
+    LD_LIBRARY_PATH=/mega/tmp/sm750/mesa-gallium/build-sm750/src/egl:/mega/tmp/sm750/mesa-gallium/build-sm750/src/gbm:/mega/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri \
+      SM750_PROBE_IMPORT_BREAK=1 python3 tools/mesa-gallium/probe/dmabuf-import.py --card /dev/dri/card0
+  Env: SM750_PROBE_IMPORT_BREAK=1 (the probe replaces the exported fd with -1).
+  The probe prints FAIL: forced failure requested and exits 9; tests/check-mesa-gallium.sh:216-226
+  requires a non-zero exit plus the FORCED_FAILURE line.
+  Output:
+    pci id for fd 4: 126f:0750, driver (null)
+    pci id for fd 5: 126f:0750, driver (null)
+    FAIL: forced failure requested
+    EGL_VERSION: 1.5
+    GBM_BACKEND: drm
+    EGL_DRIVER: sm750hdmidrm
+    CARD: /dev/dri/card0 fd=4
+    DRM_IS_MASTER: 0
+    EGL_CONTEXT: current (surfaceless)
+    GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+    DUMB: 64x64 bpp=32 handle=1 pitch=256 size=16384
+    FORCED_FAILURE: import with fd -1 rejected, EGL error 0x3003
+  exit 9

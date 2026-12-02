@@ -1,0 +1,56 @@
+Evidence: the regenerated 0.6.20 source archive matches HEAD, but the release
+audit cannot pass at HEAD 8fb4e2c because a committed logbook entry inside the
+shipped tree carries a local repository path. Captured by the gem-devops
+session for the wave-3 documentation/evidence gaps.
+
+utc: 2026-12-02T12:59:34Z
+host: Fedora 43, kernel 7.3.5-100.fc43.x86_64
+archive: dist/sm750hdmifb-0.6.20-source.tar.gz, rebuilt from HEAD 8fb4e2c with
+  build-package.sh, 186 members, whole-file sha256
+  f586f8cd7bd8610542d5f4c6c2e8de4cdfcdc8fb3f73d3f4c921fbf95f150309;
+  src/sm750_drm.c member sha256
+  61995bd2962f45360586efa8f3d0163462e872873087f7b67ead60efb36404b1
+  (equal to git show HEAD:src/sm750_drm.c);
+  packaging/sm750-mesa.sh member sha256
+  890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d
+  (equal to HEAD, 184 lines, cursor_us present)
+command: ./tests/audit-release.sh
+exit: 1
+
+--- output ---
+/mega/tmp/bloomery/tmp/sm750-release-audit.LXgl4E/src/sm750hdmifb-0.6.20/docs/LOGBOOK.md:6824:- The release audit could not pass before this: `./tests/audit-release.sh` exited 1 at the old HEAD with `Source archive does not match the tracked tree` because dist/sm750hdmifb-0.6.20-source.tar.gz predated the commit that added packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README and tests/check-mesa-rpm.sh. The archive was regenerated from a detached worktree at 635d96f using the recipe in build-package.sh (git ls-files minus the packaging/source-excludes.sh paths, tar with the sm750hdmifb-0.6.20/ transform, 186 entries); dist/SHA256SUMS was recomputed in deb, source, tools order: deb 61399362f76dee466bb712c0638b85f6c8f7e2227892fce7361078502e4ec059, source 3b1a0d6aaba780deaf0694c4015d3cf6868dcff2571d4b3f0499edbd7993c5c2, tools 11c1dda0350462f647e4e5c7f757fffa17782d264075652b71f5371b8ba3cfe0. dist/ is gitignored (no tracked artifact changed); the committed transcript is `docs/evidence/packaging/08-audit-release.log` (header utc 2026-12-02T12:23:35Z, the regeneration note, `Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt`, `# exit: 0`) plus `docs/evidence/packaging/08-audit-release-report.txt`, the 22573-byte report itself.
+Local path, machine identifier, or credential pattern remains.
+--- end ---
+
+Analysis:
+- The hit is docs/LOGBOOK.md:6824 inside the extracted archive tree, that is,
+  a tracked file the source archive ships; it is not untracked scratch and not
+  a generated file.
+- The line belongs to the committed entry of 2026-12-02T12:25:30Z (commit
+  2011fee), which quotes the audit's own success line verbatim. No later entry
+  can remove it under the append-only rule.
+- The failing check is the generic content scan at tests/audit-release.sh:167-170
+  (pattern at :165). Its comment at :163-166 keeps the pattern generic because
+  naming a real username in the audit would disclose the value in the shipped
+  tree.
+- The manifest check at tests/audit-release.sh:141-152 passes: the archive does
+  match the tracked tree at HEAD. Only the content scan fails, which is why the
+  wave-3 regeneration looked sufficient.
+- AGENTS.md forbids rewriting, reordering or deleting a logbook entry, so
+  redacting the quoted path in place is not available, and a correction entry
+  cannot silence the earlier text.
+- The disposition for the same class in defect A29 (second consequence:
+  docs/ENVIRONMENT.md named three absolute home-directory paths) was to rewrite
+  the offending file's paths and keep the shipped set; it did not narrow the
+  check. This case conflicts with the append-only rule instead.
+- Closing this needs a plan decision, one of:
+  1. declare docs/LOGBOOK.md development-only in packaging/source-excludes.sh,
+     ship list 186 -> 185; the non-git fallback in build-package.sh takes
+     --exclude=<entry>/* and must learn a file entry, and the comment there
+     ("Entries are directories") must say so;
+  2. authorize an exception to the append-only rule for the single quoted path
+     in docs/LOGBOOK.md:6824.
+- The committed docs/evidence/packaging/08-audit-release.log (utc
+  2026-12-02T12:23:35Z, exit 0) is the pass recorded at 635d96f, before the
+  offending entry existed. This run does not refresh it, and no new
+  dist/RELEASE-AUDIT.txt exists because the audit aborts before writing it.
