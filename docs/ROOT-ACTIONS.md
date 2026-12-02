@@ -57,7 +57,7 @@ is fixed and measured; its installed copy needs one refresh after the A67 fix
 | 14 | proposed | install the hang capture with `sudo install -m 0755 -o root -g root tools/sm750-hang.sh /usr/local/sbin/sm750-hang`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-hang` (section 3.15), then run `sudo -n /usr/local/sbin/sm750-hang capture` after the next wedge | A65: the 2026-11-26 hot reload wedged the module in `Unloading` with no stack captured, so the blocked function is unknown; this helper exists before the next reproduction so `02-stacks.txt` finally closes it |
 | 15 | done; refresh outstanding | install the pm_probe helper with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-pm-probe` (section 3.17), then run `sudo -n /usr/local/sbin/sm750-pm-probe cycle` once the 0.6.9 module is loaded | A66 is fixed and measured on the host. The installed copy was put in place on 2026-11-27T14:14Z (5390 bytes, sha256 `ca5b5981...`) and is stale after the A67 fix: the repository file `tools/sm750-pm-probe.sh` is 167 lines, sha256 `986a441cf4977d2753711254e983c98bc63b6076a7f6cc54fe6b17a210d87048`, so refresh it from the repository root with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`. A pass through `pm_probe` is not a system sleep |
 | 16 | installed; `show` not run | the parameter helper is installed at `/usr/local/sbin/sm750-param` (5179 B, root:root, 0755, sha256 `d0f01b4a3b597741c3c4fcef11fe04cc17b9a85282f86639276cd95bc0f09c20`, byte-identical to `tools/sm750-param.sh`, 188 lines) and `sudo -n -l` lists its grant; read-only check 2026-12-02T12:14:15Z, transcript `/mega/tmp/sm750/w3-pack/allowlist-verify.txt`. The installer and its date are not recorded here. `sudo -n /usr/local/sbin/sm750-param show` has not been run by an agent. Install command if the copy must be refreshed: `sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param`; allowlist line `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param` (section 3.19) | unblocks two measurements that no other allowlisted path can make: `staging_timing=1` for a per-frame `dma_bytes`/`batches` reading after the A73 batching fix, and a live `scanout_format` switch without a module reload (no GAP; both are 0.6.15 verification) |
-| 17 | proposed | install the Mesa package helper with `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` (section 3.21), then run `sudo -n /usr/local/sbin/sm750-mesa install` | T5 prerequisite: makes the rebuilt Mesa stack (`sm750hdmifb-mesa` 25.3.6) installable from the one pinned reproducible RPM through a single allowlisted helper; no GAP |
+| 17 | done 2026-12-02T16:36Z (helper) and 16:37Z local (install) | the owner installed the helper as `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa` and added `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` (section 3.21) at 16:36Z; installed helper is root:root 0755, 6606 B, sha256 `890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d`, byte-identical to the tree file; the agent then ran `sudo -n /usr/local/sbin/sm750-mesa install` (exit 0, same command again is a no-op "already installed", exit 0) | done, host now carries `sm750hdmifb-mesa-25.3.6-1.fc43.x86_64` from the pinned RPM (sha256 `df623438...`), four payload files plus the README under `/usr/lib64/sm750hdmifb-mesa`; `/usr/lib64/dri` (63 entries) and `/usr/lib64/libgallium-25.3.6.so` (`4eafb909...`) unchanged; the last step of the T5 sequence remains the owner's plasmalogin restart, because no client has loaded the new EGL yet; `sudo -n /usr/local/sbin/sm750-mesa remove` is the rollback; transcript `docs/evidence/packaging/11-t5-after.txt`; no GAP |
 | 18 | 2026-12-02T13:25Z | run `sudo -n /usr/local/sbin/sm750-param show` and `sudo -n /usr/local/sbin/sm750-param set staging_timing 1` as coder (first agent use of the helper; supersedes the "`show` not run" and "has not been run by an agent" clauses of row 16) | done: `show` printed the twelve names, `set` printed `staging_timing: N -> Y` with exit 0 and the read-back file holds `Y`; the `/sys/module/sm750hdmidrm` directory mtime (2026-12-02 10:46:03), refcnt 6 and the lsmod line are identical before and after, so no reload happened and card0 ownership is untouched; transcript `/mega/tmp/sm750/t5/param-enable-staging_timing.txt`; the enabled counter prints one `staging-bench` line per frame, with `dma_bytes=0 batches=0` and `rows_copied` between 0 and 84 on the sampled frames; the capture window must therefore be bounded; no GAP |
 
 Sections below are ordered by subject, not by date: allowlist, recovery recipe,
@@ -2689,16 +2689,18 @@ clamps, the destroy path on the normal and the signal exit, the root check
 before the first argument, the `$(dirname "$0")` binary resolution, and the
 build and ignore wiring, with five planted controls.
 
-### 3.21 `/usr/local/sbin/sm750-mesa` (Mesa stack package, proposed)
+### 3.21 `/usr/local/sbin/sm750-mesa` (Mesa stack package, installed 2026-12-02)
 
 `sm750hdmifb-mesa` is a second RPM, separate from the DKMS pair that
 `sm750-pkg` installs: it carries the rebuilt Mesa 25.3.6 gallium stack
 (`libgallium-25.3.6.so`, `libEGL_mesa.so.0.0.0`) and the vendor json, under
 `/usr/lib64/sm750hdmifb-mesa`. It is what the T5 mesa work needs installed on
-the host, and no allowlisted path installs it yet: `sm750-pkg` handles
+the host, and no other allowlisted path installs it: `sm750-pkg` handles
 `sm750hdmifb` and `sm750hdmifb-tools` from the t6 build tree and nothing else,
-so a second helper is needed rather than an extension that would widen
-`sm750-pkg`'s blast radius.
+so a second helper was written rather than an extension that would widen
+`sm750-pkg`'s blast radius. Installed by the owner at 2026-12-02T16:36Z and
+used by the agent one minute later; the run, its verification and the
+untouched-distro checks are in `docs/evidence/packaging/11-t5-after.txt`.
 
 The helper takes no caller path and no caller version. It installs exactly one
 artifact, the RPM that `tests/check-mesa-rpm.sh` builds reproducibly at
@@ -2753,5 +2755,8 @@ and would otherwise get the Fedora copy; see `packaging/sm750hdmifb-mesa.README`
 and `docs/PACKAGING-RPM.md` section 11. Removal returns the system to Fedora's
 Mesa.
 
-Source: `packaging/sm750-mesa.sh`, 184 lines, sha256
-`07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271`.
+Source: `packaging/sm750-mesa.sh`, 6606 B, sha256
+`890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d`, identical
+to the installed `/usr/local/sbin/sm750-mesa`. An earlier revision of this line
+recorded `07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271`;
+the file was revised by 5ff36e1 and 3472604 without changing the pin.

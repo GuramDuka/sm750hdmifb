@@ -1,180 +1,164 @@
-T5 wave 4: sm750hdmifb-mesa install attempt - BLOCKED, host unchanged
-captured: 2026-12-02T13:34:48Z by coder (uid 1005) on deneb, HEAD 89d8c8681b3874b1dcbe5c6666408d18f904e1f2
-state: NOT INSTALLED. This file is not a post-install snapshot. It records the
-preflight, the artifact verification and the root gap that stopped step 2 of the
-task (docs/ROOT-ACTIONS.md row 17). A real after snapshot must replace it once
-the owner installs the package.
+T5 wave 4: sm750hdmifb-mesa installed on the host - AFTER snapshot
+captured: 2026-12-02T13:37Z..13:39Z by gem-devops (subagent, uid 1005) on deneb,
+HEAD 986b01ffc4a0bb778a39e899c96deea2fd751d73
+state: INSTALLED. This file replaces the earlier NOT INSTALLED placeholder.
+The owner installed the helper /usr/local/sbin/sm750-mesa (root:root 0755,
+6606 B, sha256 890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d,
+mtime 2026-12-02 16:36:35 +0300) and its one NOPASSWD line
+`coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` at 16:36Z, then this
+run installed the package through it. No file on the host was changed by any
+other means: no dnf run outside the helper, no plasmalogin restart, no VT, no
+chvt, no seat/logind change, no module reload.
 
-Task steps 2 to 5 could not run: no root path installs this package today.
-Nothing on the host was changed by this attempt: no file installed, no package
-installed, no service restarted, no VT or seat touched, no module reloaded.
+Where the helper, the artifact and the prefix are described:
+docs/ROOT-ACTIONS.md row 17 and section 3.21, docs/PACKAGING-RPM.md section 11.
 
-== 1. artifact: step 1 taken without a rebuild ==
+== 1. install: step 1 ==
 
-The task allows skipping the rebuild when a verified artifact for the pin
-already exists. It does, at the exact path the helper installs from
-(packaging/sm750-mesa.sh RPM_PATH), so no rebuild was run and
-tests/check-mesa-rpm.sh was not re-executed; its earlier two-build output is
-docs/evidence/mesa-gallium/10-rpmbuild.txt.
+$ sudo -n /usr/local/sbin/sm750-mesa install
+(exit 0)
 
-$ sha256sum /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
-df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a  /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+ASCII lines verbatim:
 
-Pinned sha256 in packaging/sm750-mesa.sh and in ROOT-ACTIONS row 17:
-df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a (match)
-Size: 4899299 bytes (matches the documented size)
-
-$ rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' <artifact>
+artifact ok: /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm, sm750hdmifb-mesa-25.3.6-1.fc43.x86_64, sha256 df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a
+artifact ok: /var/tmp/sm750-mesa.2098658/sm750hdmifb-mesa.rpm, sm750hdmifb-mesa-25.3.6-1.fc43.x86_64, sha256 df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a
+running: dnf install -y --setopt=gpgcheck=True /var/tmp/sm750-mesa.2098658/sm750hdmifb-mesa.rpm
+...
+Warning: skipped OpenPGP checks for 1 package from repository: @commandline
+...
+running: rpm -q sm750hdmifb-mesa
 sm750hdmifb-mesa-25.3.6-1.fc43.x86_64
+running: rpm -ql sm750hdmifb-mesa
+/usr/lib64/sm750hdmifb-mesa
+/usr/lib64/sm750hdmifb-mesa/glvnd
+/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0
+/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
+/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+/usr/share/doc/sm750hdmifb-mesa
+/usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
+note: this installs the files only; the stack is selected for a session
+note: with LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa, or for EGL
+note: alone with __EGL_VENDOR_LIBRARY_FILENAMES=.../glvnd/60-sm750hdmifb-mesa.json
+note: (the gbm side then needs LD_LIBRARY_PATH too; see the package README)
 
-Build provenance on this host (2026-12-02T16:13 local, one rpmbuild run):
-$ cat /mega/tmp/sm750/check-mesa-rpm/rt-a/artifacts.txt
-/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
-/mega/tmp/sm750/check-mesa-rpm/rt-a/SRPMS/sm750hdmifb-mesa-25.3.6-1.fc43.src.rpm
+The three dots are the dnf transaction block, which dnf printed in the ru_RU
+locale (Cyrillic, so it cannot be copied into this ASCII-only file). Its
+numbers, read off the same run: 1 package to install, sm750hdmifb-mesa
+x86_64 25.3.6-1.fc43 from @commandline, 21.9 MiB; download 0 B; install 22 MiB;
+transaction [1/3] verify files, [2/3] prepare transaction, [3/3] install
+sm750hdmifb-mesa 21.9 MiB at 17.1 MiB/s; dnf exit 0.
 
-The spec that built it is the working-tree spec:
-$ sha256sum packaging/sm750hdmifb-mesa.spec /mega/tmp/sm750/check-mesa-rpm/rt-a/SPECS/sm750hdmifb-mesa.spec
-1ebbce63c52a9ae6ac0c57fd5a7b9a96d86ceabf5123bca5dded467faf19ddeb  packaging/sm750hdmifb-mesa.spec
-1ebbce63c52a9ae6ac0c57fd5a7b9a96d86ceabf5123bca5dded467faf19ddeb  /mega/tmp/sm750/check-mesa-rpm/rt-a/SPECS/sm750hdmifb-mesa.spec
+Idempotency re-run the same minute, with the C locale so the body is ASCII:
 
-The spec's pinned sources are the validated stack from MESA_WORKDIR:
-%global stack_libgallium_sha256 dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8
-%global stack_libegl_sha256     0ef9cfbd9559d88a981d3927337a8e5455fc7ef473afe1faee5a8175cf74dffd
-%global source_date_epoch       1764547200
+$ LC_ALL=C LANG=C sudo -n /usr/local/sbin/sm750-mesa install
+(exit 0)
+artifact ok: /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm, sm750hdmifb-mesa-25.3.6-1.fc43.x86_64, sha256 df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a
+artifact ok: /var/tmp/sm750-mesa.2119831/sm750hdmifb-mesa.rpm, sm750hdmifb-mesa-25.3.6-1.fc43.x86_64, sha256 df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a
+sm750hdmifb-mesa 25.3.6-1.fc43.x86_64 is already installed
+running: rpm -q sm750hdmifb-mesa
+sm750hdmifb-mesa-25.3.6-1.fc43.x86_64
+... (same rpm -ql and same four note: lines as above)
 
-$ sha256sum /mega/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so \
-            /mega/tmp/sm750/mesa-gallium/build-sm750/src/egl/libEGL_mesa.so.0.0.0
-dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8  .../libgallium-25.3.6.so
-0ef9cfbd9559d88a981d3927337a8e5455fc7ef473afe1faee5a8175cf74dffd  .../libEGL_mesa.so.0.0.0
+So a second install is a no-op, exit 0, and does not rewrite the payload.
 
-The rpmbuild log shows the spec's prep digest gate passing on both sources
-(rpmbuild.log line 8-12 for libgallium) and %build applying
-`patchelf --set-rpath '$ORIGIN'` to both libraries (lines 48-49), so the
-payload bytes differ from the source bytes by design; the source digests above
-are the pin. `%global __os_install_post %{nil}` keeps the payload otherwise
-untouched.
+== 2. verify: step 2 ==
 
-Payload, from rpm -qpl and rpm2cpio (mode and size from the cpio stream):
-  /usr/lib64/sm750hdmifb-mesa                                     dir
-  /usr/lib64/sm750hdmifb-mesa/glvnd                               dir
-  /usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json      120 B
-  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0                    -> libEGL_mesa.so.0.0.0
-  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0                462024 B
-  /usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so                22522008 B
-  /usr/share/doc/sm750hdmifb-mesa                                 dir
-  /usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa         2830 B
+$ sudo -n /usr/local/sbin/sm750-mesa status
+(exit 0, begins with the NEVRA then the same read-only checks)
+sm750hdmifb-mesa-25.3.6-1.fc43.x86_64
+running: rpm -V sm750hdmifb-mesa
+running: rpm -ql sm750hdmifb-mesa
+... (file list as above)
 
-That is the four files the task asks to verify (json, libEGL symlink, libEGL
-real file, libgallium) plus the doc file, under the private prefix and nowhere
-else: no /usr/lib64/dri path and no /usr/share/glvnd/egl_vendor.d path is in
-the payload.
+$ rpm -V sm750hdmifb-mesa
+(no output, exit 0: no file differs from the RPM database)
 
-$ cat usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
-{
-  "file_format_version": "1.0.0",
-  "ICD": {
-    "library_path": "/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0"
-  }
-}
+NEVRA: sm750hdmifb-mesa-25.3.6-1.fc43.x86_64
+Prefix: /usr/lib64/sm750hdmifb-mesa (the package ships no payload outside it
+except the README under /usr/share/doc; it does not touch /usr/lib64/dri, does
+not touch /usr/share/glvnd/egl_vendor.d, and installs no scriptlet)
 
-Payload digests after patchelf (for the installed-state comparison):
-a158b9d184bfc7ca4dd4a658d3459438aa2760558b154e5b66eae0fae0f25c1b  libgallium-25.3.6.so
-94a5fe1af350493ae5ed39af3c1fc39e4df06f14557ed3e37caadc220990ce76  libEGL_mesa.so.0.0.0
+Installed payload, mode and size, sha256:
 
-$ rpm -qp --requires <artifact> | tail -4
-mesa-dri-drivers = 25.3.6-3.fc43
-mesa-libEGL = 25.3.6-3.fc43
-mesa-libgbm = 25.3.6-3.fc43
+  /usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+      -rw-r--r-- root:root 120 B
+      4c79afa839e08b49d70f3ba16e2f80540f27711f0b4c2707e475b9f023be72d5
+      {"file_format_version": "1.0.0", "ICD": {"library_path":
+      "/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0"}}
+  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
+      symlink, resolves to the next entry, same digest
+  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
+      -rwxr-xr-x root:root 462024 B
+      94a5fe1af350493ae5ed39af3c1fc39e4df06f14557ed3e37caadc220990ce76
+  /usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+      -rwxr-xr-x root:root 22522008 B
+      a158b9d184bfc7ca4dd4a658d3459438aa2760558b154e5b66eae0fae0f25c1b
+  /usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
+      -rw-r--r-- root:root 2830 B
+      c483215d60c4fd054a5ace93f15e6f0ae7b15a7726778cad14b5dd0450e90bfb
 
-$ rpm -qp --scripts <artifact>
-(no output: the package carries no scriptlets)
+The payload digests differ from the source digests by design: the spec runs
+`patchelf --set-rpath '$ORIGIN'` on both libraries, so libgallium and libEGL
+here are the patched copies (see the placeholder history and
+docs/PACKAGING-RPM.md section 11).
 
-== 2. install: blocked, the documented root path does not exist ==
+/usr/lib64/dri unchanged, diff empty:
 
-ROOT-ACTIONS row 17 is "proposed": the helper it prescribes has never been
-installed, and no allowlist line exists for it.
+$ ls -1 /usr/lib64/dri | wc -l
+63
+$ find /usr/lib64/dri -maxdepth 1 -type l -lname 'libdril_dri.so' | wc -l
+60
+$ find /usr/lib64/dri -maxdepth 1 ! -type l -printf '%f\n'
+libdril_dri.so
+iHD_drv_video.so
+i965_drv_video.so
 
-$ ls -l /usr/local/sbin/sm750-mesa
-ls: cannot access '/usr/local/sbin/sm750-mesa': No such file or directory
+Same shape as the before snapshot: 63 entries, the 60 driver symlinks all
+point at libdril_dri.so, and the only regular files are those three. No entry
+was added, removed or repointed; rpm -ql proves the package carries no path
+under /usr/lib64/dri, so the install could not have touched it.
 
-$ sudo -n -l | grep -Ei 'mesa|pkg'
-    (root) NOPASSWD: /usr/local/sbin/sm750-pkg
+Fedora libgallium unchanged:
 
-/usr/local/sbin lists 14 sm750 helpers, none of them sm750-mesa (sm750-console,
-sm750-crc, sm750-crc-cycle, sm750-hang, sm750-headless, sm750-lspci,
-sm750-mouse, sm750-param, sm750-pkg, sm750-pm-probe, sm750-pmtest, sm750-regs,
-sm750-vbios-dump, sm750-vt). Installing the helper itself needs root
-(`sudo install ... /usr/local/sbin/sm750-mesa`) and so does the one sudoers
-line; neither is allowlisted, and this session holds no root credential. The
-task also forbids `dnf install`, and only `dnf remove -y sm750hdmifb` is
-granted.
+$ sha256sum /usr/lib64/libgallium-25.3.6.so
+4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730  /usr/lib64/libgallium-25.3.6.so
 
-sm750-pkg was checked as the other candidate and cannot carry this package: its
-usage is "install | remove | status | reload" for "the newest built driver RPM
-and the newest built tools RPM from /mega/tmp/sm750/t6/rpmbuild/RPMS", so
-pointing it at /mega/tmp/sm750/check-mesa-rpm would be a scope widening, not a
-documented path.
+Equal to the before value: the system copy is untouched; the rebuilt stack
+lives only under the prefix.
 
-Observation, not acted on: ROOT-ACTIONS section 3.21 records the helper source
-as "184 lines, sha256 07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271",
-but the tree file is now
-890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d (184 lines),
-changed by 5ff36e1 and 3472604 after that section was written. The pin inside
-the helper (df623438...) is the same artifact digest recorded above, so the
-install, once the helper is in place, installs the verified artifact.
+glvnd vendor directory:
 
-== 3. verification that the host is unchanged ==
-
-$ rpm -q sm750hdmifb-mesa
-package sm750hdmifb-mesa is not installed
-(exit 1)
-
-$ ls -ld /usr/lib64/sm750hdmifb-mesa
-ls: cannot access '/usr/lib64/sm750hdmifb-mesa': No such file or directory
-
-$ ls -l /usr/share/glvnd/egl_vendor.d/
+$ ls -l /usr/share/glvnd/egl_vendor.d
 10_nvidia.json
 50_mesa.json
-(no 60-sm750hdmifb-mesa.json)
 
-$ rpm -q mesa-dri-drivers mesa-libEGL
-mesa-dri-drivers-25.3.6-3.fc43.x86_64
-mesa-libEGL-25.3.6-3.fc43.x86_64
+The spec keeps the vendor json under the prefix
+(/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json), not in
+/usr/share/glvnd/egl_vendor.d, so the system EGL loader still sees only the
+two distro files. Selection is per session through
+__EGL_VENDOR_LIBRARY_FILENAMES pointing at that prefixed json, or the whole
+stack through LD_LIBRARY_PATH; nothing is selected globally by installing.
 
-/usr/lib64/dri is byte-identical to the listing in
-docs/evidence/packaging/11-t5-before.txt: 63 entries, 60 of them symlinks, all
-60 pointing at libdril_dri.so, plus libdril_dri.so, i965_drv_video.so and
-iHD_drv_video.so. The live listing was compared with LC_ALL=C:
+== 3. what this does not prove ==
 
-$ LC_ALL=C ls -l /usr/lib64/dri | sed 1d > dri-now-c.txt
-$ diff -u dri-before-c.txt dri-now-c.txt
-(no output, exit 0)
+plasmalogin has NOT been restarted by this run, and no client has loaded the
+new EGL. The package sitting on disk therefore says nothing yet about the T5
+after-arm behaviour: the running session still uses Fedora's Mesa, and the
+before-arm sweep in docs/evidence/packaging/11-t5-before-sweep.txt remains the
+current baseline. The owner's plasmalogin restart is the last step before the
+after-arm sweep, and it is owner-only (it would end his session).
 
-The system libraries the package does not overwrite are unchanged:
+Read-only side note from the rpmdb enumeration: `rpm -qa sm750hdmifb-mesa`
+prints one unrelated `Header OpenPGP RSA signature: BAD` warning for rpmdb
+entry h#12023 while still listing the package; `rpm -q`, `rpm -V` and
+`rpm -ql` for this NEVRA are clean. The warning is a pre-existing header
+condition in the database, not a file or payload problem of this package, and
+it changed nothing here.
 
-$ sha256sum /usr/lib64/libgallium-25.3.6.so /usr/lib64/libEGL_mesa.so.0.0.0
-4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730  /usr/lib64/libgallium-25.3.6.so
-c05437b317a175650f09a92f657849d46b56b5bc1b315f4db58293d3e7c66868  /usr/lib64/libEGL_mesa.so.0.0.0
+== 4. rollback ==
 
-Both match the before snapshot. No process was signalled, no service restarted,
-no VT, seat, logind or /sys/class/tty/tty0/active state was touched, and the
-module was not reloaded.
+$ sudo -n /usr/local/sbin/sm750-mesa remove
 
-== 4. what remains ==
-
-Owner only, in this order:
-
-1. install the helper and its one allowlist line (ROOT-ACTIONS row 17):
-   sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa
-   coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa
-   (append to the 0440 sudoers file, e.g. a new /etc/sudoers.d/40-sm750-mesa,
-   and re-check with sudo -n -l)
-2. run the install as coder:
-   sudo -n /usr/local/sbin/sm750-mesa status
-   sudo -n /usr/local/sbin/sm750-mesa install
-3. replace this file with the real after snapshot (rpm -q, rpm -qpl, four paths
-   with sizes and sha256, dri diff empty, libgallium sha unchanged) and say in
-   the logbook that the install landed.
-
-The plasmalogin restart is a separate owner-only action and is still pending:
-no client has loaded the new EGL, because the package is not installed at all.
+is `rpm -e sm750hdmifb-mesa`, skipped when the package is absent; it returns
+the host to Fedora's Mesa with no leftover payload under the prefix.
