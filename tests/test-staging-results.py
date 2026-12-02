@@ -9,7 +9,7 @@ analyser = pathlib.Path(__file__).resolve().parents[1] / 'tools/staging-results.
 
 
 class ResultsTest(unittest.TestCase):
-    def run_fixture(self, frames=40, failed=False, partial=False):
+    def run_fixture(self, frames=40, failed=False, partial=False, cursor='42'):
         with tempfile.TemporaryDirectory() as folder:
             for phase, rows in enumerate((4, 8, 16, 32, 64, 96, 128, 128, 96, 64, 32, 16, 8, 4), 1):
                 lines = []
@@ -17,10 +17,11 @@ class ResultsTest(unittest.TestCase):
                     ok = 0 if failed and phase == 2 and frame == 10 else 1
                     size = 100 if partial and phase == 3 else 4423680
                     batches = (4423680 + rows * 4096 - 1) // (rows * 4096)
+                    cursor_field = '' if cursor is None else f' cursor_us={cursor}'
                     lines.append(f'staging-bench rows={rows} frame_bytes=4423680 '
                                  f'dma_bytes={size} batches={batches} upload_us=20000 '
-                                 f'flip_us=1000 ok={ok} rows_total=0 rows_copied=0 '
-                                 f'cursor_us=2\n')
+                                 f'flip_us=1000 ok={ok} rows_total=0 rows_copied=0'
+                                 f'{cursor_field}\n')
                 pathlib.Path(folder, f'phase-{phase}-{rows}.log').write_text(''.join(lines))
             return subprocess.run(['python3', str(analyser), folder],
                                   capture_output=True, text=True)
@@ -29,7 +30,19 @@ class ResultsTest(unittest.TestCase):
         result = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('20.000', result.stdout)
-        self.assertIn('cursor us', result.stdout)
+        header, data = result.stdout.splitlines()[:2]
+        self.assertIn('cursor us', header)
+        # rows frames median upload p95 upload median flip cursor batches
+        fields = data.split()
+        self.assertEqual(len(fields), 7, data)
+        self.assertEqual(fields[5], '42')
+
+    def test_missing_cursor_field(self):
+        # A dropped column would silently lose the cursor-plane timing.
+        self.assertNotEqual(self.run_fixture(cursor=None).returncode, 0)
+
+    def test_non_numeric_cursor_field(self):
+        self.assertNotEqual(self.run_fixture(cursor='fast').returncode, 0)
 
     def test_insufficient_frames(self):
         self.assertNotEqual(self.run_fixture(frames=29).returncode, 0)

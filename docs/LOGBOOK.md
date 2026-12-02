@@ -6843,3 +6843,12 @@ with this retraction in hand.
 - Files: `packaging/sm750-mesa.sh` (184 lines, 6606 bytes, mode 0755, sha256 07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271), `docs/ROOT-ACTIONS.md` (section 3.21 install paragraph and Source line), `docs/LOGBOOK.md`.
 - Verification: `sh -n` ok; rootless `install` still exits 1 with `install needs root` before any /var/tmp write and no `/var/tmp/sm750-mesa.*` entry is left; `make check` exit 0 at the corrected tree (/mega/tmp/sm750/w3-pack/make-check-final2.log, tail `sm750-smi checks passed (27 fields, 12 fixtures, 7 planted controls)`).
 
+
+## 2026-12-02T12:43:17Z W3b cursor-column assertions in the staging gates (gem-implementer subagent)
+
+- Task: close the wave-3 gate finding that the positive tests asserted only header text, so a dropped or wrong cursor_us value would still pass.
+- Reason for the changed checks: the positive tests proved only that the words cursor us appear. tests/test-staging-results.py now builds samples with cursor_us=42, splits the printed data row, and requires the cursor column (field 6) to equal 42; it also requires a line lacking cursor_us and a line with a non-numeric cursor_us to be rejected, which is the parser behaviour because tools/staging-results.py:11 requires cursor_us=(\d+). tests/check-identical-frame.sh:438 now requires rows_total=%llu rows_copied=%llu cursor_us=%llu, and a new assertion requires div_u64(READ_ONCE(sdev->cursor_write_ns), 1000) in the staging-bench line so dropping the argument while keeping the format is caught.
+- Controls: plant_row_counters_removed is unchanged: it still removes rows_total and rows_copied from format and arguments and keeps cursor_us, so it reproduces its earlier mutation and is still rejected. A new plant_cursor_time_removed keeps the format and drops the cursor_us argument; it is rejected by the new argument assertion. No assertion was removed, weakened or skipped.
+- Files: tests/test-staging-results.py, tests/check-identical-frame.sh, docs/LOGBOOK.md.
+- Checks: python3 -m unittest tests/test-staging-results.py exit 0 (6 tests); ./tests/check-identical-frame.sh exit 0 (8 assertions, 12 planted controls; cursor-time-removed rejected: FAIL: h: staging-bench must pass the cursor-plane time, not drop the argument); make check exit 0.
+- Outcome: committed and pushed to origin main.

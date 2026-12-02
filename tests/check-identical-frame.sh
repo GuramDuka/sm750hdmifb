@@ -435,8 +435,10 @@ else
 	has "$shadow_invalidate_body" 'sdev->rows_copied = 0;' \
 		"h: invalidation must reset rows_copied"
 fi
-has "$present_body" 'rows_total=%llu rows_copied=%llu' \
-	"h: staging-bench must report both row counters"
+has "$present_body" 'rows_total=%llu rows_copied=%llu cursor_us=%llu' \
+	"h: staging-bench must report both row counters and the cursor time"
+has "$present_body" 'div_u64(READ_ONCE(sdev->cursor_write_ns), 1000)' \
+	"h: staging-bench must pass the cursor-plane time, not drop the argument"
 has "$painter_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
 	"h: the test card writes VRAM behind the row copies"
 has "$pipe_enable_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
@@ -596,6 +598,17 @@ open(p, 'w').write(s.replace(old_args, '!ret,\n'))
 MUT
 }
 
+plant_cursor_time_removed() { # the cursor cost is reported as zero
+	python3 - "$1" <<'MUT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = '\t\t\t sdev->rows_total, sdev->rows_copied,\n\t\t\t div_u64(READ_ONCE(sdev->cursor_write_ns), 1000));\n'
+assert s.count(old) == 1, s.count(old)
+open(p, 'w').write(s.replace(old, '\t\t\t sdev->rows_total, sdev->rows_copied);\n'))
+MUT
+}
+
 control() {
 	name=$1
 	planted=$scratch/sm750_drm.c
@@ -626,6 +639,7 @@ control one-row-copy plant_one_row_copy
 control row-compare-removed plant_row_compare_removed
 control row-invalidation-removed plant_row_invalidation_removed
 control row-counters-removed plant_row_counters_removed
+control cursor-time-removed plant_cursor_time_removed
 
 # The pristine copy must still pass, otherwise the controls prove nothing.
 cp "$source_file" "$scratch/pristine.c"
