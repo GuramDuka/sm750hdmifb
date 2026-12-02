@@ -1,0 +1,75 @@
+Evidence: G3 load probe - libEGL on /dev/dri/card0 with a rebuilt out-of-tree Mesa stack
+Date: 2026-12-02. Actor: gem-researcher subagent, plan 20261202-sm750-mesa-gallium, task T1.
+Probe: /mega/tmp/sm750/gallium-w1/probe/t1_probe.py (python 3.14.10, ctypes)
+  gbm_create_device("/dev/dri/card0") -> eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR=0x31D7)
+  -> eglInitialize -> eglChooseConfig -> eglCreateContext -> eglMakeCurrent -> glGetString
+  -> eglQueryString(EGL_EXTENSIONS); exit 0 on PASS, exit 3 on FAIL.
+Device: /dev/dri/card0, sm750hdmidrm 0.6.20, PCI 126f:0750, primary node, uid 1005 (video).
+
+Run 1 - single-library swap (the mechanism proven in 02-loader-selection.txt, section 3)
+  env: LD_LIBRARY_PATH=/mega/tmp/sm750/gallium-w1/build-x11/src/gallium/targets/dri
+       (libgallium-25.3.6.so rebuilt with -Dplatforms=x11, see 01-build-model.txt)
+       LIBGL_DRIVERS_PATH unset, MESA_LOADER_DRIVER_OVERRIDE unset, GBM_ALWAYS_SOFTWARE unset
+       EGL_LOG_LEVEL=debug MESA_DEBUG=1
+  guests: glvnd /usr/lib64/libEGL.so.1, /usr/lib64/libEGL_mesa.so.0, /usr/lib64/libgbm.so.1
+  result: exit 0, RESULT PASS                          logs probe/03-single-swap.out/.err
+    card0_fd            4
+    gbm_device          0x555555790460   gbm_backend "drm"
+    egl_display         0x555555881920   eglInitialize 1   egl_version 1.5
+    EGL_VENDOR          "Mesa Project"
+    EGL_VERSION         "1.5"
+    EGL_CLIENT_APIS     "OpenGL OpenGL_ES"
+    EGL_MESA_query_driver name  "kms_swrast"
+    eglChooseConfig     1 config, native visual 0x30335241 (ARGB8888) only
+    config 0x555555882f90, egl_context 0x55555588a5f0, makeCurrent 1, current_context yes
+    GL_VENDOR           "Mesa"
+    GL_RENDERER         "llvmpipe (LLVM 21.1.8, 256 bits)"
+    GL_VERSION          "4.5 (Compatibility Profile) Mesa 25.3.6"
+    GL_SHADING_LANGUAGE_VERSION "4.50"
+    glGetError          0x0000
+    extensions present: EGL_EXT_image_dma_buf_import, EGL_EXT_image_dma_buf_import_modifiers,
+      EGL_MESA_image_dma_buf_export, EGL_KHR_surfaceless_context, EGL_KHR_no_config_context,
+      EGL_MESA_query_driver, EGL_MESA_x11_native_visual_id, EGL_KHR_fence_sync,
+      EGL_ANDROID_native_fence_sync, EGL_KHR_wait_sync
+    (EGL_EXT_platform_base appears in no extension string; the platform call still works
+     because EGL 1.5 core covers it. Recorded as-is.)
+
+Run 2 - full scratch stack (self-contained variant, for a future package)
+  env: LD_LIBRARY_PATH=/mega/tmp/sm750/gallium-w1/build-egl/src/egl:
+                        /mega/tmp/sm750/gallium-w1/build-egl/src/gbm:
+                        /mega/tmp/sm750/gallium-w1/build-egl/src/gallium/targets/dri
+       __EGL_VENDOR_LIBRARY_FILENAMES=/mega/tmp/sm750/gallium-w1/egl-vendor/sm750.json
+       GBM_BACKENDS_PATH=/usr/lib64/gbm
+  result: exit 0, RESULT PASS, same renderer string, same extension set
+  logs probe/03-ourstack.out/.err
+
+Why run 1 needs the x11 build: without it, mapping the rebuilt libgallium under the stock
+libEGL_mesa.so.0 aborts with
+  /usr/lib64/libEGL_mesa.so.0: undefined symbol: loader_dri3_get_buffers,
+  version libgallium-25.3.6.so
+and eglGetPlatformDisplay then returns NULL (eglGetError 0x3008) with no EGL log output.
+
+stderr in both runs (expected, not an error for the gate)
+  pci id for fd 4: 126f:0750, driver (null)
+  pci id for fd 5: 126f:0750, driver (null)
+  kmsro: driver missing          (src/gallium/auxiliary/target-helpers/drm_helper.h:37,
+                                  the stub for the unknown kernel name "sm750hdmidrm")
+  libEGL debug: No DRI config supports native format R8/R16/GR88/GR32/BX24/BA24/RX24
+  (only the ARGB8888 native visual is exposed by this kernel driver)
+
+Scope note - what this does and does not prove
+  It proves: a gallium library rebuilt out of tree from the pinned Mesa 25.3.6 sources
+  loads rootlessly for /dev/dri/card0, and libEGL creates a display, one config and a
+  current context with the rebuilt stack as the only Mesa code difference, with the
+  dmabuf import and export extensions present (the import path already validated in
+  docs/evidence/runtime/66-egl-dmabuf-import.txt).
+  It does not prove the SM750 driver is selected: EGL_MESA_query_driver reports
+  "kms_swrast" because no sm750 descriptor exists in the tree yet (that is T2), and
+  kmsro is reached first for the kernel name and then falls back. The renderer string
+  a T2 driver must produce is the descriptor's own driver_name, which
+  EGL_MESA_query_driver surfaces; the G3 acceptance text "from sm750hdmidrm_dri.so"
+  cannot be satisfied by a file-name mechanism in 25.3.6 (see 02).
+
+Verdict: G3 GO for the load model (display + config + current context from the rebuilt
+out-of-tree Mesa stack on card0, dmabuf extensions present); the driver-identity part of
+the wording moves to T2 once an sm750 descriptor exists.

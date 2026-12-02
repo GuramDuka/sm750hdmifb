@@ -1,0 +1,66 @@
+Evidence: G7 licence and provenance facts for the wave-1 Mesa build
+Date: 2026-12-02. Actor: gem-researcher subagent, plan 20261202-sm750-mesa-gallium, task T1.
+This file records facts only. The attribution row in docs/PROVENANCE.md is T2's job.
+
+1. Source identity
+   RPM          /mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm   44016379 bytes
+   tarball      mesa-25.3.6.tar.xz                          43485532 bytes
+                sha256 59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206
+   tree         /mega/tmp/sm750/gallium-w1/src/mesa-25.3.6  (never committed)
+   version      meson project 25.3.6 (Fedora 25.3.6-3.fc43 source package)
+   upstream     Mesa 3D, https://mesa3d.org (freedesktop.org gitlab)
+
+2. Declared licence of the package
+   src/mesa.spec: "License: MIT AND BSD-3-Clause AND SGI-B-2.0"
+   (an SPDX expression, i.e. the tree is a mix of those three; per-file facts below)
+
+3. Per-file licence facts for every Mesa source file in the wave-1 dependency path
+   "MIT text" = the "Permission is hereby granted, free of charge ..." paragraph.
+   All paths relative to /mega/tmp/sm750/gallium-w1/src/mesa-25.3.6.
+
+   file                                              header copyright            licence text in file
+   src/loader/loader.c                               Rob Clark, Emil Velikov,    MIT text
+                                                     Intel Corp
+   src/gallium/auxiliary/pipe-loader/                 Intel Corp                 MIT text
+     pipe_loader_drm.c
+   src/gbm/backends/dri/gbm_dri.c                    Intel Corp                 MIT text
+   src/gallium/frontends/dri/dri_util.c              IBM Corp                   MIT text
+   src/gallium/frontends/dri/dri2.c                  VMware Inc                 MIT text
+   src/egl/drivers/dri2/platform_drm.c               Intel Corp                 MIT text
+   src/gallium/winsys/kmsro/drm/                      Christian Gmeiner,         MIT text
+     kmsro_drm_winsys.c                               Broadcom
+   src/gallium/frontends/dri/loader_dri3_helper.c    Keith Packard, Boyan Ding  X11-style permissive grant
+                                                     ("Permission to use, copy, modify,
+                                                     distribute, and sell ... without fee")
+   src/gallium/targets/dri/dri_target.c              no header                  none in file
+   src/gallium/targets/dril/dril_target.c            Red Hat, 2024              SPDX-License-Identifier: MIT
+
+   Notes for T2 attribution:
+   - Only src/gallium/targets/dril/dril_target.c carries an SPDX tag in this set.
+   - src/gallium/targets/dri/dri_target.c has no copyright or licence statement; it is a
+     four-line includer of target-helpers/{drm,sw}_helper.h. Any file copied from it must
+     be attributed to the Mesa project under the tree licence, and T2 should say so
+     explicitly rather than invent a per-file line.
+   - the X11-style grant in loader_dri3_helper.c is permissive but not the MIT text;
+     do not label it MIT.
+
+4. No vendor binary, no blob
+   - Build inputs are the pinned source tarball plus the scratch xshmfence declaration
+     header (pkgshim/include/X11/xshmfence.h: 7 prototypes and one forward declaration,
+     written in this wave, no code copied from anywhere; pkgshim/lib/pkgconfig/xshmfence.pc
+     only points at the system runtime /usr/lib64/libxshmfence.so.1).
+   - Product /mega/tmp/sm750/gallium-w1/build-g1/src/gallium/targets/dri/
+     libgallium-25.3.6.so, 22517560 bytes,
+     sha256 d5bfbfc32ade19e4e626e852a5315ec9e0a17fdba2b0bfd7a78f075941f67b03.
+     NEEDED: libdrm.so.2 libLLVM.so.21.1 libz.so.1 libzstd.so.1 libxcb.so.1
+     libxcb-randr/dri3/present/sync/xfixes libxshmfence.so.1 libstdc++.so.6 libm.so.6
+     libgcc_s.so.1 libc.so.6 - Fedora distribution libraries only, each open source.
+   - No firmware image, no .bin, no closed object file and no dlopen of a vendor library
+     is part of the product or of the load path (LD_DEBUG shows only libgallium and its
+     NEEDED set, see 02-loader-selection.txt section 2.3).
+   - Nothing from Silicon Motion is used: the kernel module sm750hdmidrm is our own GPL
+     code in this repository, and the Mesa side gets only the kernel driver name string.
+
+Verdict: G7 GO. Licence facts are recorded; the module build carries no vendor binary.
+Open item for T2: docs/PROVENANCE.md attribution row, including the two files that have
+no per-file licence text.

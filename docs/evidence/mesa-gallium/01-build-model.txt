@@ -1,0 +1,75 @@
+Evidence: G1 build model - out-of-tree Mesa 25.3.6 gallium build for SM750
+Date: 2026-12-02. Actor: gem-researcher subagent, plan 20261202-sm750-mesa-gallium, task T1.
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64, 32 cores, /usr/bin/gcc 15.3.1 (PATH gcc from
+/usr/local/cuda is 14.4.1 and was not used), meson 1.8.5, ninja 1.13.1, python 3.14.10.
+
+Source (pinned)
+  /mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm                      44016379 bytes
+    -> mesa-25.3.6.tar.xz                                         43485532 bytes
+       sha256 59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206
+    -> /mega/tmp/sm750/gallium-w1/src/mesa-25.3.6   (927 MB, meson project version 25.3.6)
+  RPM metadata: License: MIT AND BSD-3-Clause AND SGI-B-2.0        (src/mesa.spec)
+  No distro patch is applied for this measurement; no vendor blob is added.
+
+Scratch build shim (declarations only, no copied code, not part of the product)
+  /mega/tmp/sm750/gallium-w1/pkgshim/include/X11/xshmfence.h
+      7 prototypes plus a file-scope "struct xshmfence;" forward declaration
+  /mega/tmp/sm750/gallium-w1/pkgshim/lib/pkgconfig/xshmfence.pc
+      Version 1.3.2, Libs /usr/lib64/libxshmfence.so.1 (runtime package is installed,
+      libxshmfence-devel is not). Needed because -Dplatforms=x11 compiles
+      src/gallium/frontends/dri/loader_dri3_helper.c, which includes <X11/xshmfence.h>;
+      without those symbols the rebuilt libgallium cannot serve the stock Fedora
+      /usr/lib64/libEGL_mesa.so.0 (see 03-load-probe.txt).
+
+Commands (exact pair, script /mega/tmp/sm750/gallium-w1/build-g1.sh, log build-g1.log)
+
+  export PKG_CONFIG_PATH=/mega/tmp/sm750/gallium-w1/pkgshim/lib/pkgconfig
+
+  meson setup /mega/tmp/sm750/gallium-w1/build-g1 \
+    /mega/tmp/sm750/gallium-w1/src/mesa-25.3.6 \
+    --buildtype=release -Dplatforms=x11 -Dglx=disabled -Degl=enabled -Dgbm=enabled \
+    -Dgallium-drivers=llvmpipe -Dvulkan-drivers= -Dllvm=enabled -Dshared-glapi=disabled \
+    -Dxmlconfig=disabled -Dbuild-tests=false -Dtools= -Dvideo-codecs= \
+    -Dxlib-lease=disabled -Dwrap_mode=nofallback
+
+  ninja -C /mega/tmp/sm750/gallium-w1/build-g1 -j32 \
+    src/gallium/targets/dri/libgallium-25.3.6.so
+
+Wall time (/usr/bin/time, cold build directory, exit 0)
+  meson setup   12.11 s wall,   7.49 s user
+  ninja         23.00 s wall,  41.54 s user   (1134 build edges)
+  pair total    35.11 s = 0.6 min, against a gate of 20 min
+  ccache is on PATH, so 23 s is a cache-warm figure. Uncached measurements of the same
+  target earlier in this wave: 58.87 s (build-probe) and 74.60 s (build-egl).
+
+Product
+  /mega/tmp/sm750/gallium-w1/build-g1/src/gallium/targets/dri/libgallium-25.3.6.so
+  size     22517560 bytes
+  sha256   d5bfbfc32ade19e4e626e852a5315ec9e0a17fdba2b0bfd7a78f075941f67b03
+  SONAME   libgallium-25.3.6.so
+  exports  102 dynamic symbols, 19 of them loader_dri3* / driCreateNewScreen (the set the
+           stock Fedora libEGL_mesa.so.0 imports)
+  NEEDED   libdrm.so.2 libLLVM.so.21.1 libz.so.1 libzstd.so.1 libxcb.so.1
+           libxcb-randr.so.0 libxcb-dri3.so.0 libxcb-present.so.0 libxcb-sync.so.1
+           libxshmfence.so.1 libxcb-xfixes.so.0 libstdc++.so.6 libm.so.6
+           libgcc_s.so.1 libc.so.6
+  file(1)  ELF 64-bit LSB shared object, x86-64, dynamically linked,
+           BuildID 861b44b309a3fec...
+
+Target model correction (G1 as written in plan.yaml)
+  The plan asks for "meson setup with -Dgallium-drivers=sm750, then ninja -C build
+  src/gallium/targets/dri/" and a module file. In Mesa 25.3.6:
+   - 'gallium-drivers' has no sm750 choice; the allowed values are fixed in
+     src/mesa-25.3.6/meson.options:84 and a value outside them aborts setup
+     ("Values ... are not in allowed choices").
+   - src/mesa-25.3.6/src/gallium/targets/dri/meson.build builds exactly one product,
+     libgallium-<version>.so. There is no per-driver shared-object target.
+   - src/mesa-25.3.6/src/gallium/targets/dril/meson.build builds the 93 KB stub
+     libdril_dri.so and symlinks <name>_dri.so to it; those stubs only carry
+     __driDriverGetExtensions_<name> and return NULL contexts.
+  So the measurable G1 is: the gallium library that registers the driver descriptor
+  in-process builds from the pinned tree in the gate time. That is what was measured;
+  adding a real sm750 descriptor is T2 code work inside this same target.
+
+Verdict: G1 build model GO. 35.11 s cold-directory pair (gate 1200 s), reproducible from
+the pinned tarball, no vendor blob, no host file written.

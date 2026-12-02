@@ -1,0 +1,47 @@
+Evidence: G5 fallbacks - forced primary failure and GBM_ALWAYS_SOFTWARE both reach a renderer
+Date: 2026-12-02. Actor: gem-researcher subagent, plan 20261202-sm750-mesa-gallium, task T1.
+Device: /dev/dri/card0 (sm750hdmidrm 0.6.20, 126f:0750). Probe: probe/t1_probe.py.
+
+A. Forced primary screen-creation failure (gbm_dri.c:282-302 retry path)
+  A1 rebuild in the loader path (libgallium built with -Dgallium-drivers=llvmpipe, so the
+     zink descriptor is absent, the kmsro descriptor is present but its winsys has no SM750
+     support):
+       LD_LIBRARY_PATH=/mega/tmp/sm750/gallium-w1/build-g1/src/gallium/targets/dri
+       MESA_LOADER_DRIVER_OVERRIDE=sm750hdmidrm
+     result: exit 0, RESULT PASS
+       EGL_MESA_query_driver name "kms_swrast"
+       GL_RENDERER "llvmpipe (LLVM 21.1.8, 256 bits)"
+       stderr starts with "kmsro: driver missing" then the config table
+       logs probe/05-force-primary.out/.err
+  A2 stock Fedora gallium (zink compiled in, this is the chain the host actually walks):
+       MESA_LOADER_DRIVER_OVERRIDE=sm750hdmidrm, EGL_LOG_LEVEL=debug MESA_DEBUG=1
+     result: exit 0, RESULT PASS, kms_swrast + llvmpipe; stderr first lines are the
+       "libGL: Can't open configuration file /etc/drirc" notes
+       logs probe/05-stock-chain.out/.err
+     kmsro fails first (no SM750 winsys in kmsro), then gbm_dri retries "zink" (present),
+     and zink fails because SM750 exposes no DRM render node:
+       MESA_LOADER_DRIVER_OVERRIDE=zink -> "MESA: error: ZINK: failed to choose pdev"
+       (src/gallium/drivers/zink/zink_screen.c:3435)
+       probe/05-zinkforce.out/.err; lavapipe is installed
+       (/usr/share/vulkan/icd.d/lvp_icd.x86_64.json, apiVersion 1.4.328), so this is the
+       missing render node, not a missing driver.
+     Effective chain on this host: kernel name -> kmsro (fails) -> zink (fails) ->
+     kms_swrast (works, creates display and context).
+  A3 driver files present, confirming the retry targets exist:
+       /usr/lib64/dri/kms_swrast_dri.so -> libdril_dri.so
+       /usr/lib64/dri/zink_dri.so       -> libdril_dri.so
+
+B. GBM_ALWAYS_SOFTWARE=1 (gbm_dri.c:1229-1237 takes dri_screen_create_sw(false))
+       LD_LIBRARY_PATH=/mega/tmp/sm750/gallium-w1/build-g1/src/gallium/targets/dri
+       GBM_ALWAYS_SOFTWARE=1
+     result: exit 0, RESULT PASS, egl_display 0x555555881350, 1 config, config
+       0x555555882d00, context 0x55555588a0c0, makeCurrent 1, glGetError 0x0000
+       EGL_MESA_query_driver name "kms_swrast"
+       GL_RENDERER "llvmpipe (LLVM 21.1.8, 256 bits)"
+       GL_VERSION "4.5 (Compatibility Profile) Mesa 25.3.6"
+       no "kmsro: driver missing" line: the software path was taken first
+       logs probe/05-gbm-sw.out/.err
+
+Verdict: G5 GO. Both fallbacks end in a working display, config and current context on
+card0 rootlessly. Renderer selected in both paths: kms_swrast on llvmpipe. Zink never
+selects on this host because card0 has no render node.

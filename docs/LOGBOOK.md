@@ -6372,3 +6372,47 @@ with this retraction in hand.
   bytes, six tasks in waves 1-5 with resolved dependencies); committed and
   pushed with `git ls-remote origin refs/heads/main` equal to
   `git rev-parse HEAD`.
+
+### 2026-12-02T09:58Z | gem-researcher | T1 wave-1 build/load model for the Mesa gallium driver
+
+- Action: executed plan task T1 rootlessly: built the DRI target from the pinned
+  Mesa 25.3.6 tree, resolved and loaded it for `/dev/dri/card0`, exercised both
+  fallbacks, and recorded the gate outcomes. No host install, no root action, no
+  seat, VT, logind or card1 access, no compositor started.
+- Build: `meson setup` 12.11 s + `ninja -C build-g1 -j32
+  src/gallium/targets/dri/libgallium-25.3.6.so` 23.00 s = 35.11 s against the
+  1200 s gate (ccache warm; uncached runs 58.87 s and 74.60 s). Product
+  `/mega/tmp/sm750/gallium-w1/build-g1/src/gallium/targets/dri/libgallium-25.3.6.so`,
+  22517560 bytes, sha256 `d5bfbfc32ade19e4e626e852a5315ec9e0a17fdba2b0bfd7a78f075941f67b03`.
+- Finding that changes the plan: Mesa 25.3.6 EGL/GBM never dlopens a gallium
+  driver. The kernel driver name selects a compile-time descriptor
+  (`src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c:95-101`, unknown name ->
+  kmsro) and `LIBGL_DRIVERS_PATH` is reached only from
+  `src/gbm/main/backend.c:111` for the GBM backend, never for driver choice, so
+  the plan assumption at `plan.yaml:147` and the G2/G3 wording naming a
+  `sm750hdmidrm_dri.so` cannot pass. What does work rootlessly is
+  `LD_LIBRARY_PATH` over the rebuilt `libgallium-25.3.6.so` built with
+  `-Dplatforms=x11`; the stock glvnd `libEGL_mesa.so.0`, `libgbm.so.1` and
+  `/usr/lib64/gbm/dri_gbm.so` then use it, and a mixed build without the x11 DRI3
+  symbols fails with `undefined symbol: loader_dri3_get_buffers, version libgallium-25.3.6.so`.
+- Load: display, config and current context on card0, exit 0, `GL_RENDERER`
+  "llvmpipe (LLVM 21.1.8, 256 bits)", `GL_VERSION` "4.5 (Compatibility Profile)
+  Mesa 25.3.6", `EGL_MESA_query_driver` "kms_swrast" (no sm750 descriptor exists
+  yet), dmabuf import and export extensions present. Fallbacks: forced primary
+  failure and `GBM_ALWAYS_SOFTWARE=1` both end in kms_swrast on llvmpipe; zink is
+  tried on the stock stack and fails with `ZINK: failed to choose pdev` because
+  card0 has no render node.
+- Files: `docs/evidence/mesa-gallium/01-build-model.txt`,
+  `02-loader-selection.txt`, `03-load-probe.txt`, `05-fallback.txt`,
+  `07-licence.txt`, `STOP-GO.md`, `RUNBOOK-kwin-session.md`, `docs/LOGBOOK.md`;
+  scratch: `/mega/tmp/sm750/gallium-w1/` (tree, build dirs, `probe/*.out|err|lddebug`,
+  `build-g1.sh`, `build-g1.log`, `pkgshim/`, `egl-vendor/sm750.json`,
+  `owner-session/run-kwin-ab.sh`).
+- Evidence: the seven files above; raw logs under
+  `/mega/tmp/sm750/gallium-w1/probe/`. `04-kwin-egl.txt` was not produced because
+  G4/G6 need the owner-gated session, which this task only prepared.
+- Outcome: G1 GO, G2 NO-GO as written / GO for the LD_LIBRARY_PATH substitute,
+  G3 GO for the load model (driver identity deferred to T2), G5 GO, G7 GO, G4 and
+  G6 not run. `/usr/lib64/dri` mtime unchanged (2026-11-15 10:14:27), no Fedora
+  file replaced. STOP-GO.md records four reasons the plan needs a revision
+  before T2, with three options; the graph is unblocked once that revision lands.
