@@ -206,7 +206,7 @@ else
 		--exclude='tests/test-scale-optimizations' \
 		"${tar_excludes[@]}" \
 		.gitignore LICENSE Makefile README.md build-package.sh dkms.conf \
-		src docs tests tools packaging
+		mesa src docs tests tools packaging
 fi
 
 checksums=("$(basename "${deb}")" "$(basename "${source_archive}")")

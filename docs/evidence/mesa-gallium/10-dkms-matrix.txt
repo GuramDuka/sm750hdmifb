@@ -1,0 +1,79 @@
+rootless dkms build matrix for sm750hdmifb 0.6.20
+host kernel: 7.3.5-100.fc43.x86_64
+arch: x86_64
+
+=== 7.2.15-100.fc43.x86_64 ===
+headers: /usr/src/kernels/7.2.15-100.fc43.x86_64
+Creating symlink /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/source -> /mega/tmp/sm750/t4/dkms-matrix-work/sourcetree/sm750hdmifb-0.6.20
+Sign command: /mega/tmp/sm750/t4/dkms-matrix-work/install/7.2.15-100.fc43.x86_64/build/scripts/sign-file
+Signing key: /var/lib/dkms/mok.key
+Public certificate (MOK): /var/lib/dkms/mok.pub
+
+Building module(s).... done.
+Signing module /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko
+Warning: Failed to sign module '/mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko'!
+At main.c:137:
+- SSL error:FFFFFFFF8000000D:system library::Permission denied: crypto/bio/bss_file.c:67
+- SSL error:10080002:BIO routines::system lib: crypto/bio/bss_file.c:77
+sign-file: /var/lib/dkms/mok.key
+RESULT: built /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/7.2.15-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko (457336 bytes)
+vermagic: 7.2.15-100.fc43.x86_64 SMP preempt mod_unload
+status: sm750hdmifb/0.6.20, 7.2.15-100.fc43.x86_64, x86_64: built;
+
+=== 7.3.3-100.fc43.x86_64 ===
+headers: /usr/src/kernels/7.3.3-100.fc43.x86_64
+Creating symlink /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/source -> /mega/tmp/sm750/t4/dkms-matrix-work/sourcetree/sm750hdmifb-0.6.20
+Sign command: /mega/tmp/sm750/t4/dkms-matrix-work/install/7.3.3-100.fc43.x86_64/build/scripts/sign-file
+Signing key: /var/lib/dkms/mok.key
+Public certificate (MOK): /var/lib/dkms/mok.pub
+
+Building module(s).... done.
+Signing module /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko
+Warning: Failed to sign module '/mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko'!
+At main.c:137:
+- SSL error:FFFFFFFF8000000D:system library::Permission denied: crypto/bio/bss_file.c:67
+- SSL error:10080002:BIO routines::system lib: crypto/bio/bss_file.c:77
+sign-file: /var/lib/dkms/mok.key
+RESULT: built /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/7.3.3-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko (456792 bytes)
+vermagic: 7.3.3-100.fc43.x86_64 SMP preempt mod_unload
+status: sm750hdmifb/0.6.20, 7.3.3-100.fc43.x86_64, x86_64: built;
+
+=== 7.3.4-100.fc43.x86_64 ===
+headers: /usr/src/kernels/7.3.4-100.fc43.x86_64
+Creating symlink /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/source -> /mega/tmp/sm750/t4/dkms-matrix-work/sourcetree/sm750hdmifb-0.6.20
+Sign command: /mega/tmp/sm750/t4/dkms-matrix-work/install/7.3.4-100.fc43.x86_64/build/scripts/sign-file
+Signing key: /var/lib/dkms/mok.key
+Public certificate (MOK): /var/lib/dkms/mok.pub
+
+Building module(s).... done.
+Signing module /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko
+Warning: Failed to sign module '/mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko'!
+At main.c:137:
+- SSL error:FFFFFFFF8000000D:system library::Permission denied: crypto/bio/bss_file.c:67
+- SSL error:10080002:BIO routines::system lib: crypto/bio/bss_file.c:77
+sign-file: /var/lib/dkms/mok.key
+RESULT: built /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/7.3.4-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko (456792 bytes)
+vermagic: 7.3.4-100.fc43.x86_64 SMP preempt mod_unload
+status: sm750hdmifb/0.6.20, 7.3.4-100.fc43.x86_64, x86_64: built;
+
+=== 7.3.5-100.fc43.x86_64 ===
+headers: /usr/src/kernels/7.3.5-100.fc43.x86_64
+Creating symlink /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/source -> /mega/tmp/sm750/t4/dkms-matrix-work/sourcetree/sm750hdmifb-0.6.20
+Sign command: /mega/tmp/sm750/t4/dkms-matrix-work/install/7.3.5-100.fc43.x86_64/build/scripts/sign-file
+Signing key: /var/lib/dkms/mok.key
+Public certificate (MOK): /var/lib/dkms/mok.pub
+
+Building module(s)... done.
+Signing module /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko
+Warning: Failed to sign module '/mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/build/src/sm750hdmidrm.ko'!
+At main.c:137:
+- SSL error:FFFFFFFF8000000D:system library::Permission denied: crypto/bio/bss_file.c:67
+- SSL error:10080002:BIO routines::system lib: crypto/bio/bss_file.c:77
+sign-file: /var/lib/dkms/mok.key
+RESULT: built /mega/tmp/sm750/t4/dkms-matrix-work/dkms/sm750hdmifb/0.6.20/7.3.5-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko (456792 bytes)
+vermagic: 7.3.5-100.fc43.x86_64 SMP preempt mod_unload
+status: sm750hdmifb/0.6.20, 7.3.5-100.fc43.x86_64, x86_64: built;
+
+
+module tree under /lib/modules untouched: yes
+exit: 0

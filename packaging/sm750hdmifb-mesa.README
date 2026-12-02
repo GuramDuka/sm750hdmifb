@@ -1,0 +1,46 @@
+SM750 gallium stack for the sm750hdmidrm kernel driver
+======================================================
+
+This package carries the Mesa libraries built by mesa/build.sh in this
+repository (Mesa 25.3.6 plus the SM750 gallium screen and winsys in
+mesa/driver/sm750 and mesa/winsys/sm750). The SM750 pipe-loader descriptor is
+compiled into libgallium, so no separate driver file exists and no
+<name>_dri.so is loaded: EGL and GBM never look for one.
+
+Layout (x86_64):
+
+  /usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
+  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
+  /usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+  /usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
+
+Nothing under /usr/lib64/dri, /usr/lib64/gbm or /usr/share/glvnd/egl_vendor.d
+is shipped or overwritten. libgbm, the dri_gbm.so gbm backend and the software
+renderers stay the Fedora packages this package pins exactly; a Mesa update
+needs a matching rebuild of sm750hdmifb-mesa (docs/PACKAGING-RPM.md).
+
+Two independent ways to select the stack for one session:
+
+  LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa
+      The stock glvnd vendor file 50_mesa.json names libEGL_mesa.so.0 with a
+      relative path, so a library path ahead of /usr/lib64 loads this copy,
+      and its $ORIGIN runpath finds this libgallium.
+
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+      Uses the absolute vendor file shipped above and ignores the stock list.
+
+Check the selected driver from a client: EGL_MESA_query_driver reports
+sm750hdmidrm when the SM750 descriptor was reached. Passing both variables is
+harmless.
+
+Rollback is one erase: rpm -e sm750hdmifb-mesa removes exactly the files above
+and restores the previous selection, because the package owns no path any
+Fedora package owns. Unset whichever variable above was used for the session.
+
+Provenance: the two libraries are the validated output of mesa/build.sh over
+mesa-25.3.6.tar.xz (sha256
+59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206) with the
+SM750 overlay and mesa/patches/0001-sm750-gallium.patch applied. Their sha256
+values are pinned in packaging/sm750hdmifb-mesa.spec and checked again in
+%prep and by tests/check-mesa-rpm.sh.

@@ -460,6 +460,10 @@ note "scriptlets: add in %post, build+install+depmod in %posttrans, remove in %p
 # --- %files -----------------------------------------------------------------
 expected_doc=/usr/share/doc/$name
 expected_usrsrc=/usr/src/$name-$version
+# The list below is the module spec's %files verbatim. 0.6.20 added
+# src/sm750_color.h (included by src/sm750_dither.h:8), so the count is 37;
+# evidence: rpm -qp --qf '[%{FILENAMES}\n]' on the built RPM, and
+# packaging/sm750hdmifb.spec:348.
 cat >"$work/expected-files.txt" <<EOF
 /etc/modprobe.d/$module.conf
 /etc/modules-load.d/$module.conf
@@ -492,6 +496,7 @@ $expected_usrsrc/src/ddk750_swi2c.c
 $expected_usrsrc/src/ddk750_swi2c.h
 $expected_usrsrc/src/sii902x.c
 $expected_usrsrc/src/sii902x.h
+$expected_usrsrc/src/sm750_color.h
 $expected_usrsrc/src/sm750_dither.c
 $expected_usrsrc/src/sm750_dither.h
 $expected_usrsrc/src/sm750_drm.c
@@ -505,8 +510,8 @@ awk -F '\t' '$2 !~ /^d/ { print $1 }' "$work/filemodes.txt" |
 	sort >"$work/actual-files.txt"
 diff -u "$work/expected-files.txt" "$work/actual-files.txt" ||
 	fail "%files does not match the ship list"
-[ "$(wc -l <"$work/actual-files.txt")" -eq 36 ] ||
-	fail "expected 36 shipped files"
+[ "$(wc -l <"$work/actual-files.txt")" -eq 37 ] ||
+	fail "expected 37 shipped files"
 
 cat >"$work/expected-dirs.txt" <<EOF
 /usr/lib/$name
@@ -550,7 +555,7 @@ diff -u "$work/expected-conffiles.txt" "$work/actual-conffiles.txt" ||
 	printf '%s\n' '--- dependencies ---'
 	rpm -qpR "$tools_rpm"
 } >"$evidence/03-rpm-qlp.log" 2>&1
-note "%files: 36 files, 4 owned directories, 2 %config(noreplace) entries"
+note "%files: 37 files, 4 owned directories, 2 %config(noreplace) entries"
 
 # The tools package owns exactly one path, and the module package owns none of
 # it: the split is the point of the second spec.
@@ -1091,7 +1096,13 @@ note "planted controls: $controls rejected"
 # The source comes from the built RPM payload, so this also proves the packaged
 # tree is a complete dkms source.
 mkdir -p "$work/payload" "$dkms_root/src" "$dkms_root/install" "$dkms_root/build"
-rpm2cpio "$rpm_file" | (cd "$work/payload" && cpio -idm --quiet)
+# cpio exits at the archive trailer while rpm2cpio is still writing padding,
+# so the pipe reports SIGPIPE under pipefail/errexit (exit 141). Stage the
+# archive first and check both steps instead of losing the whole gate.
+rpm2cpio "$rpm_file" >"$work/payload.cpio" ||
+	fail "rpm2cpio failed for $rpm_file"
+(cd "$work/payload" && cpio -idm --quiet <"$work/payload.cpio") ||
+	fail "cpio extraction of $rpm_file failed"
 payload_src=$work/payload/usr/src/$name-$version
 [ -f "$payload_src/dkms.conf" ] || fail "payload has no dkms.conf"
 no_deprecated_directive "$payload_src/dkms.conf" ||

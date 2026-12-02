@@ -6659,3 +6659,56 @@ with this retraction in hand.
 - Outcome: text correction inside revision 4, gate stays exhausted; committed
   and pushed, `git ls-remote origin refs/heads/main` equals `git rev-parse
   HEAD`.
+
+### 2026-12-02T11:52Z | gem-devops | T4: the sm750hdmifb-mesa RPM and its reproducibility evidence
+
+- Action: added `packaging/sm750hdmifb-mesa.spec` (x86_64, Version and
+  Release tracking the host Mesa 25.3.6-3.fc43), its
+  `packaging/sm750hdmifb-mesa.README` and `tests/check-mesa-rpm.sh`;
+  appended section 11 to `docs/PACKAGING-RPM.md`; added `mesa` to the
+  no-`.git` fallback list in `build-package.sh`; updated the stale 36-file
+  expectation in `tests/check-rpm-dkms.sh` because 0.6.20 ships
+  `src/sm750_color.h` (`packaging/sm750hdmifb.spec:348`,
+  `src/sm750_dither.h:8`).
+- Package layout: `/usr/lib64/sm750hdmifb-mesa` with `libgallium-25.3.6.so`,
+  `libEGL_mesa.so.0.0.0` and its `.so.0` symlink, and
+  `glvnd/60-sm750hdmifb-mesa.json`; the README under
+  `/usr/share/doc/sm750hdmifb-mesa`. Nothing under `/usr/lib64/dri`,
+  `/usr/lib64/gbm` or `/usr/share/glvnd/egl_vendor.d`; both libraries carry
+  RUNPATH `$ORIGIN`; the scriptlets are empty; `__provides_exclude_from`
+  keeps the stack out of the solver's file provides.
+- Evidence: `docs/evidence/mesa-gallium/10-rpmbuild.txt` - two builds in
+  separate topdirs give rpm sha256
+  `560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705`
+  and srpm sha256
+  `356c53a575e5caddfb5bf8537e368a57e1811f1798f8232312a245e6c7d0f2a2`,
+  identical payload list and per-file sha256 (json `4c79afa8...`, libEGL
+  `94a5fe1a...`, libgallium `a158b9d1...`, README `2c57949e...`);
+  `rpm -qpR` pins `mesa-libEGL = 25.3.6-3.fc43`,
+  `mesa-dri-drivers = 25.3.6-3.fc43`, `mesa-libgbm = 25.3.6-3.fc43`;
+  dlopen through the prefix exposes `__egl_Main`.
+  `docs/evidence/mesa-gallium/10-dkms-matrix.txt` - a rootless dkms build of
+  `sm750hdmidrm` succeeds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and
+  7.3.5-100, 456792 bytes each, with no host module written.
+- Reproducibility note: rpm 4.20+ records the macro-expanded spec text in the
+  source package, so any spec macro that expands to a build path - including
+  inside a comment - makes the RPM path-dependent. The spec therefore uses
+  `$RPM_SOURCE_DIR` and `$RPM_BUILD_ROOT`, pins `source_date_epoch`
+  1764547200 and sets `use_source_date_epoch_as_buildtime`, and clears
+  `__os_install_post` and `debug_package`.
+- Route: the replace-Fedora route stays documented in section 11 and is not
+  built; its file-conflict text is quoted there.
+- Verification: `./tests/check-mesa-rpm.sh` exit 0; `./tests/check-rpm-dkms.sh`
+  exit 0; `./build-package.sh` exit 0 (dist at 0.6.20);
+  `./tests/audit-release.sh` exit 0; `make check` exit 0. The first
+  `make check` run failed with localised `fork: cannot allocate memory`
+  while `Committed_AS` was 509 GB of a 532 GB `CommitLimit`; the retry
+  passed unchanged.
+- Files: `packaging/sm750hdmifb-mesa.spec`, `packaging/sm750hdmifb-mesa.README`,
+  `tests/check-mesa-rpm.sh`, `tests/check-rpm-dkms.sh`, `build-package.sh`,
+  `docs/PACKAGING-RPM.md`, `docs/evidence/mesa-gallium/10-rpmbuild.txt`,
+  `docs/evidence/mesa-gallium/10-dkms-matrix.txt`,
+  `docs/evidence/packaging/01-rpmbuild.log` through
+  `06-posttrans-missing-headers.log` (regenerated at 0.6.20), this entry.
+- Outcome: task T4 complete; committed and pushed, and
+  `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD`.

@@ -1,0 +1,103 @@
+
+=== check-mesa-rpm: /home/coder/sm750hdmifb/packaging/sm750hdmifb-mesa.spec ===
+utc: 2026-12-02T11:47:40Z
+version: 25.3.6
+source_date_epoch: 1764547200
+work: /mega/tmp/sm750/check-mesa-rpm
+libgallium source: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so sha256 dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8
+libEGL source: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/egl/libEGL_mesa.so.0.0.0 sha256 0ef9cfbd9559d88a981d3927337a8e5455fc7ef473afe1faee5a8175cf74dffd
+
+=== build 1 (rt-a) ===
+utc: 2026-12-02T11:47:40Z
+
+=== build 2 (rt-b) ===
+utc: 2026-12-02T11:47:49Z
+build 1 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+build 2 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-b/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+build 1 sha256: 560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705 (4899080 bytes)
+build 2 sha256: 560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705 (4899080 bytes)
+build 1 srpm sha256: 356c53a575e5caddfb5bf8537e368a57e1811f1798f8232312a245e6c7d0f2a2
+build 2 srpm sha256: 356c53a575e5caddfb5bf8537e368a57e1811f1798f8232312a245e6c7d0f2a2
+
+--- rpm -qpR ---
+libLLVM.so.21.1()(64bit)
+libLLVM.so.21.1(LLVM_21.1)(64bit)
+libX11-xcb.so.1()(64bit)
+libX11.so.6()(64bit)
+libc.so.6()(64bit)
+libc.so.6(GLIBC_2.14)(64bit)
+libc.so.6(GLIBC_2.17)(64bit)
+libc.so.6(GLIBC_2.2.5)(64bit)
+libc.so.6(GLIBC_2.25)(64bit)
+libc.so.6(GLIBC_2.26)(64bit)
+libc.so.6(GLIBC_2.27)(64bit)
+libc.so.6(GLIBC_2.28)(64bit)
+libc.so.6(GLIBC_2.3)(64bit)
+libc.so.6(GLIBC_2.3.2)(64bit)
+libc.so.6(GLIBC_2.3.4)(64bit)
+libc.so.6(GLIBC_2.32)(64bit)
+libc.so.6(GLIBC_2.33)(64bit)
+libc.so.6(GLIBC_2.34)(64bit)
+libc.so.6(GLIBC_2.38)(64bit)
+libc.so.6(GLIBC_2.4)(64bit)
+libc.so.6(GLIBC_2.6)(64bit)
+libc.so.6(GLIBC_2.7)(64bit)
+libc.so.6(GLIBC_2.8)(64bit)
+libc.so.6(GLIBC_2.9)(64bit)
+libc.so.6(GLIBC_ABI_GNU2_TLS)(64bit)
+libdrm.so.2()(64bit)
+libgallium-25.3.6.so()(64bit)
+libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit)
+libgbm.so.1()(64bit)
+libgcc_s.so.1()(64bit)
+libgcc_s.so.1(GCC_3.0)(64bit)
+libgcc_s.so.1(GCC_3.4)(64bit)
+libm.so.6()(64bit)
+libm.so.6(GLIBC_2.2.5)(64bit)
+libm.so.6(GLIBC_2.27)(64bit)
+libm.so.6(GLIBC_2.29)(64bit)
+libstdc++.so.6()(64bit)
+libstdc++.so.6(CXXABI_1.3)(64bit)
+libstdc++.so.6(CXXABI_1.3.9)(64bit)
+libstdc++.so.6(GLIBCXX_3.4)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.11)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.18)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.21)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.29)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.9)(64bit)
+libxcb-dri3.so.0()(64bit)
+libxcb-present.so.0()(64bit)
+libxcb-randr.so.0()(64bit)
+libxcb-shm.so.0()(64bit)
+libxcb-sync.so.1()(64bit)
+libxcb-xfixes.so.0()(64bit)
+libxcb.so.1()(64bit)
+libxshmfence.so.1()(64bit)
+libz.so.1()(64bit)
+libzstd.so.1()(64bit)
+mesa-dri-drivers = 25.3.6-3.fc43
+mesa-libEGL = 25.3.6-3.fc43
+mesa-libgbm = 25.3.6-3.fc43
+rpmlib(CompressedFileNames) <= 3.0.4-1
+rpmlib(FileDigests) <= 4.6.0-1
+rpmlib(PayloadFilesHavePrefix) <= 4.0-1
+rpmlib(PayloadIsZstd) <= 5.4.18-1
+rtld(GNU_HASH)
+
+--- payload (5 entries) ---
+4c79afa839e08b49d70f3ba16e2f80540f27711f0b4c2707e475b9f023be72d5  usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
+94a5fe1af350493ae5ed39af3c1fc39e4df06f14557ed3e37caadc220990ce76  usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
+a158b9d184bfc7ca4dd4a658d3459438aa2760558b154e5b66eae0fae0f25c1b  usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+2c57949e8ac2b574826a551f73e46aec70c72f37c14c8982a4c21010d7bafe0e  usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
+payload file list and payload sha256 identical across both builds
+/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so SONAME libgallium-25.3.6.so     RUNPATH $ORIGIN
+/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0 SONAME libEGL_mesa.so.0         RUNPATH $ORIGIN
+libgallium-25.3.6.so         packaged a158b9d184bfc7ca4dd4a658d3459438aa2760558b154e5b66eae0fae0f25c1b expected a158b9d184bfc7ca4dd4a658d3459438aa2760558b154e5b66eae0fae0f25c1b
+libEGL_mesa.so.0.0.0         packaged 94a5fe1af350493ae5ed39af3c1fc39e4df06f14557ed3e37caadc220990ce76 expected 94a5fe1af350493ae5ed39af3c1fc39e4df06f14557ed3e37caadc220990ce76
+
+--- dlopen through /usr/lib64/sm750hdmifb-mesa ---
+dlopen ok: __egl_Main present, eglGetProcAddress absent
+
+rollback: 5 payload entries, all under /usr/lib64/sm750hdmifb-mesa or /usr/share/doc/sm750hdmifb-mesa, empty scriptlets
+check-mesa-rpm: PASS: reproducible x86_64 RPM, prefix-only payload, exact Mesa pins

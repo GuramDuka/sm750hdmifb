@@ -679,3 +679,134 @@ owned directory and no module path, the module package without
 `/usr/bin/sm750-smi`, and a payload extracted with `rpm2cpio` that runs
 `--list-fields`. Every assertion about the DKMS lifecycle in sections 4 and 5 is
 unchanged and still runs against the module package.
+
+## 11. The Mesa gallium package (`sm750hdmifb-mesa`)
+
+This section is the record of the second packaging route for the rebuilt Mesa
+stack; it also carries a correction to the transcript-style sections above.
+Sections 3-10 quote runs made at `0.6.11`; the release version is read from
+`build-package.sh` (`readonly version=`) and is `0.6.20` as of this section.
+Those transcripts are kept as they were produced - the commands apply with the
+version substituted. The DKMS file set is unchanged by this work (`noarch`,
+4 owned directories); it is 37 files rather than the 36 quoted in those
+transcripts because 0.6.20 added `src/sm750_color.h` (included by
+`src/sm750_dither.h:8`) to the spec's `%files`, and
+`tests/check-rpm-dkms.sh` now asserts 37.
+
+### Why the stack cannot replace Fedora's `libgallium`
+
+The stack could either replace Fedora's own `libgallium-25.3.6.so` or ship
+beside it. Replacement was documented and **not built**:
+
+- `/usr/lib64/libgallium-25.3.6.so` is owned by `mesa-libgallium`. RPM refuses
+  two owners of one path, so the replacement needs `Obsoletes: mesa-libgallium`
+  and `Provides: mesa-libgallium = %{version}-%{release}`, and dnf then reports
+  `file /usr/lib64/libgallium-25.3.6.so from install of ... conflicts with file
+  from package mesa-libgallium-...`; a direct `rpm -i --replacefiles` leaves the
+  package database holding two owners.
+- Every Mesa consumer (`mesa-dri-drivers`, `mesa-libEGL`, `mesa-libgbm`,
+  `mesa-vulkan-drivers`) links that SONAME, so the replacement also has to
+  cover the whole `mesa-*` set or leave a mixed, unsupported combination; the
+  Fedora update would overwrite the file again on the next `dnf upgrade`.
+- It changes files outside the package prefix, so rollback means reinstalling
+  `mesa-libgallium` and cannot be reasoned about from this package's file list
+  alone.
+
+### Retained route: the stack under a private prefix plus a vendor json
+
+`packaging/sm750hdmifb-mesa.spec` builds `sm750hdmifb-mesa-25.3.6-1.fc43`
+(`x86_64`), a payload of five files and three directories, all inside the
+package's own paths:
+
+```
+/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
+/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
+/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+/usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
+```
+
+Nothing under `/usr/lib64/dri`, `/usr/lib64/gbm` or
+`/usr/share/glvnd/egl_vendor.d` is shipped or modified; `rpm -qf` names no
+owner for any payload path, and the Fedora files that the rejected route would
+have overwritten keep their owners. Two delivery environments are supported:
+
+```
+# A: stock glvnd finds the stack through the relative Fedora 50_mesa.json
+LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa app
+# B: an explicit vendor file (absolute "library_path" inside the package)
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json app
+```
+
+The rebuilt `libgallium-25.3.6.so` carries the SM750 descriptor and names
+`sm750hdmidrm`; both libraries have RUNPATH `$ORIGIN` and the SONAMEs
+`libgallium-25.3.6.so` and `libEGL_mesa.so.0`, so nothing resolves through
+the packaged directory by accident.
+
+### Exact pins and the rebuild-per-Mesa-update policy (decision D2)
+
+```
+$ rpm -qpR sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+mesa-dri-drivers = 25.3.6-3.fc43
+mesa-libEGL = 25.3.6-3.fc43
+mesa-libgbm = 25.3.6-3.fc43
+```
+
+The three requirements are `=` pins, not `>=`: the stack is the exact build
+that was validated against the installed `libEGL_mesa` ABI, and a Mesa update
+must not silently pair it with a different `mesa-dri-drivers`/`libEGL`. The
+policy is therefore: **every Mesa update needs a matching `sm750hdmifb-mesa`
+rebuild**. The bump is mechanical - rebuild the stack with `mesa/build.sh`,
+update `Version`, the three pin suffixes and the two source sha256 globals in
+the spec - and `tests/check-mesa-rpm.sh` asserts the pins are present, exact,
+and that no other `mesa-*` requirement is added. A failed pin means the update
+is deliberately not installable rather than silently mismatched.
+
+### Reproducibility
+
+The spec pins `%global source_date_epoch 1764547200`, sets
+`use_source_date_epoch_as_buildtime`, and disables `__os_install_post` so the
+packaged bytes are the validated bytes (no build-id) plus `patchelf --set-rpath
+'$ORIGIN'`. Both source sha256 values are verified in `%prep` at build time.
+rpm 4.20+ stores the macro-expanded spec text in `RPMTAG_SPEC`, so a spec
+macro that expands to a build path (even inside a comment) makes the source and
+binary package depend on where they were built; `%prep`, `%build` and `%install`
+therefore use `$RPM_SOURCE_DIR` and `$RPM_BUILD_ROOT` and the comment names no
+source-file macro. `tests/check-mesa-rpm.sh` builds twice in fresh topdirs and
+requires identical RPM and SRPM sha256, an identical payload file list and
+identical payload sha256; the transcript is
+`docs/evidence/mesa-gallium/10-rpmbuild.txt` (rpm sha256
+`560f1c48...`, libgallium `a158b9d1...`, libEGL_mesa `94a5fe1a...`).
+
+### Rollback
+
+`rpm -e sm750hdmifb-mesa` removes only the five payload files and three
+directories named above. The package has no scriptlets (`rpm -qp --scripts`
+prints nothing), owns no file outside its prefix, and never touches
+`/usr/lib64/dri`, so every software renderer, the Fedora `libgallium` and the
+glvnd configuration stay intact. Dropping the environment variable (route A) or
+the explicit vendor file (route B) returns the system to Fedora's Mesa.
+
+### The source archive
+
+`mesa/` (the driver descriptor and build script) is tracked and must reach the
+source package so the stack can be rebuilt from it; the fallback path list in
+`build-package.sh` therefore names `mesa` beside `src docs tests tools
+packaging`, and the git path list includes it automatically. This is the only
+change to the DKMS packaging flow: the module spec, its `noarch` build, its
+37-file payload and its four owned directories are unchanged. Development-only
+paths stay excluded through `packaging/source-excludes.sh`, which
+`build-package.sh` and `tests/audit-release.sh` both read, so the archive still
+carries no build tree, no scratch file and no development-only directory.
+
+### Verification
+
+```
+tests/check-mesa-rpm.sh     # rootless: reproducible RPM, prefix-only payload, exact pins
+tests/check-rpm-dkms.sh     # unchanged DKMS flow, module spec and payload
+```
+
+The DKMS side is also exercised rootlessly for every installed tree:
+`dkms build` for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100 produced
+`sm750hdmidrm.ko` (456792 bytes) in a sandbox and left `/lib/modules`
+untouched; the transcript is `docs/evidence/mesa-gallium/10-dkms-matrix.txt`.
