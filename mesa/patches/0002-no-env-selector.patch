@@ -1,7 +1,7 @@
 --- a/src/egl/main/eglapi.c
 +++ b/src/egl/main/eglapi.c
 @@ -83,8 +83,13 @@
- 
+
  #include <assert.h>
  #include <stdio.h>
 +#include <stdbool.h>

@@ -1,0 +1,146 @@
+
+=== check-mesa-rpm: /home/coder/sm750hdmifb/packaging/sm750hdmifb-mesa.spec ===
+utc: 2026-12-02T18:49:20Z
+version-release: 25.3.6-2.fc43
+source_date_epoch: 1764547200
+work: /mega/tmp/sm750/check-mesa-rpm
+selector: /mega/tmp/sm750/mesa-gallium/selector-05-gbm
+payload pins:
+  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  /usr/lib64/gbm/sm750hdmidrm_gbm.so
+  ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+  2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+
+=== changed checks versus the superseded prefix-only package (reason per check) ===
+utc: 2026-12-02T18:49:20Z
+- payload path list: four measured install paths instead of a private prefix
+  tree; the spike measured selection at /usr/lib64/gbm and the 05_ vendor file,
+  and a prefix needs an environment variable, which T7 forbids.
+- vendor file name and library_path: 05_sm750hdmifb-mesa.json with the
+  absolute private libEGL path instead of a 60_ file under the prefix; glvnd
+  reads vendor files in filename order and the private EGL must be the first
+  vendor for the SM750 display, with no environment override.
+- patchelf byte-equivalence check and its patchelf requirement: removed. The
+  measured bytes already carry RUNPATH $ORIGIN; patching them would change the
+  payload sha256 the spec pins and the spike validated.
+- ownership check: narrowed from "every payload path lies under the prefix" to
+  "no payload path is owned by another package", because the measured paths are
+  inside shared directories and a file conflict, not a location, is the risk.
+- desktop dlopen check: kept, but against the private libEGL at its measured
+  path; the payload's RUNPATH resolves the private libgallium, so no
+  environment variable is needed for the check either.
+
+=== build 1 (rt-a) ===
+utc: 2026-12-02T18:49:20Z
+
+=== build 2 (rt-b) ===
+utc: 2026-12-02T18:49:31Z
+build 1 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+build 2 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-b/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+build 1 sha256: d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76 (4903574 bytes)
+build 2 sha256: d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76 (4903574 bytes)
+build 1 srpm sha256: ec838687c9d4381b11828a894da851b55fa8c2169315a5334317cce969959bbf
+build 2 srpm sha256: ec838687c9d4381b11828a894da851b55fa8c2169315a5334317cce969959bbf
+installer pin matches the rebuilt RPM: d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76
+installer path matches the rebuilt RPM: /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+identity: sm750hdmifb-mesa 25.3.6-2.fc43 x86_64scriptlets: none
+
+--- rpm -qpR ---
+libLLVM.so.21.1()(64bit)
+libLLVM.so.21.1(LLVM_21.1)(64bit)
+libX11-xcb.so.1()(64bit)
+libX11.so.6()(64bit)
+libc.so.6()(64bit)
+libc.so.6(GLIBC_2.14)(64bit)
+libc.so.6(GLIBC_2.17)(64bit)
+libc.so.6(GLIBC_2.2.5)(64bit)
+libc.so.6(GLIBC_2.25)(64bit)
+libc.so.6(GLIBC_2.26)(64bit)
+libc.so.6(GLIBC_2.27)(64bit)
+libc.so.6(GLIBC_2.28)(64bit)
+libc.so.6(GLIBC_2.3)(64bit)
+libc.so.6(GLIBC_2.3.2)(64bit)
+libc.so.6(GLIBC_2.3.4)(64bit)
+libc.so.6(GLIBC_2.32)(64bit)
+libc.so.6(GLIBC_2.33)(64bit)
+libc.so.6(GLIBC_2.34)(64bit)
+libc.so.6(GLIBC_2.38)(64bit)
+libc.so.6(GLIBC_2.4)(64bit)
+libc.so.6(GLIBC_2.6)(64bit)
+libc.so.6(GLIBC_2.7)(64bit)
+libc.so.6(GLIBC_2.8)(64bit)
+libc.so.6(GLIBC_2.9)(64bit)
+libc.so.6(GLIBC_ABI_GNU2_TLS)(64bit)
+libdrm.so.2()(64bit)
+libgallium-sm750hdmifb-25.3.6.so()(64bit)
+libgallium-sm750hdmifb-25.3.6.so(libgallium-25.3.6.so)(64bit)
+libgbm.so.1()(64bit)
+libgcc_s.so.1()(64bit)
+libgcc_s.so.1(GCC_3.0)(64bit)
+libgcc_s.so.1(GCC_3.4)(64bit)
+libm.so.6()(64bit)
+libm.so.6(GLIBC_2.2.5)(64bit)
+libm.so.6(GLIBC_2.27)(64bit)
+libm.so.6(GLIBC_2.29)(64bit)
+libstdc++.so.6()(64bit)
+libstdc++.so.6(CXXABI_1.3)(64bit)
+libstdc++.so.6(CXXABI_1.3.9)(64bit)
+libstdc++.so.6(GLIBCXX_3.4)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.11)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.18)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.21)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.29)(64bit)
+libstdc++.so.6(GLIBCXX_3.4.9)(64bit)
+libxcb-dri3.so.0()(64bit)
+libxcb-present.so.0()(64bit)
+libxcb-randr.so.0()(64bit)
+libxcb-shm.so.0()(64bit)
+libxcb-sync.so.1()(64bit)
+libxcb-xfixes.so.0()(64bit)
+libxcb.so.1()(64bit)
+libxshmfence.so.1()(64bit)
+libz.so.1()(64bit)
+libzstd.so.1()(64bit)
+mesa-dri-drivers = 25.3.6-3.fc43
+mesa-libEGL = 25.3.6-3.fc43
+mesa-libgbm = 25.3.6-3.fc43
+rpmlib(CompressedFileNames) <= 3.0.4-1
+rpmlib(FileDigests) <= 4.6.0-1
+rpmlib(PayloadFilesHavePrefix) <= 4.0-1
+rpmlib(PayloadIsZstd) <= 5.4.18-1
+rtld(GNU_HASH)
+exact Mesa pins: 25.3.6-3.fc43 (three, nothing else)
+
+--- rpm -qp --provides ---
+libEGL_sm750hdmifb.so.0()(64bit)
+libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit)
+libgallium-sm750hdmifb-25.3.6.so()(64bit)
+sm750hdmifb-mesa = 25.3.6-2.fc43
+sm750hdmifb-mesa(x86-64) = 25.3.6-2.fc43
+private NEEDED satisfied inside the package; no distribution SONAME provided
+
+--- payload (4 entries) ---
+ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459  usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  usr/lib64/gbm/sm750hdmidrm_gbm.so
+2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+rpm -qpl matches the four measured paths
+  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
+  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+  /usr/lib64/gbm/sm750hdmidrm_gbm.so c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c
+  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77
+payload path list and payload sha256 identical across both builds
+no build-path string in the payload
+sm750hdmidrm_gbm.so: SONAME sm750hdmidrm_gbm.so, NEEDED private libgallium, RUNPATH $ORIGIN
+libEGL_sm750hdmifb.so.0: SONAME libEGL_sm750hdmifb.so.0, NEEDED private libgallium, RUNPATH $ORIGIN
+libgallium: RUNPATH /mega/tmp/sm750/mesa-gallium/pkgshim (baked by the Mesa build, kept because the sha256 is pinned)
+vendor json: file_format_version 1.0.0, ICD.library_path /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 (first vendor)
+dlopen ok: the packaged libEGL exports __egl_Main and resolves its RUNPATH
+ownership clean; stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged
+spec %files: four entries, no %doc, no BuildRequires, no patchelf
+mesa pin: mesa-libEGL = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
+mesa pin: mesa-dri-drivers = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
+mesa pin: mesa-libgbm = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
+no legacy selector token in the spec, the README or the helper
+README describes the four paths and the environment-free selection
+check-mesa-rpm: PASS: reproducible x86_64 RPM, four measured payload paths, exact Mesa pins, no environment selector

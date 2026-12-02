@@ -37,9 +37,9 @@ BUILD 2 selector-05-gbm:
   2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  05_sm750hdmifb-mesa.json
 
 == DETERMINISM ==
-CHECK two builds identical: selector-05                    PASS 
-CHECK two builds identical: selector-05-gbm                PASS 
-CHECK selector-05 sha256 unchanged from 95d9381            PASS 
+CHECK two builds identical: selector-05                    PASS
+CHECK two builds identical: selector-05-gbm                PASS
+CHECK selector-05 sha256 unchanged from 95d9381            PASS
 
 == STAGE ==
 STAGE stage: dri_gbm.so libEGL_sm750hdmifb.so.0 libgallium-sm750hdmifb-25.3.6.so nvidia-drm_gbm.so sm750hdmidrm_gbm.so
@@ -50,16 +50,16 @@ STAGE stage-nobackend vendor: 05_sm750hdmifb-mesa.json 10_nvidia.json 50_mesa.js
 == STRUCTURE ==
 CHECK MANIFEST lists the four produced files               PASS 4 entries
 CHECK SHA256SUMS covers lib/* and the vendor json          PASS 4
-CHECK staged bytes match SHA256SUMS                        PASS 
+CHECK staged bytes match SHA256SUMS                        PASS
 CHECK exactly one private libgallium image in the stage    PASS libgallium-sm750hdmifb-25.3.6.so
-CHECK vendor json library_path is the install path         PASS 
-CHECK backend SONAME is sm750hdmidrm_gbm.so                PASS 
-CHECK backend NEEDED is the private libgallium             PASS 
-CHECK backend RUNPATH is $ORIGIN                           PASS 
-CHECK private EGL SONAME and NEEDED private libgallium     PASS 
-CHECK private EGL RUNPATH is $ORIGIN                       PASS 
-CHECK private backend differs from the stock dri_gbm.so    PASS 
-CHECK backend exports gbmint_get_backend                   PASS 
+CHECK vendor json library_path is the install path         PASS
+CHECK backend SONAME is sm750hdmidrm_gbm.so                PASS
+CHECK backend NEEDED is the private libgallium             PASS
+CHECK backend RUNPATH is $ORIGIN                           PASS
+CHECK private EGL SONAME and NEEDED private libgallium     PASS
+CHECK private EGL RUNPATH is $ORIGIN                       PASS
+CHECK private backend differs from the stock dri_gbm.so    PASS
+CHECK backend exports gbmint_get_backend                   PASS
 
 == ARM 1: card0 through the private gbm backend ==
 CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0 --expect-backend drm --expect-driver sm750hdmidrm'
@@ -86,8 +86,8 @@ STDERR:
 pci id for fd 5: 126f:0750, driver (null)
 sm750hdmidrm: SM750 screen created
 CHECK card0 gbm backend object is the private file         PASS /usr/lib64/gbm/sm750hdmidrm_gbm.so
-CHECK card0 display created with EGL_MESA_query_driver sm750hdmidrm PASS 
-CHECK card0 config, context and GL error 0                 PASS 
+CHECK card0 display created with EGL_MESA_query_driver sm750hdmidrm PASS
+CHECK card0 config, context and GL error 0                 PASS
 CHECK card0 SM750 screen line appears exactly once         PASS count=1
 
 == ARM 2: one SM750 banner per process (second process) ==
@@ -127,8 +127,8 @@ PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
 ENTRY: eglGetPlatformDisplayEXT
 DISPLAY: created
 EGL_VERSION: 1.5
-EGL_DRIVER: 
-EGL_MESA_query_driver: 
+EGL_DRIVER:
+EGL_MESA_query_driver:
 EGL_CONTEXT: 0x55555594ac21
 GL_RENDERER: NVIDIA GeForce GTX 1070/PCIe/SSE2
 GL_VENDOR: NVIDIA Corporation
@@ -150,8 +150,8 @@ PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
 ENTRY: eglGetPlatformDisplayEXT
 DISPLAY: created
 EGL_VERSION: 1.5
-EGL_DRIVER: 
-EGL_MESA_query_driver: 
+EGL_DRIVER:
+EGL_MESA_query_driver:
 EGL_CONTEXT: 0x55555594ac21
 GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
 GL_VENDOR: NVIDIA Corporation
@@ -173,8 +173,8 @@ PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
 ENTRY: eglGetPlatformDisplayEXT
 DISPLAY: created
 EGL_VERSION: 1.5
-EGL_DRIVER: 
-EGL_MESA_query_driver: 
+EGL_DRIVER:
+EGL_MESA_query_driver:
 EGL_CONTEXT: 0x55555594ac21
 GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
 GL_VENDOR: NVIDIA Corporation
@@ -231,7 +231,7 @@ sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
 CHECK ABI: card0 accepted as drm, every NVIDIA fd refused  PASS refusal lines=3 of 3
 
 == CRASH CLASS ==
-CHECK no platform_drm.c dri_private NULL / rip=0x0 crash   PASS 
+CHECK no platform_drm.c dri_private NULL / rip=0x0 crash   PASS
 
 == HOST UNCHANGED ==
 SHA256 /usr/lib64/libgbm.so.1                        same db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
@@ -240,32 +240,32 @@ SHA256 /usr/lib64/gbm/dri_gbm.so                     same 182ec3db4bc862720dbbb4
 CHECK unchanged: /usr/lib64/gbm/dri_gbm.so                 PASS 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
 SHA256 /usr/share/glvnd/egl_vendor.d/50_mesa.json    same cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
 CHECK unchanged: /usr/share/glvnd/egl_vendor.d/50_mesa.json PASS cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
-CHECK /usr/lib64/gbm listing unchanged                     PASS 
-CHECK /usr/share/glvnd/egl_vendor.d listing unchanged      PASS 
+CHECK /usr/lib64/gbm listing unchanged                     PASS
+CHECK /usr/share/glvnd/egl_vendor.d listing unchanged      PASS
 HOST GBM: dri_gbm.so 57768 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234 nvidia-drm_gbm.so -> ../libnvidia-allocator.so.580.196.07
 
 == ASCII ==
-CHECK new text files are ASCII only                        PASS 
+CHECK new text files are ASCII only                        PASS
 
 == CRITERIA ==
-GO   two builds identical: selector-05 
-GO   two builds identical: selector-05-gbm 
-GO   selector-05 sha256 unchanged from 95d9381 
+GO   two builds identical: selector-05
+GO   two builds identical: selector-05-gbm
+GO   selector-05 sha256 unchanged from 95d9381
 GO   MANIFEST lists the four produced files 4 entries
 GO   SHA256SUMS covers lib/* and the vendor json 4
-GO   staged bytes match SHA256SUMS 
+GO   staged bytes match SHA256SUMS
 GO   exactly one private libgallium image in the stage libgallium-sm750hdmifb-25.3.6.so
-GO   vendor json library_path is the install path 
-GO   backend SONAME is sm750hdmidrm_gbm.so 
-GO   backend NEEDED is the private libgallium 
-GO   backend RUNPATH is $ORIGIN 
-GO   private EGL SONAME and NEEDED private libgallium 
-GO   private EGL RUNPATH is $ORIGIN 
-GO   private backend differs from the stock dri_gbm.so 
-GO   backend exports gbmint_get_backend 
+GO   vendor json library_path is the install path
+GO   backend SONAME is sm750hdmidrm_gbm.so
+GO   backend NEEDED is the private libgallium
+GO   backend RUNPATH is $ORIGIN
+GO   private EGL SONAME and NEEDED private libgallium
+GO   private EGL RUNPATH is $ORIGIN
+GO   private backend differs from the stock dri_gbm.so
+GO   backend exports gbmint_get_backend
 GO   card0 gbm backend object is the private file /usr/lib64/gbm/sm750hdmidrm_gbm.so
-GO   card0 display created with EGL_MESA_query_driver sm750hdmidrm 
-GO   card0 config, context and GL error 0 
+GO   card0 display created with EGL_MESA_query_driver sm750hdmidrm
+GO   card0 config, context and GL error 0
 GO   card0 SM750 screen line appears exactly once count=1
 GO   second process also prints exactly one SM750 line count=1
 GO   decline card1: stock backend and stock driver backend=nvidia renderer=NVIDIA GeForce GTX 1070/PCIe/SSE2 banner=0
@@ -273,13 +273,13 @@ GO   decline card2: stock backend and stock driver backend=nvidia renderer=Tesla
 GO   decline card3: stock backend and stock driver backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
 GO   without the private backend, selection reverts to kms_swrast driver=kms_swrast
 GO   ABI: card0 accepted as drm, every NVIDIA fd refused refusal lines=3 of 3
-GO   no platform_drm.c dri_private NULL / rip=0x0 crash 
+GO   no platform_drm.c dri_private NULL / rip=0x0 crash
 GO   unchanged: /usr/lib64/libgbm.so.1 db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
 GO   unchanged: /usr/lib64/gbm/dri_gbm.so 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
 GO   unchanged: /usr/share/glvnd/egl_vendor.d/50_mesa.json cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
-GO   /usr/lib64/gbm listing unchanged 
-GO   /usr/share/glvnd/egl_vendor.d listing unchanged 
-GO   new text files are ASCII only 
+GO   /usr/lib64/gbm listing unchanged
+GO   /usr/share/glvnd/egl_vendor.d listing unchanged
+GO   new text files are ASCII only
 
 RESULT: PASS
 VERDICT: GO

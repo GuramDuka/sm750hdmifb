@@ -59,6 +59,7 @@ is fixed and measured; its installed copy needs one refresh after the A67 fix
 | 16 | installed; `show` not run | the parameter helper is installed at `/usr/local/sbin/sm750-param` (5179 B, root:root, 0755, sha256 `d0f01b4a3b597741c3c4fcef11fe04cc17b9a85282f86639276cd95bc0f09c20`, byte-identical to `tools/sm750-param.sh`, 188 lines) and `sudo -n -l` lists its grant; read-only check 2026-12-02T12:14:15Z, transcript `/mega/tmp/sm750/w3-pack/allowlist-verify.txt`. The installer and its date are not recorded here. `sudo -n /usr/local/sbin/sm750-param show` has not been run by an agent. Install command if the copy must be refreshed: `sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param`; allowlist line `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param` (section 3.19) | unblocks two measurements that no other allowlisted path can make: `staging_timing=1` for a per-frame `dma_bytes`/`batches` reading after the A73 batching fix, and a live `scanout_format` switch without a module reload (no GAP; both are 0.6.15 verification) |
 | 17 | done 2026-12-02T16:36Z (helper) and 16:37Z local (install) | the owner installed the helper as `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa` and added `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` (section 3.21) at 16:36Z; installed helper is root:root 0755, 6606 B, sha256 `890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d`, byte-identical to the tree file; the agent then ran `sudo -n /usr/local/sbin/sm750-mesa install` (exit 0, same command again is a no-op "already installed", exit 0) | done, host now carries `sm750hdmifb-mesa-25.3.6-1.fc43.x86_64` from the pinned RPM (sha256 `df623438...`), four payload files plus the README under `/usr/lib64/sm750hdmifb-mesa`; `/usr/lib64/dri` (63 entries) and `/usr/lib64/libgallium-25.3.6.so` (`4eafb909...`) unchanged; the last step of the T5 sequence remains the owner's plasmalogin restart, because no client has loaded the new EGL yet; `sudo -n /usr/local/sbin/sm750-mesa remove` is the rollback; transcript `docs/evidence/packaging/11-t5-after.txt`; no GAP |
 | 18 | 2026-12-02T13:25Z | run `sudo -n /usr/local/sbin/sm750-param show` and `sudo -n /usr/local/sbin/sm750-param set staging_timing 1` as coder (first agent use of the helper; supersedes the "`show` not run" and "has not been run by an agent" clauses of row 16) | done: `show` printed the twelve names, `set` printed `staging_timing: N -> Y` with exit 0 and the read-back file holds `Y`; the `/sys/module/sm750hdmidrm` directory mtime (2026-12-02 10:46:03), refcnt 6 and the lsmod line are identical before and after, so no reload happened and card0 ownership is untouched; transcript `/mega/tmp/sm750/t5/param-enable-staging_timing.txt`; the enabled counter prints one `staging-bench` line per frame, with `dma_bytes=0 batches=0` and `rows_copied` between 0 and 84 on the sampled frames; the capture window must therefore be bounded; no GAP |
+| 19 | prepared 2026-12-02, owner action pending | refresh the Mesa helper so it installs the four-file package: `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa` (section 3.21); the tree body is 6760 B, sha256 `9993c45e9b82bd16e2b02f424967d86edb3c16112ef64ca1a518e093f8f3d84f`, and pins `sm750hdmifb-mesa-25.3.6-2.fc43` (RPM sha256 `d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76`, 4903574 B) | the installed copy still pins the superseded prefix-only `-1`, whose `/usr/lib64/sm750hdmifb-mesa` tree and `60-...json` the `-2` upgrade transaction removes; after the refresh `sudo -n /usr/local/sbin/sm750-mesa install` performs that upgrade and the env-free kernel-name selection replaces both environment variables; `test-mesa-rollback` (T8, evidence `docs/evidence/mesa-gallium/18-rollback.txt`) removes exactly the four payload files |
 
 Sections below are ordered by subject, not by date: allowlist, recovery recipe,
 helpers, udev rule, installed state and re-verification, gap map.
@@ -2689,30 +2690,43 @@ clamps, the destroy path on the normal and the signal exit, the root check
 before the first argument, the `$(dirname "$0")` binary resolution, and the
 build and ignore wiring, with five planted controls.
 
-### 3.21 `/usr/local/sbin/sm750-mesa` (Mesa stack package, installed 2026-12-02)
+### 3.21 `/usr/local/sbin/sm750-mesa` (Mesa stack package; helper refresh for 25.3.6-2 pending)
 
 `sm750hdmifb-mesa` is a second RPM, separate from the DKMS pair that
-`sm750-pkg` installs: it carries the rebuilt Mesa 25.3.6 gallium stack
-(`libgallium-25.3.6.so`, `libEGL_mesa.so.0.0.0`) and the vendor json, under
-`/usr/lib64/sm750hdmifb-mesa`. It is what the T5 mesa work needs installed on
-the host, and no other allowlisted path installs it: `sm750-pkg` handles
-`sm750hdmifb` and `sm750hdmifb-tools` from the t6 build tree and nothing else,
-so a second helper was written rather than an extension that would widen
-`sm750-pkg`'s blast radius. Installed by the owner at 2026-12-02T16:36Z and
-used by the agent one minute later; the run, its verification and the
-untouched-distro checks are in `docs/evidence/packaging/11-t5-after.txt`.
+`sm750-pkg` installs. Release `25.3.6-2.fc43` carries exactly four files at the
+paths the gbm backend spike measured, so stock `libgbm` selects the stack from
+the SM750 kernel driver name with no environment variable:
+
+```text
+/usr/lib64/gbm/sm750hdmidrm_gbm.so
+/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+/usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+```
+
+It supersedes the prefix-only `25.3.6-1` (row 17 of the table): the upgrade
+transaction removes that package's `/usr/lib64/sm750hdmifb-mesa` files and its
+`60-...json`, and neither `LD_LIBRARY_PATH` nor any vendor-file variable is
+used afterwards. No other allowlisted path installs this package: `sm750-pkg`
+handles `sm750hdmifb` and `sm750hdmifb-tools` from the t6 build tree and
+nothing else, so a second helper was written rather than an extension that
+would widen `sm750-pkg`'s blast radius. The original helper was installed by
+the owner at 2026-12-02T16:36Z (row 17); the copy installed then still pins the
+`-1` artifact and is stale. The owner refreshes it with the command below at
+T8 before the first install of `-2`.
 
 The helper takes no caller path and no caller version. It installs exactly one
 artifact, the RPM that `tests/check-mesa-rpm.sh` builds reproducibly at
 
 ```text
-/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
 ```
 
 and only when its sha256 matches the value pinned inside the helper,
-`df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a` (4899299
-bytes; two independent builds produced the same RPM; `docs/PACKAGING-RPM.md`
-section 11).
+`d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76` (4903574
+bytes; two independent builds produced the same RPM and the same SRPM
+`ec838687...`; `docs/PACKAGING-RPM.md` section 11, transcript
+`docs/evidence/mesa-gallium/19-package-gbm.txt`).
 A Mesa update changes that pin and the NEVRA together, as a reviewed edit to
 the helper, not as a run-time argument.
 
@@ -2746,17 +2760,23 @@ one package and skips it when absent; `status` is read-only and needs no root,
 printing the installed NEVRA and file list or `not installed` with the artifact
 digest. Exit codes: 0 ok, 1 failure or wrong privileges, 2 bad usage.
 
-Installing the files selects nothing by itself. For one session the EGL side is
-selected with `LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa` or with
-`__EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json`,
-but the gbm side follows only `LD_LIBRARY_PATH`, because the distro
-`/usr/lib64/gbm/dri_gbm.so` asks for the shared `libgallium-25.3.6.so` SONAME
-and would otherwise get the Fedora copy; see `packaging/sm750hdmifb-mesa.README`
-and `docs/PACKAGING-RPM.md` section 11. Removal returns the system to Fedora's
-Mesa.
+Installing the four files selects the stack by the kernel driver name alone,
+with no environment variable: stock libgbm `dlopen`s
+`/usr/lib64/gbm/sm750hdmidrm_gbm.so` for the `sm750hdmidrm` card, and that
+file's `NEEDED` private libgallium plus `RUNPATH $ORIGIN` load the stack from
+the same directory; glvnd reads `05_sm750hdmifb-mesa.json` first and its
+absolute `ICD.library_path` names the private libEGL. The backend refuses any
+foreign DRM fd, so the NVIDIA card keeps its own backend in the same process
+tree. See `packaging/sm750hdmifb-mesa.README` and `docs/PACKAGING-RPM.md`
+section 11. Removing the four files returns every client to Fedora's Mesa; the
+named check is `test-mesa-rollback`, evidence
+`docs/evidence/mesa-gallium/18-rollback.txt`.
 
-Source: `packaging/sm750-mesa.sh`, 6606 B, sha256
-`890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d`, identical
-to the installed `/usr/local/sbin/sm750-mesa`. An earlier revision of this line
-recorded `07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271`;
-the file was revised by 5ff36e1 and 3472604 without changing the pin.
+Source: `packaging/sm750-mesa.sh`, 6760 B, sha256
+`9993c45e9b82bd16e2b02f424967d86edb3c16112ef64ca1a518e093f8f3d84f`, the
+refreshed body for `25.3.6-2`. The installed copy is still the 6606 B body
+`890561964c7e620a481cbb8b7a9ebbcd35e055ad4f573b334d514021d531c82d` that pins
+the superseded `-1` artifact; it must be replaced at T8 with the install
+command above. An earlier revision of this line recorded
+`07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271`; the file
+was revised by 5ff36e1 and 3472604 before this refresh.

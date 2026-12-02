@@ -41,10 +41,10 @@ set -u
 PROG=sm750-mesa
 PACKAGE=sm750hdmifb-mesa
 VERSION=25.3.6
-RELEASE=1.fc43
+RELEASE=2.fc43
 ARCH=x86_64
 RPM_PATH=/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/$ARCH/$PACKAGE-$VERSION-$RELEASE.$ARCH.rpm
-RPM_SHA256=df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a
+RPM_SHA256=d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76
 
 usage() {
 	cat >&2 <<'EOF'
@@ -54,8 +54,10 @@ usage: sm750-mesa install | remove | status
            /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64 into a root-only
            temporary directory, verify its sha256 against the value pinned in
            /usr/local/sbin/sm750-mesa, install that copy with dnf, then print
-           the installed NEVRA and its five files. Fails if the artifact is
-           missing or its bytes differ; run tests/check-mesa-rpm.sh to build it.
+           the installed NEVRA and its four files. Replaces the superseded
+           25.3.6-1 prefix-only package, whose files this transaction removes.
+           Fails if the artifact is missing or its bytes differ; run
+           tests/check-mesa-rpm.sh to build it.
   remove   rpm -e sm750hdmifb-mesa; skips a package that is not installed.
   status   read-only: the installed NEVRA and file list, or "not installed".
            Runs unprivileged.
@@ -140,10 +142,10 @@ do_install() {
 	rpm -q "$PACKAGE" || fail "$PACKAGE is not installed after the transaction"
 	echo_cmd rpm -ql "$PACKAGE"
 	rpm -ql "$PACKAGE" || fail "rpm -ql $PACKAGE failed"
-	say "note: this installs the files only; the stack is selected for a session"
-	say "note: with LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa, or for EGL"
-	say "note: alone with __EGL_VENDOR_LIBRARY_FILENAMES=.../glvnd/60-sm750hdmifb-mesa.json"
-	say "note: (the gbm side then needs LD_LIBRARY_PATH too; see the package README)"
+	say "note: the four files are selected by the sm750hdmidrm kernel driver name,"
+	say "note: with no environment variable: stock libgbm loads"
+	say "note: /usr/lib64/gbm/sm750hdmidrm_gbm.so and the 05_ glvnd vendor file"
+	say "note: sorts before 10_nvidia.json and 50_mesa.json (see the package README)"
 }
 
 do_remove() {
@@ -156,7 +158,8 @@ do_remove() {
 	if installed; then
 		fail "$PACKAGE is still installed after rpm -e"
 	fi
-	say "removed $PACKAGE; /usr/lib64/sm750hdmifb-mesa is gone"
+	say "removed $PACKAGE; the four payload paths are gone and the stock"
+	say "gbm backend and EGL vendors resume selection"
 }
 
 do_status() {

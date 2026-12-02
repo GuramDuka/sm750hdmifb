@@ -1,54 +1,98 @@
-SM750 gallium stack for the sm750hdmidrm kernel driver
-======================================================
+SM750 gallium stack package (sm750hdmifb-mesa)
+==============================================
 
-This package carries the Mesa libraries built by mesa/build.sh in this
-repository (Mesa 25.3.6 plus the SM750 gallium screen and winsys in
-mesa/driver/sm750 and mesa/winsys/sm750). The SM750 pipe-loader descriptor is
-compiled into libgallium, so no separate driver file exists and no
-<name>_dri.so is loaded: EGL and GBM never look for one.
+This package ships the Mesa 25.3.6 gallium stack built from this tree for the
+SM750 card that the sm750hdmidrm kernel module drives. It is selected by the
+kernel driver name alone: no environment variable is set, exported or needed.
 
-Layout (x86_64):
+Payload (exactly four files, no directories, no scriptlets)
+-----------------------------------------------------------
 
-  /usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
-  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
-  /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
-  /usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
-  /usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
+  /usr/lib64/gbm/sm750hdmidrm_gbm.so
+      sha256 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c
+  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+      sha256 ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+      sha256 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
+  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+      sha256 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77
 
-Nothing under /usr/lib64/dri, /usr/lib64/gbm or /usr/share/glvnd/egl_vendor.d
-is shipped or overwritten. libgbm, the dri_gbm.so gbm backend and the software
-renderers stay the Fedora packages this package pins exactly; a Mesa update
-needs a matching rebuild of sm750hdmifb-mesa (docs/PACKAGING-RPM.md).
+The files are the measured selector-05-gbm build products, shipped
+byte-identical. Nothing is compiled, patched, stripped or renamed at package
+build time, so the sha256 values above hold for the installed files as well.
+The source package records the same four values and refuses to build when a
+source file differs from them.
 
-Two selections for one session. The EGL side accepts either variable; the gbm
-side is selected only by LD_LIBRARY_PATH:
+Why these paths
+---------------
 
-  LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa
-      Selects both sides. The stock glvnd vendor file 50_mesa.json names
-      libEGL_mesa.so.0 with a relative path, so a library path ahead of
-      /usr/lib64 loads this copy, and its $ORIGIN runpath finds this
-      libgallium. The distro /usr/lib64/gbm/dri_gbm.so then resolves its
-      NEEDED libgallium-25.3.6.so to this copy as well.
+Stock libgbm chooses a backend by the kernel driver name it reads from the
+device: for a card owned by sm750hdmidrm it looks for sm750hdmidrm_gbm.so in
+/usr/lib64/gbm and loads it if present. NVIDIA ships its own backend there the
+same way. The backend recorded in this package has SONAME sm750hdmidrm_gbm.so,
+RUNPATH $ORIGIN and NEEDED libgallium-sm750hdmifb-25.3.6.so, so it finds the
+private libgallium that sits beside it. The private EGL library has SONAME
+libEGL_sm750hdmifb.so.0, the same RUNPATH and the same private NEEDED, and the
+vendor file names it by absolute path.
 
-  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
-      Selects EGL only, through the absolute vendor file shipped above, and
-      ignores the stock list. This is not independent end to end: dri_gbm.so
-      is Fedora's file and still loads Fedora's libgallium through the normal
-      search path unless the private copy was already loaded for EGL in the
-      same process, which depends on load order. Add LD_LIBRARY_PATH for the
-      gbm side.
+Selection with no environment variable
+---------------------------------------
 
-Check the selected driver from a client: EGL_MESA_query_driver reports
-sm750hdmidrm when the SM750 descriptor was reached. Passing both variables is
-harmless.
+  gbm: libgbm reads the kernel driver name from the card and dlopens
+       /usr/lib64/gbm/sm750hdmidrm_gbm.so; the backend refuses any file
+       descriptor whose driver name is not sm750hdmidrm, so it never claims
+       another card.
+  EGL: glvnd reads /usr/share/glvnd/egl_vendor.d in filename order and the
+       first vendor that can create the display wins. 05_sm750hdmifb-mesa.json
+       sorts before 10_nvidia.json and 50_mesa.json, and its library_path is
+       the absolute path of the private EGL library, so nothing is exported.
 
-Rollback is one erase: rpm -e sm750hdmifb-mesa removes exactly the files above
-and restores the previous selection, because the package owns no path any
-Fedora package owns. Unset the variable or variables used for the session.
+A client on the SM750 screen therefore gets EGL_DRIVER=sm750hdmidrm and
+GBM_BACKEND=drm without any shell setup; NVIDIA cards keep the nvidia backend
+and the nvidia vendor, and a machine without the module falls back to the
+stock dri_gbm.so and kms_swrast as before.
 
-Provenance: the two libraries are the validated output of mesa/build.sh over
-mesa-25.3.6.tar.xz (sha256
-59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206) with the
-SM750 overlay and mesa/patches/0001-sm750-gallium.patch applied. Their sha256
-values are pinned in packaging/sm750hdmifb-mesa.spec and checked again in
-%prep and by tests/check-mesa-rpm.sh.
+What is not touched
+-------------------
+
+No Fedora-owned file is replaced. The stock /usr/lib64/gbm/dri_gbm.so (owned by
+mesa-dri-drivers) and /usr/lib64/gbm/nvidia-drm_gbm.so (owned by
+nvidia-driver-libs) and the stock 10_nvidia.json and 50_mesa.json stay where
+they are, keep their owners and keep their contents. Only the four paths above
+belong to this package.
+
+Requirements
+------------
+
+The package pins mesa-libEGL, mesa-dri-drivers and mesa-libgbm to the Mesa
+build it was tested against (25.3.6-3.fc43). The pin is deliberate: the stack
+links libgbm and coexists with the distribution EGL vendors, so an unannounced
+Mesa ABI change must not mix with these bytes. When any of the three packages
+changes NEVRA, rebuild this stack and this package before updating Mesa;
+docs/PACKAGING-RPM.md section 11 carries the comparison command.
+
+Install and remove
+------------------
+
+Install is the owner-run helper, which pins the RPM by sha256:
+
+  sudo -n /usr/local/sbin/sm750-mesa status
+  sudo -n /usr/local/sbin/sm750-mesa install
+  sudo -n /usr/local/sbin/sm750-mesa remove
+
+remove is rpm -e of this one package. It removes exactly the four files above
+and returns selection to the stock backends and vendors; the named rollback
+test in docs/PACKAGING-RPM.md section 11 lists the exact pass conditions and
+its evidence is docs/evidence/mesa-gallium/18-rollback.txt.
+
+Verification
+------------
+
+  ./tests/check-mesa-rpm.sh
+
+builds the package twice from the same inputs, compares the RPM and SRPM
+sha256, the payload path list and every payload digest, and checks the SONAMEs,
+the NEEDED entries, the RUNPATH, the vendor file contents, the three exact
+Requires pins and the helper pin. Its transcript is
+docs/evidence/mesa-gallium/19-package-gbm.txt. The spike that measured this
+layout is docs/evidence/mesa-gallium/17-gbm-backend-spike.txt.

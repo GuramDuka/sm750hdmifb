@@ -3,7 +3,7 @@
 @@ -286,7 +286,11 @@
     char *driver_name;
     int ret;
- 
+
 +#ifdef SM750_GBM_BACKEND
 +   driver_name = strdup("sm750hdmidrm");
 +#else
@@ -11,11 +11,11 @@
 +#endif
     if (!driver_name)
        return -1;
- 
+
 @@ -1193,6 +1197,19 @@
     int ret;
     bool force_sw;
- 
+
 +#ifdef SM750_GBM_BACKEND
 +   drmVersionPtr version = drmGetVersion(fd);
 +   bool is_sm750 = version && version->name &&
@@ -37,7 +37,7 @@
 @@ -26,4 +26,19 @@
    name_prefix : '',
  )
- 
+
 +# libgbm picks a backend by the kernel driver name, so this image is only
 +# dlopen()ed for an fd whose drmGetVersion() name is sm750hdmidrm.
 +shared_library(

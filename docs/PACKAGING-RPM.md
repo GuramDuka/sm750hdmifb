@@ -716,100 +716,199 @@ beside it. Replacement was documented and **not built**:
   cover the whole `mesa-*` set or leave a mixed, unsupported combination; the
   Fedora update would overwrite the file again on the next `dnf upgrade`.
 - It changes files outside the package prefix, so rollback means reinstalling
-  `mesa-dri-drivers` and cannot be reasoned about from this package's file list
-  alone.
+  `mesa-dri-drivers` and cannot be reasoned about from this package's file
+  list alone.
 
-### Retained route: the stack under a private prefix plus a vendor json
+### The shipped route: four files at the measured install paths
 
-`packaging/sm750hdmifb-mesa.spec` builds `sm750hdmifb-mesa-25.3.6-1.fc43`
-(`x86_64`), a payload of five files and three directories, all inside the
-package's own paths:
-
-```
-/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
-/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0
-/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0 -> libEGL_mesa.so.0.0.0
-/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
-/usr/share/doc/sm750hdmifb-mesa/README.sm750hdmifb-mesa
-```
-
-Nothing under `/usr/lib64/dri`, `/usr/lib64/gbm` or
-`/usr/share/glvnd/egl_vendor.d` is shipped or modified; `rpm -qf` names no
-owner for any payload path, and the Fedora files that the rejected route would
-have overwritten keep their owners. One session stack is selected like this:
+`packaging/sm750hdmifb-mesa.spec` builds `sm750hdmifb-mesa-25.3.6-2.fc43`
+(`x86_64`). The payload is exactly the four files that
+`selector-05-gbm` measured in `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`
+(commit `bbf458d`):
 
 ```
-# A: both sides - stock glvnd loads the private EGL through the relative
-# Fedora 50_mesa.json, and the distro dri_gbm.so resolves its libgallium
-# SONAME through this search path
-LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa app
-# B: EGL only - an explicit vendor file with an absolute "library_path";
-# the gbm backend still finds Fedora's libgallium, so add LD_LIBRARY_PATH
-# when the process uses gbm as well
-__EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json app
+/usr/lib64/gbm/sm750hdmidrm_gbm.so
+/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+/usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
 ```
 
-Mode B is not independent end to end. `/usr/lib64/gbm/dri_gbm.so` belongs to
-`mesa-libgbm`/`mesa-dri-drivers` and carries `NEEDED libgallium-25.3.6.so`;
-with only `__EGL_VENDOR_LIBRARY_FILENAMES` set, the dynamic loader resolves
-that SONAME through the normal search path and gets Fedora's library, unless
-this process already loaded the private copy for EGL, in which case load order
-decides. `tests/check-mesa-rpm.sh` therefore checks the packaged json and the
-payload library directly, not the installed selection; the gbm side is
-selected only by `LD_LIBRARY_PATH`, and passing both variables is harmless.
+`%files` lists those four paths and nothing else; the packaged README is
+`Source5` and is not installed. Release `2` supersedes the prefix-only
+`25.3.6-1`, whose files the rpm transaction removes on upgrade.
 
-The rebuilt `libgallium-25.3.6.so` carries the SM750 descriptor and names
-`sm750hdmidrm`; both libraries have RUNPATH `$ORIGIN` and the SONAMEs
-`libgallium-25.3.6.so` and `libEGL_mesa.so.0`, so nothing resolves through
-the packaged directory by accident.
+`/usr/lib64/gbm` is not owned by any package on this host (`rpm -qf` exits 1),
+so the three libraries land beside `dri_gbm.so` (owner `mesa-dri-drivers`) and
+`nvidia-drm_gbm.so` (owner `nvidia-driver-libs`) without taking over a path:
+`tests/check-mesa-rpm.sh` asserts that each payload path is either unowned or
+owned by `sm750hdmifb-mesa-*`. `/usr/share/glvnd/egl_vendor.d/05_...json` is
+new; `10_nvidia.json` and `50_mesa.json` are neither shipped nor modified.
+
+### Selection: the kernel driver name, no environment variable
+
+Stock `libgbm` selects a backend by `drmGetVersion(fd)->name` and
+`dlopen`s `<name>_gbm.so` from the backend directory (Mesa
+`src/gbm/main/backend.c:148-163`); NVIDIA already ships
+`/usr/lib64/gbm/nvidia-drm_gbm.so`, which is the precedent for this route. On
+this driver the name is `sm750hdmidrm`, so a process that opens the SM750 DRM
+node gets `/usr/lib64/gbm/sm750hdmidrm_gbm.so`; the file's SONAME is
+`sm750hdmidrm_gbm.so`, its `NEEDED` is the private
+`libgallium-sm750hdmifb-25.3.6.so` and both private libraries carry `RUNPATH
+$ORIGIN`, so the private stack is loaded from the same directory. The backend
+refuses any device that is not `sm750hdmidrm` (three refusal lines in the spike,
+arm 5), so the NVIDIA cards keep the `nvidia` backend and the SM750 card uses
+this one in the same process tree.
+
+On the EGL side, glvnd loads vendor files in filename order: `05_` sorts before
+`10_nvidia.json` and `50_mesa.json`, and `05_sm750hdmifb-mesa.json` names
+`/usr/lib64/gbm/libEGL_sm750hdmifb.so.0` by absolute `library_path`. The private
+`libEGL_sm750hdmifb.so.0` exports `__egl_Main` and no `eglGetProcAddress`; it
+links `libgbm.so.1`, so the gbm side and the EGL side agree on the same
+private `libgallium`.
+
+No environment variable is involved. With the package absent, the same probe
+reverted to Fedora's `/usr/lib64/gbm/dri_gbm.so` and `EGL_DRIVER=kms_swrast`;
+that negative control is arm 4 of the spike and the pass condition of the
+rollback test below. `tests/check-mesa-rpm.sh` asserts the four payload sha256,
+the SONAMEs, the private `NEEDED`, `RUNPATH $ORIGIN`, the vendor name order and
+the absolute `library_path`, and that the packaged `libEGL` opens and exports
+`__egl_Main`; it does not set any selector, because there is none.
 
 ### Exact pins and the rebuild-per-Mesa-update policy (decision D2)
 
 ```
-$ rpm -qpR sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+$ rpm -qpR sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
 mesa-dri-drivers = 25.3.6-3.fc43
 mesa-libEGL = 25.3.6-3.fc43
 mesa-libgbm = 25.3.6-3.fc43
 ```
 
 The three requirements are `=` pins, not `>=`: the stack is the exact build
-that was validated against the installed `libEGL_mesa` ABI, and a Mesa update
-must not silently pair it with a different `mesa-dri-drivers`/`libEGL`. The
-policy is therefore: **every Mesa update needs a matching `sm750hdmifb-mesa`
-rebuild**. The bump is mechanical - rebuild the stack with `mesa/build.sh`,
-update `Version`, the three pin suffixes and the two source sha256 globals in
-the spec - and `tests/check-mesa-rpm.sh` asserts the pins are present, exact,
-and that no other `mesa-*` requirement is added. A failed pin means the update
-is deliberately not installable rather than silently mismatched.
+that was validated against the installed `mesa-libEGL`/`libgbm` ABI, and a Mesa
+update must not silently pair it with a different `mesa-dri-drivers`,
+`mesa-libEGL` or `mesa-libgbm`. The `rpm -qpR` output also carries the
+automatic library requirements the ELF files declare (libLLVM, X11, xcb,
+libzstd, libstdc++, `libgbm.so.1`, `libdrm.so.2`, ...); those are per-file
+`NEEDED` entries, not Mesa pins.
 
-### Reproducibility
+The policy, stated as an operational rule:
+
+- **Who rebuilds.** The maintainer of this repository, as part of the packaging
+  change, not the user and not `dnf`.
+- **Signal.** Any NEVRA change of `mesa-libEGL`, `mesa-dri-drivers` or
+  `mesa-libgbm` away from `25.3.6-3.fc43` (`dnf check-update mesa-libEGL
+  mesa-dri-drivers mesa-libgbm`, or the comparison below returning non-zero).
+- **Command.** Run before building or installing; it exits non-zero on drift:
+
+```sh
+v=$(sed -n 's/^Version:[[:space:]]*//p' packaging/sm750hdmifb-mesa.spec)
+for p in mesa-libEGL mesa-dri-drivers mesa-libgbm; do
+	got=$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$p") || exit 1
+	[ "$got" = "$v-3.fc43" ] ||
+		{ echo "Mesa drift: $p $got, spec pins $v-3.fc43" >&2; exit 1; }
+done
+echo "mesa pins ok: $v-3.fc43"
+```
+
+At the shipped NEVRA this prints `mesa pins ok: 25.3.6-3.fc43` and exits 0;
+`tests/check-mesa-rpm.sh` runs the same comparison per package and prints one
+`mesa pin: ...` line each. The `%prep` section also verifies the four payload
+sha256, so a rebuild from different bytes fails before packaging.
+
+- **Deliberate delay.** A Mesa update is held (not installed) until a rebuilt
+  `sm750hdmifb-mesa` with matching pins lands. This is intentional: a failed
+  pin makes the package non-installable rather than silently mismatched, and
+  the held update keeps the desktop on the ABI the stack was validated
+  against. The rebuild is mechanical: `mesa/build.sh --clean --jobs $(nproc)`
+  produces a new `selector-05-gbm`, then update `Version`, the three pin
+  suffixes, the four sha256 globals and the helper `RPM_SHA256`.
+
+### Reproducibility and the rpath allowance
 
 The spec pins `%global source_date_epoch 1764547200`, sets
 `use_source_date_epoch_as_buildtime`, and disables `__os_install_post` so the
-packaged bytes are the validated bytes (no build-id) plus `patchelf --set-rpath
-'$ORIGIN'`. Both source sha256 values are verified in `%prep` at build time.
-rpm 4.20+ stores the macro-expanded spec text in `RPMTAG_SPEC`, so a spec
-macro that expands to a build path (even inside a comment) makes the source and
-binary package depend on where they were built; `%prep`, `%build` and `%install`
-therefore use `$RPM_SOURCE_DIR` and `$RPM_BUILD_ROOT` and the comment names no
-source-file macro. `tests/check-mesa-rpm.sh` builds twice in fresh topdirs and
-requires identical RPM and SRPM sha256, an identical payload file list and
-identical payload sha256; the transcript is
-`docs/evidence/mesa-gallium/10-rpmbuild.txt` (rpm sha256
-`df623438...`, 4899299 bytes; libgallium `a158b9d1...`, libEGL_mesa
-`94a5fe1a...`, packaged README `c483215d...`). The same digest is pinned in
-`packaging/sm750-mesa.sh`, and `tests/check-mesa-rpm.sh` fails when the two
-differ, so a stale pin cannot survive a rebuild.
+packaged bytes are the validated bytes (no build-id). Nothing is compiled,
+patched or stripped in `%build`: `%install` copies the four files with their
+measured modes and `touch`es them to the epoch, and `%prep` verifies the four
+sha256 against the spec globals. rpm 4.20+ stores the macro-expanded spec text
+in `RPMTAG_SPEC`, so a spec macro that expands to a build path (even inside a
+comment) makes the source and binary package depend on where they were built;
+the comment names no source-file macro and `%prep`, `%build` and `%install`
+use `$RPM_SOURCE_DIR` and `$RPM_BUILD_ROOT`.
+
+Two builds in fresh topdirs produce the same artifacts:
+
+```
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm  d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76  4903574 bytes
+sm750hdmifb-mesa-25.3.6-2.fc43.src.rpm     ec838687c9d4381b11828a894da851b55fa8c2169315a5334317cce969959bbf
+```
+
+The RPM digest is pinned in `packaging/sm750-mesa.sh` and
+`tests/check-mesa-rpm.sh` fails when the two differ, so a stale pin cannot
+survive a rebuild. The transcript is
+`docs/evidence/mesa-gallium/19-package-gbm.txt`.
+
+One QA allowance is declared in the spec. The pinned `libgallium` was linked
+by the Mesa build and carries that build's shim directory in its `RUNPATH`
+(`/mega/tmp/sm750/mesa-gallium/pkgshim`); Fedora's `check-rpaths` flags a
+non-absolute `RUNPATH` as bit `0x0002` and would fail `%install`. Because the
+four sha256 pins require the bytes unchanged, the spec overrides
+`__arch_install_post` to keep `check-buildroot` and ignore exactly `0x0002`
+(`QA_RPATHS=0x0002 /usr/lib/rpm/check-rpaths`). The loader ignores a `RUNPATH`
+that does not exist, so the entry is inert on a host without the Mesa build
+tree; `tests/check-mesa-rpm.sh` asserts the value so a rebuild that moves the
+shim is visible instead of silent.
 
 ### Rollback
 
-`rpm -e sm750hdmifb-mesa` removes only the five payload files and three
-directories named above. The package has no scriptlets (`rpm -qp --scripts`
-prints nothing), owns no file outside its prefix, and never touches
-`/usr/lib64/dri`, so every software renderer, the Fedora `libgallium` and the
-glvnd configuration stay intact. Dropping `LD_LIBRARY_PATH` (and, for the EGL
-side alone, the explicit vendor file) returns the next process to Fedora's
-Mesa; no global selection is written.
+`rpm -e sm750hdmifb-mesa` removes only the four payload files. The package has
+no scriptlets (`rpm -qp --scripts` prints nothing), owns no path owned by
+another package (`/usr/lib64/gbm` itself is unowned), writes no file under
+`/usr/lib64/dri`, and never touches `10_nvidia.json`, `50_mesa.json` or the
+stock `dri_gbm.so`. No global selection is written, so nothing has to be
+un-done beyond removing the files.
+
+The named test is `test-mesa-rollback`; it is the root step and is executed at
+T8, with the transcript at `docs/evidence/mesa-gallium/18-rollback.txt`. It
+runs these commands, in this order, on the host that has the package installed
+and the SM750 bound:
+
+```sh
+# before: what the package added and what the stock tree looked like
+rpm -qpl sm750hdmifb-mesa
+ls -l /usr/lib64/gbm
+ls -l /usr/lib64/dri > /var/tmp/test-mesa-rollback.dri.before
+ls -l /usr/share/glvnd/egl_vendor.d > /var/tmp/test-mesa-rollback.vendor.before
+sha256sum /usr/share/glvnd/egl_vendor.d/50_mesa.json
+
+# remove, then re-measure
+rpm -e sm750hdmifb-mesa
+test ! -e /usr/lib64/gbm/sm750hdmidrm_gbm.so
+test ! -e /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+test ! -e /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+test ! -e /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+ls /usr/lib64/gbm
+ls -l /usr/lib64/dri > /var/tmp/test-mesa-rollback.dri.after
+ls -l /usr/share/glvnd/egl_vendor.d > /var/tmp/test-mesa-rollback.vendor.after
+diff /var/tmp/test-mesa-rollback.dri.before /var/tmp/test-mesa-rollback.dri.after
+diff /var/tmp/test-mesa-rollback.vendor.before /var/tmp/test-mesa-rollback.vendor.after
+sha256sum /usr/share/glvnd/egl_vendor.d/50_mesa.json
+
+# selection without the package: the stock path must be back
+env -i gbm-probe /dev/dri/card0     # GBM_BACKEND drm, /usr/lib64/gbm/dri_gbm.so
+env -i egl-probe                    # EGL_DRIVER kms_swrast
+```
+
+Pass conditions: the four `test ! -e` checks pass; `ls /usr/lib64/gbm` is
+exactly `dri_gbm.so` and `nvidia-drm_gbm.so`; both `diff` commands print
+nothing (the `dri` and vendor listings are byte-identical before and after);
+`50_mesa.json` still hashes to
+`cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369`; and the
+environment-free probes report the stock `dri_gbm.so` backend and
+`EGL_DRIVER=kms_swrast` again, the same result as arm 4 of the spike. The
+prefix-only `25.3.6-1` files are not part of this test: the upgrade transaction
+that installs `-2` removes them, so the four paths above are the whole rollback
+surface.
 
 ### The source archive
 
@@ -826,9 +925,19 @@ carries no build tree, no scratch file and no development-only directory.
 ### Verification
 
 ```
-tests/check-mesa-rpm.sh     # rootless: reproducible RPM, prefix-only payload, exact pins
+tests/check-mesa-rpm.sh     # rootless: two builds, four payload paths, exact pins, no selector
 tests/check-rpm-dkms.sh     # unchanged DKMS flow, module spec and payload
+make check                  # 18 commands, module and driver suites
+tests/audit-release.sh      # release gates and archive contents
 ```
+
+`tests/check-mesa-rpm.sh` writes
+`docs/evidence/mesa-gallium/19-package-gbm.txt`; the run recorded there
+compares both builds' RPM and SRPM sha256, the payload path list and per-file
+sha256, and asserts the private SONAMEs, `NEEDED`, `RUNPATH`, the vendor
+`file_format_version`/`library_path`/order, the three exact Mesa pins, the
+helper pin and NEVRA, the ownership rule, the unchanged stock files, the
+`%files` block and the absence of the superseded selector.
 
 The DKMS side is also exercised rootlessly for every installed tree:
 `dkms build` for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100 produced

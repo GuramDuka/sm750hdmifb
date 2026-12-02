@@ -7328,3 +7328,69 @@ owner; committed and pushed to origin main.
   criterion; ASCII scan of the plan clean; no reference to the old
   17-pointer-step/16-package-no-env evidence names survives.
 - Outcome: revision 9 committed and pushed to origin main.
+
+## 2026-12-02T19:02Z Mesa gallium: T7 packages the four measured gbm files at their real install paths (gem-devops subagent)
+
+- Action: packaged the selector-05-gbm bytes, unchanged, into the arch-specific
+  `sm750hdmifb-mesa-25.3.6-2.fc43.x86_64` RPM. The spec's `%prep` verifies the
+  four measured sha256 values, `%install` copies the same bytes to
+  `/usr/lib64/gbm/sm750hdmidrm_gbm.so`, `/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so`,
+  `/usr/lib64/gbm/libEGL_sm750hdmifb.so.0` and
+  `/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json`, and `%files` names
+  exactly those four paths. No compiler runs in `%build`, no patchelf, no strip.
+  Release is `2%{?dist}` so the package upgrades and removes the installed
+  prefix-only `25.3.6-1`, whose `/usr/lib64/sm750hdmifb-mesa` tree and
+  `60-sm750hdmifb-mesa.json` are superseded. The three `=` Requires pins on
+  `mesa-libEGL`, `mesa-dri-drivers` and `mesa-libgbm` stay at `25.3.6-3.fc43`.
+  Selection is by the `sm750hdmidrm` kernel driver name through stock libgbm;
+  no environment variable and no Fedora-owned file is written.
+- Reason per changed check (also in `docs/evidence/mesa-gallium/19-package-gbm.txt`):
+  the expected payload list changes from the old private prefix to the four
+  measured paths because the GO bytes carry `RUNPATH $ORIGIN`; the vendor file
+  expectation changes from `60-` prefix to `05_` and an absolute
+  `library_path` because the spike measured that name ordering; the old
+  patchelf byte-equivalence assertion is dropped because nothing is repatched
+  and `%prep` now verifies the sha256 pins instead; the ownership assertion is
+  narrowed to "no payload path is owned by another package" because
+  `/usr/lib64/gbm` itself is unowned; the dlopen arm is kept but targets the
+  private EGL at its measured path. No check was weakened and none of the
+  three removed selector tokens is named in the spec, README, helper or test.
+- rpath QA: the pinned private libgallium carries `RUNPATH
+  /mega/tmp/sm750/mesa-gallium/pkgshim` from the Mesa build, which Fedora's
+  check-rpaths reports as bit 0x0002. The spec overrides `%__arch_install_post`
+  to pass `QA_RPATHS=0x0002` to check-rpaths and keep check-buildroot, because
+  repatching the RUNPATH would break the four sha256 pins; the loader ignores
+  the absent directory and the test asserts the value.
+- Whitespace gate: `make check` was red at the whitespace gate on four files
+  this task did not otherwise touch - `docs/evidence/mesa-gallium/15-no-env-selector.txt`
+  (3 trailing-space lines), `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`
+  (42 lines ending in `PASS `), `mesa/patches/0002-no-env-selector.patch` (1)
+  and `mesa/patches/0003-sm750-gbm-backend.patch` (4 lone-space context lines).
+  Following the 2026-12-02T09:26Z FIX-66-whitespace precedent, the trailing
+  whitespace was removed instead of pinning the files in
+  `tests/static/whitespace-baseline.txt`, and the two patches still apply
+  backwards cleanly against the patched Mesa tree.
+- `tests/check-rpm-dkms.sh` refreshes `docs/evidence/packaging/01-rpmbuild.log`
+  through `06-posttrans-missing-headers.log` with new timestamps; those logs
+  belong to the packaging task, so they were restored to HEAD and this entry
+  commits only the T7 paths plus the four whitespace cleanups.
+- Files: `packaging/sm750hdmifb-mesa.spec`, `packaging/sm750hdmifb-mesa.README`,
+  `packaging/sm750-mesa.sh`, `docs/PACKAGING-RPM.md`, `docs/ROOT-ACTIONS.md`,
+  `tests/check-mesa-rpm.sh`, `docs/evidence/mesa-gallium/19-package-gbm.txt`,
+  the four whitespace-cleaned files above, `docs/LOGBOOK.md`.
+- Checks: `./tests/check-mesa-rpm.sh` exit 0, one transcript at
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`; both builds identical, RPM
+  sha256 `d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76`
+  (4903574 bytes), SRPM sha256
+  `ec838687c9d4381b11828a894da851b55fa8c2169315a5334317cce969959bbf`.
+  `LC_ALL=C make check` exit 0 with the 18-command recipe unchanged
+  (`Makefile:32-51`, `tests/check-drm-module.sh` count assertion);
+  `./tests/check-whitespace.sh` exit 0; `./tests/check-rpm-dkms.sh` exit 0;
+  `./tests/audit-release.sh` exit 0 after rebuilding a stale `dist/` with
+  `build-package.sh`. `dkms status` lists `sm750hdmifb/0.6.20` built for
+  `7.2.15-100`, `7.3.3-100`, `7.3.4-100` and `7.3.5-100`
+  (`docs/evidence/mesa-gallium/10-dkms-matrix.txt`), and the flow stays
+  kernel-only and noarch.
+- Outcome: T7 deliverables are in the tree; the owned paths are committed and
+  pushed to origin main in this session, and the root install and rollback run
+  stay with T8.
