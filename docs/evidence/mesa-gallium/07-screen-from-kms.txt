@@ -1,0 +1,47 @@
+Evidence: T3 screen creation from an open card0 fd through the rebuilt libgallium
+Date: 2026-12-02. Actor: gem-implementer subagent, plan 20261202-sm750-mesa-gallium, task T3.
+Probe: tools/mesa-gallium/probe/screen-from-kms.py (python 3, ctypes, no gbm headers)
+  open /dev/dri/card0 -> gbm_create_device -> eglGetPlatformDisplay(EGL_PLATFORM_GBM_MESA=0x31D7)
+  -> eglInitialize -> eglChooseConfig -> eglCreateContext -> surfaceless eglMakeCurrent
+  -> glGetString.  Asserts drmIsMaster(fd) == 0, DRM name == EGL driver name, PCI ids.
+Library: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so
+  sha256 dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8
+Device: /dev/dri/card0, PCI 126f:0750, kernel 7.3.5-100.fc43.x86_64
+
+Command:
+  LD_LIBRARY_PATH=/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/egl:/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gbm:/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri \
+    python3 tools/mesa-gallium/probe/screen-from-kms.py --card /dev/dri/card0 \
+      --expect-driver sm750hdmidrm --expect-renderer llvmpipe \
+      --expect-vendor 0x126f --expect-device 0x0750
+
+Output:
+  pci id for fd 4: 126f:0750, driver (null)
+  pci id for fd 5: 126f:0750, driver (null)
+  EGL_VERSION: 1.5
+  GBM_BACKEND: drm
+  EGL_DRIVER: sm750hdmidrm
+  CARD: /dev/dri/card0 fd=4
+  DRM_NAME: sm750hdmidrm
+  DRM_DESC: SM750G10 SiI9024A HDMI DRM shadow driver
+  DRM_IS_MASTER: 0
+  PCI_VENDOR: 0x126f
+  PCI_DEVICE: 0x0750
+  EGL_CONTEXT: current (surfaceless)
+  DRM_IS_MASTER_AFTER: 0
+  GL_ERROR: 0
+  GL_VENDOR: Mesa
+  GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+  GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+  LIBGALLIUM: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so sha256=dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8
+  SCREEN: created in-process from the card fd, driver sm750hdmidrm, no DRM master
+  GL_ERROR: 0
+  RESULT: PASS
+  exit 0
+
+Scope note:
+  The screen is created in this process from an fd opened read-write on card0, with
+  libgallium-25.3.6.so loaded from the build tree (the probe prints the mapping path
+  and its sha256 read from /proc/self/maps).  No CRTC, connector or framebuffer is
+  touched, drmIsMaster reports 0 before and after, so no DRM master was taken and
+  the seated compositor is unaffected.  The render is llvmpipe; the SM750 identity
+  comes from the driver descriptor (EGL_DRIVER) and the sysfs PCI ids.

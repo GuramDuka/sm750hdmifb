@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Opt-in check for the SM750 gallium driver overlay: builds the pinned tree
 # with mesa/build.sh, asserts the descriptor registration in the effective
-# source tree, and runs the stock-glvnd EGL load probe against card0.
+# source tree, and runs the stock-glvnd EGL load probe against card0, then the
+# T3 probes: screen from the card fd, dmabuf import (twice) and export. A
+# forced-failure import run proves the probes are actually observed.
 #
 # Env: SM750_MESA_GALLIUM=1 enables the check (exit 77 otherwise).
 #      WORKDIR  build root, default /mega/tmp/sm750/mesa-gallium.
@@ -49,7 +51,11 @@ repository_files() {
              mesa/winsys/sm750/drm/meson.build \
              mesa/patches/0001-sm750-gallium.patch \
              mesa/build.sh \
-             tools/mesa-gallium/load-probe.py; do
+             tools/mesa-gallium/load-probe.py \
+             tools/mesa-gallium/probe/probe_common.py \
+             tools/mesa-gallium/probe/screen-from-kms.py \
+             tools/mesa-gallium/probe/dmabuf-import.py \
+             tools/mesa-gallium/probe/dmabuf-export.py; do
         [ -f "$ROOT/$f" ] || fail "missing $f"
     done
     grep -q "with_gallium_sm750" "$ROOT/mesa/patches/0001-sm750-gallium.patch" ||
@@ -107,9 +113,10 @@ self_test() {
     echo "PASS: self-test detects a removed registration"
 }
 
-run_probe() {
+run_probe_script() {
     label=$1
-    shift
+    script=$2
+    shift 2
     log=$WORKDIR/probe-$label.log
     envs=("LD_LIBRARY_PATH=$LIBPATH")
     while [ $# -gt 0 ] && [ "$1" != "--" ]; do
@@ -117,13 +124,19 @@ run_probe() {
         shift
     done
     [ "${1:-}" = "--" ] && shift
-    if ! env "${envs[@]}" python3 "$PROBE" --card "$CARD" "$@" \
+    if ! env "${envs[@]}" python3 "$script" --card "$CARD" "$@" \
             >"$log" 2>&1; then
         cat "$log" >&2
         fail "probe $label failed (log $log)"
     fi
     grep -q "GL_ERROR: 0" "$log" || { cat "$log" >&2; fail "probe $label saw a GL error"; }
     echo "PASS: probe $label ($(grep '^EGL_DRIVER:' "$log" | sed 's/^EGL_DRIVER: //'))"
+}
+
+run_probe() {
+    label=$1
+    shift
+    run_probe_script "$label" "$PROBE" "$@"
 }
 
 repository_files
@@ -160,5 +173,56 @@ grep -q "^EGL_DRIVER: kms_swrast" "$WORKDIR/probe-forced-fail.log" ||
     fail "forced failure did not fall back to kms_swrast"
 run_probe always-software GBM_ALWAYS_SOFTWARE=1 -- \
     --expect-driver kms_swrast --expect-renderer llvmpipe
+
+P=$ROOT/tools/mesa-gallium/probe
+run_probe_script screen-from-kms "$P/screen-from-kms.py" -- \
+    --expect-driver sm750hdmidrm --expect-renderer llvmpipe \
+    --expect-vendor 0x126f --expect-device 0x0750
+slog=$WORKDIR/probe-screen-from-kms.log
+grep -q "^DRM_IS_MASTER: 0" "$slog" ||
+    fail "screen probe did not report DRM_IS_MASTER: 0"
+grep -q "^SCREEN: created in-process from the card fd" "$slog" ||
+    fail "screen probe did not report an in-process screen"
+grep -q "^LIBGALLIUM: $BUILD/" "$slog" ||
+    fail "screen probe did not load the rebuilt libgallium"
+
+run_probe_script dmabuf-import "$P/dmabuf-import.py" -- \
+    --expect-driver sm750hdmidrm --expect-renderer llvmpipe
+run_probe_script dmabuf-import-again "$P/dmabuf-import.py" -- \
+    --expect-driver sm750hdmidrm --expect-renderer llvmpipe
+for label in dmabuf-import dmabuf-import-again; do
+    ilog=$WORKDIR/probe-$label.log
+    grep -q "^IMPORT: fourcc=ARGB8888" "$ilog" ||
+        fail "probe $label did not import an ARGB8888 dmabuf by fd"
+    grep -q "^READBACK: PASS" "$ilog" ||
+        fail "probe $label did not read the imported pixels back"
+done
+
+run_probe_script dmabuf-export "$P/dmabuf-export.py" -- \
+    --expect-driver sm750hdmidrm --expect-renderer llvmpipe
+elog=$WORKDIR/probe-dmabuf-export.log
+grep -q "^FB: .*format=XRGB8888" "$elog" ||
+    fail "export probe did not create an XRGB8888 scanout resource"
+grep -q "^EXPORT: fourcc=XRGB8888" "$elog" ||
+    fail "export probe did not describe the exported dmabuf"
+grep -q "stride=1280 offset=0 modifier=0x0 (DRM_FORMAT_MOD_LINEAR) planes=1" "$elog" ||
+    fail "export probe did not report stride, offset, modifier and plane count"
+grep -q "^REIMPORT: eglCreateImageKHR accepted" "$elog" ||
+    fail "export probe did not re-import the exported fd"
+grep -q "^READBACK: PASS" "$elog" ||
+    fail "export probe did not read the re-imported pixels back"
+
+# The import probe must be observed failing, not trusted.
+flog=$WORKDIR/probe-dmabuf-import-forced.log
+if env LD_LIBRARY_PATH="$LIBPATH" SM750_PROBE_IMPORT_BREAK=1 \
+        python3 "$P/dmabuf-import.py" --card "$CARD" >"$flog" 2>&1; then
+    cat "$flog" >&2
+    fail "forced-failure import probe unexpectedly exited 0"
+fi
+grep -q "^FORCED_FAILURE: import with fd -1 rejected" "$flog" || {
+    cat "$flog" >&2
+    fail "forced-failure import probe did not report the rejected import"
+}
+echo "PASS: forced-failure import probe exits non-zero"
 
 echo "RESULT: PASS"

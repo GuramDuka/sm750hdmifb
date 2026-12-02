@@ -6588,3 +6588,48 @@ with this retraction in hand.
   `docs/evidence/baseline/capture.sh`, this entry.
 - Outcome: task T2-fix complete; the change set is committed and pushed and
   `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD`.
+
+### 2026-12-02T11:22Z | gem-implementer | T3: screen from an open card0 fd, dmabuf import and export
+
+- Probes added under `tools/mesa-gallium/probe/`, all plain ctypes, no gbm
+  headers: `probe_common.py` (EGL/GL/GBM/libdrm plumbing, `make_current`
+  picks the driver's only window-bit config and makes the context current
+  surfaceless), `screen-from-kms.py` (card0 fd -> gbm -> EGL screen; checks
+  `drmIsMaster` 0 before and after, DRM name equals the EGL driver name, PCI
+  ids from sysfs, and prints the loaded libgallium path and sha256 from
+  `/proc/self/maps`), `dmabuf-import.py` (libdrm dumb buffer, PRIME export,
+  mmap fill, `eglCreateImageKHR(EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, ...)`,
+  FBO readback of six samples; `SM750_PROBE_IMPORT_BREAK=1` imports fd -1 and
+  exits 9), `dmabuf-export.py` (320x200 dumb -> `drmModeAddFB2` XRGB8888 ->
+  report fourcc/stride/offset/modifier/planes -> re-import by fd -> readback).
+  `load-probe.py` is untouched.
+- Results against `libgallium-25.3.6.so` sha256
+  `dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8`:
+  EGL_DRIVER `sm750hdmidrm`, DRM_NAME `sm750hdmidrm`, DRM_DESC "SM750G10
+  SiI9024A HDMI DRM shadow driver", PCI 126f:0750, GL_RENDERER "llvmpipe
+  (LLVM 21.1.8, 256 bits)", no DRM master before or after; ARGB8888 64x64
+  dmabuf imported by fd and all six samples matched, twice; XRGB8888 320x200
+  scanout resource exported with stride 1280, offset 0, modifier 0x0
+  (DRM_FORMAT_MOD_LINEAR), one plane, re-imported and read back. The
+  forced-failure import exits 9 after EGL error 0x3003.
+- `tests/check-mesa-gallium.sh` now requires the four probe files and, after
+  the always-software run, runs the screen, import, import-again and export
+  probes, greps their specific lines, and runs the import probe with
+  `SM750_PROBE_IMPORT_BREAK=1`, failing when it exits 0 or lacks the
+  `FORCED_FAILURE` line. `SM750_MESA_GALLIUM=1 WORKDIR=<build tree>
+  ./tests/check-mesa-gallium.sh --no-build` rc 0, RESULT: PASS; with
+  `SM750_PROBE_IMPORT_BREAK=1` in the environment the same command exits 1 at
+  `FAIL: probe dmabuf-import failed`.
+- Evidence: `docs/evidence/mesa-gallium/07-screen-from-kms.txt`,
+  `08-dmabuf-import.txt` (two runs), `09-dmabuf-export.txt`, each captured
+  from the run above with header, command, output and exit code.
+- Files: `tools/mesa-gallium/probe/probe_common.py`,
+  `tools/mesa-gallium/probe/screen-from-kms.py`,
+  `tools/mesa-gallium/probe/dmabuf-import.py`,
+  `tools/mesa-gallium/probe/dmabuf-export.py`,
+  `tests/check-mesa-gallium.sh`,
+  `docs/evidence/mesa-gallium/07-screen-from-kms.txt`,
+  `docs/evidence/mesa-gallium/08-dmabuf-import.txt`,
+  `docs/evidence/mesa-gallium/09-dmabuf-export.txt`, this entry.
+- Outcome: task T3 complete; committed and pushed, and
+  `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD`.

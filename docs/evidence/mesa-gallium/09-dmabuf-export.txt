@@ -1,0 +1,54 @@
+Evidence: T3 scanout resource exported by fd and re-imported through the rebuilt libgallium
+Date: 2026-12-02. Actor: gem-implementer subagent, plan 20261202-sm750-mesa-gallium, task T3.
+Probe: tools/mesa-gallium/probe/dmabuf-export.py (python 3, ctypes, no gbm headers)
+  libdrm dumb buffer 320x200 -> drmModeAddFB2(XRGB8888) registers the scanout resource
+  -> drmGetCap(DRM_CAP_ADDFB2_MODIFIERS) -> drmPrimeHandleToFD(DRM_CLOEXEC|DRM_RDWR)
+  -> report fourcc, stride, offset, modifier, plane count -> fill through the exported
+  fd -> eglCreateImageKHR re-import -> FBO readback of six samples -> drmModeRmFB.
+Library: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so
+  sha256 dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8
+Device: /dev/dri/card0, PCI 126f:0750, kernel 7.3.5-100.fc43.x86_64
+
+Command:
+  LD_LIBRARY_PATH=/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/egl:/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gbm:/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri \
+    python3 tools/mesa-gallium/probe/dmabuf-export.py --card /dev/dri/card0 \
+      --expect-driver sm750hdmidrm --expect-renderer llvmpipe
+
+Output:
+  pci id for fd 4: 126f:0750, driver (null)
+  pci id for fd 5: 126f:0750, driver (null)
+  EGL_VERSION: 1.5
+  GBM_BACKEND: drm
+  EGL_DRIVER: sm750hdmidrm
+  CARD: /dev/dri/card0 fd=4
+  DRM_IS_MASTER: 0
+  EGL_CONTEXT: current (surfaceless)
+  GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+  DUMB: 320x200 bpp=32 handle=1 pitch=1280 size=258048
+  FB: id=45 format=XRGB8888(0x34325258) 320x200 pitch=1280 planes=1
+  FB_MODIFIERS: kernel_support=0 (linear scanout only)
+  DMABUF_FD: 12 (DRM_CLOEXEC|DRM_RDWR)
+  EXPORT: fourcc=XRGB8888(0x34325258) stride=1280 offset=0 modifier=0x0 (DRM_FORMAT_MOD_LINEAR) planes=1
+  REIMPORT: eglCreateImageKHR accepted fd=12
+  SAMPLE: (0,0) got=(192, 0, 0, 255) want=(192, 0, 0, 255)
+  SAMPLE: (319,0) got=(192, 0, 189, 255) want=(192, 0, 189, 255)
+  SAMPLE: (0,199) got=(192, 227, 0, 255) want=(192, 227, 0, 255)
+  SAMPLE: (319,199) got=(192, 227, 189, 255) want=(192, 227, 189, 255)
+  SAMPLE: (160,100) got=(192, 244, 224, 255) want=(192, 244, 224, 255)
+  SAMPLE: (17,33) got=(192, 165, 51, 255) want=(192, 165, 51, 255)
+  READBACK: PASS (6 samples)
+  DRM_IS_MASTER_AFTER: 0
+  GL_ERROR: 0
+  GL_ERROR: 0
+  RESULT: PASS
+  exit 0
+
+Scope note:
+  The 320x200 minimum and the XRGB8888-only primary plane come from
+  src/sm750_drm.c:5510 (plane formats) and src/sm750_drm.c:5516 (mode_config
+  min_width/min_height); a 64x64 or ARGB8888 framebuffer is rejected by the kernel.
+  fb_modifiers_not_supported is set (src/sm750_drm.c:5519), which drmGetCap confirms,
+  so DRM_FORMAT_MOD_LINEAR (0x0) is the only modifier and the export reports it.
+  Registering the framebuffer needs no master and changes no CRTC; the framebuffer is
+  removed again with drmModeRmFB.  The re-import proves the exported fd is consumable
+  by the same libgallium screen, with the pixels read back.
