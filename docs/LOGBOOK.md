@@ -6270,3 +6270,27 @@ own cursor buffer. Evidence:
 transcripts; scratch `/mega/tmp/sm750/egl-probe/{minimal.py,partb.py}`. The
 next step is the deliverable shape for the owner's gallium-driver directive,
 with this retraction in hand.
+
+### 2026-12-02T12:10Z | gem-planner | plan for the SM750 Mesa gallium driver and its RPM
+
+- Action: wrote `docs/plan/20261202-sm750-mesa-gallium/plan.yaml` (plan_id
+  `20261202-sm750-mesa-gallium`, revision 1, complexity HIGH): a five-wave plan
+  whose wave 1 is a bounded go/no-go proof of how a gallium DRI module is built
+  from the pinned Mesa 25.3.6 tree and selected for `126f:0750` on card0, not
+  implementation. Recorded the planning-time correction that 0.6.20 source
+  already registers and programs the cursor plane
+  (`src/sm750_drm.c:5550-5583`, `:3650-3652`), so the 2026-12-01 zero
+  `PANEL_HWC_ADDRESS` read needs re-measurement rather than being called a
+  missing driver path. Stated that the driver is bought for a named
+  EGL/GBM screen over the SM750 resources, not for dmabuf import, which
+  `kms_swrast` already performs; the owner's choice is not re-litigated.
+- Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`,
+  `docs/LOGBOOK.md`.
+- Evidence: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml` (objective,
+  acceptance criteria 1-5, tldr with the four GO and four STOP criteria, tasks
+  T1-T6); task evidence paths are under `docs/evidence/mesa-gallium/` and are
+  not yet written, which is the point of wave 1.
+- Outcome: plan committed and pushed; wave 1 is T1 only. Owner-gated steps are
+  marked in T5: stopping plasmalogin, reloading `sm750hdmidrm`, restarting the
+  session and the measurement window are owner actions. No root action, no
+  module reload, no VT or seat change was performed.
