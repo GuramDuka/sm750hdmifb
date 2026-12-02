@@ -7577,3 +7577,60 @@ owner; committed and pushed to origin main.
   order T7 5 / T8 6 / T6 7) and an ASCII scan that found no non-ASCII byte.
 - Outcome: plan revision 10 committed and pushed; the seven in-flight repair
   files are deliberately left uncommitted for the packaging round.
+
+## 2026-12-02T19:55Z T7 repair round 2: $ORIGIN pins, rollback probe, cpio and ownership checks (gem-devops subagent)
+
+- Rebuilt the Mesa RPM from the `$ORIGIN` payload: `libgallium-sm750hdmifb-25.3.6.so`
+  `769eb87b...`, `libEGL_sm750hdmifb.so.0` `ada76664...`, `sm750hdmidrm_gbm.so`
+  `c72c0dc4...`, `05_sm750hdmifb-mesa.json` `2b9f2fe2...`. Two plain `rpmbuild -ba`
+  runs in fresh topdirs (no `--define`) produced the same artifacts:
+  `sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm`
+  `ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7`, 4903551 bytes,
+  and `sm750hdmifb-mesa-25.3.6-2.fc43.src.rpm` `0066f7bd...`. BUILDHOST
+  `reproducible.sm750`, pinned by `%global _buildhost` in the spec, so the digest
+  needs no caller define.
+- Refreshed every pin to that pair: `packaging/sm750hdmifb-mesa.spec:51`
+  (`stack_libgallium_sha256 769eb87b...`), `packaging/sm750-mesa.sh:50`
+  (`RPM_SHA256=ded81177...`), `docs/PACKAGING-RPM.md:853-854` digest block,
+  `docs/ROOT-ACTIONS.md:62` row 19 and `:2726` section 3.21, and
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`. The helper is 6892 B, sha256
+  `0de8e65983caf019d2d522d5b92a77c78124d6cad41a17ebd9d47a187860c681`.
+- Corrected the spec and `tests/check-mesa-rpm.sh` RUNPATH assertion from the
+  build shim `/mega/tmp/sm750/mesa-gallium/pkgshim` to exactly `[$ORIGIN]`, and
+  added the install-checklist `readelf -d` assertion in `docs/PACKAGING-RPM.md`
+  section 11; measured on the packaged payload, all three private images print
+  `Library runpath: [$ORIGIN]`. No `/mega/tmp/sm750` permission mitigation.
+- Replaced the nonexistent `gbm-probe`/`egl-probe` rollback commands with the
+  measured probe (F1); run as written it exits 0 and its stdout contains
+  `GBM_BACKEND: drm`, `GBM_BACKEND_OBJECTS: /usr/lib64/gbm/dri_gbm.so`,
+  `EGL_DRIVER: kms_swrast`, `RESULT: PASS`, which the pass block checks with
+  `grep -qx`.
+- Reason per changed check: (A) `tests/check-rpm-dkms.sh:583` piped `rpm2cpio`
+  into `cpio`, so an early exit aborted the gate at rc=141; it now stages
+  `$work/tools-payload.cpio` and checks each step (three consecutive runs exit
+  0). (B) `tests/check-mesa-rpm.sh` ownership arm read `rpm -qf` with `|| true`,
+  which made the pre-install loop vacuous; it now lists owners from
+  `rpm -qa --filesbypkg` and fails on a foreign owner (F2). (C) the libgallium
+  RUNPATH assertion now requires `[$ORIGIN]`, because the measured bytes carry
+  it. (D) `docs/PACKAGING-RPM.md:740` and the ownership passage name
+  `nvidia-driver-libs-580.196.07-1.fc42.x86_64` as the owner of
+  `/usr/lib64/gbm` and state that adding uniquely named files there is legal
+  (F3; this corrects the "`/usr/lib64/gbm` itself is unowned" clause of the
+  2026-12-02T19:02Z entry at `docs/LOGBOOK.md:7353-7357`). (E) the blast-radius
+  claim in `packaging/sm750-mesa.sh` and `docs/PACKAGING-RPM.md` now names the
+  three exact Mesa pins and the automatic ELF dependencies that `dnf install`
+  can also transact (F4). Every changed check names its reason and the evidence
+  path `docs/evidence/mesa-gallium/19-package-gbm.txt` in its own comment or
+  REASONS block and in that transcript.
+- Files: `packaging/sm750hdmifb-mesa.spec`, `packaging/sm750-mesa.sh`,
+  `tests/check-mesa-rpm.sh`, `tests/check-rpm-dkms.sh`,
+  `docs/PACKAGING-RPM.md`, `docs/ROOT-ACTIONS.md`,
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`, `docs/LOGBOOK.md`.
+- Checks: make check exit 0 (18 commands, `sm750-smi` 27 fields/16 fixtures/9
+  planted controls); `tests/check-whitespace.sh` exit 0 (18 pinned files,
+  working tree clean); `tests/check-mesa-rpm.sh` exit 0 (PASS line);
+  `tests/check-rpm-dkms.sh` exit 0; `./tests/audit-release.sh` exit 0;
+  `dkms status` shows `sm750hdmifb/0.6.20` installed for 7.2.15-100, 7.3.3-100,
+  7.3.4-100 and 7.3.5-100.
+- Outcome: T7 repair round 2 committed and pushed; the pinned RPM is
+  `ded81177...` (4903551 bytes) built from the `$ORIGIN` payload.

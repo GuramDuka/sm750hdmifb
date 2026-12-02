@@ -13,14 +13,17 @@
 # own argv: three fixed subcommands and nothing else. It takes no path, no
 # version and no package name from the caller. It installs exactly one artifact,
 # the reproducible RPM that tests/check-mesa-rpm.sh builds at the fixed path
-# below, and only after its sha256 matches the value pinned in this file. The
-# blast radius is therefore "install or remove this one package", not "install
-# an RPM as root".
+# below, and only after its sha256 matches the value pinned in this file.
 #
-# The artifact is reproducible (docs/PACKAGING-RPM.md section 11: two builds,
-# identical RPM and SRPM sha256), so a rebuild of the same inputs produces the
-# same bytes and the same pin. A Mesa update changes the pin together with the
-# spec version; that is a reviewed change to this file, not a runtime choice.
+# The blast radius is this package plus what dnf resolves for it: the three
+# exact Mesa pins and the automatic ELF dependencies (libLLVM.so.21.1,
+# libdrm.so.2, libgbm.so.1, ...). It is not "install an RPM as root".
+#
+# The artifact is reproducible (docs/PACKAGING-RPM.md section 11: two plain
+# rpmbuild runs, identical RPM and SRPM sha256), so a rebuild of the same inputs
+# produces the same bytes and the same pin. A Mesa update changes the pin
+# together with the spec version; that is a reviewed change to this file, not a
+# runtime choice.
 #
 # TOCTOU: the artifact lives in a user-owned tree, so it is copied into a
 # root-only temporary directory, the copy is hashed, and the copy is what dnf
@@ -44,7 +47,7 @@ VERSION=25.3.6
 RELEASE=2.fc43
 ARCH=x86_64
 RPM_PATH=/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/$ARCH/$PACKAGE-$VERSION-$RELEASE.$ARCH.rpm
-RPM_SHA256=d551cc485e52cbf796fe4de674b1ed9fab9049ac11de8d38e9f81bf681126d76
+RPM_SHA256=ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7
 
 usage() {
 	cat >&2 <<'EOF'

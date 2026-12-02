@@ -148,9 +148,22 @@ cat <<'REASONS'
 - ownership check: narrowed from "every payload path lies under the prefix" to
   "no payload path is owned by another package", because the measured paths are
   inside shared directories and a file conflict, not a location, is the risk.
+  `/usr/lib64/gbm` itself is owned by nvidia-driver-libs-580.196.07-1.fc42;
+  adding uniquely named files to another package's directory is legal rpm
+  behaviour, so the payload paths are the check. All four are absent before
+  installation, where rpm -qf cannot answer, so the check reads
+  `rpm -qa --filesbypkg` and fails on a foreign owner, then confirms any path
+  that does exist with rpm -qf. Reason: absence must not read as success.
+  Evidence: this transcript, the ownership lines below, measured pre-install.
 - desktop dlopen check: kept, but against the private libEGL at its measured
   path; the payload's RUNPATH resolves the private libgallium, so no
   environment variable is needed for the check either.
+- rpmbuild invocation: the caller-only --define "_buildhost
+  reproducible.sm750" is removed; packaging/sm750hdmifb-mesa.spec pins the
+  value with %global _buildhost, so a plain rpmbuild reproduces the helper
+  digest instead of shipping the build host name (725bd213..., 4903550 bytes
+  on deneb). Reason: the pin must not depend on a define only this test
+  passes. Evidence: this transcript, the build 1/2 sha256 lines below.
 REASONS
 
 # Build once into $1; echoes the RPM and SRPM sha256 as "rpm srpm".
@@ -172,7 +185,6 @@ build_once() {
 	SOURCE_DATE_EPOCH=$source_date_epoch TMPDIR=$work/tmp \
 		rpmbuild -ba \
 		--define "_topdir $topdir" \
-		--define "_buildhost reproducible.sm750" \
 		"$topdir/SPECS/sm750hdmifb-mesa.spec" \
 		>"$topdir/rpmbuild.log" 2>&1 || {
 		cat "$topdir/rpmbuild.log" >&2
@@ -396,17 +408,17 @@ done
 grep -F "Shared library: [libgbm.so.1]" "$work/readelf-egl.txt" >/dev/null ||
 	fail "the private libEGL does not link the distribution libgbm.so.1"
 
-# libgallium itself was linked by the Mesa build and carries that build's shim
-# directory in RUNPATH. The four sha256 pins above require the bytes unchanged,
-# so the spec ignores exactly check-rpaths bit 0x0002 (docs/PACKAGING-RPM.md
-# section 11); assert the value so a rebuild that moves the shim is visible.
+# libgallium itself carries RUNPATH [$ORIGIN], like the backend and the private
+# libEGL. The four sha256 pins above require the bytes unchanged, so the spec
+# ignores exactly check-rpaths bit 0x0002 (docs/PACKAGING-RPM.md section 11);
+# assert the value so a rebuild that changes the path is visible.
 readelf -d "$payload/usr/lib64/gbm/libgallium-sm750hdmifb-$version.so" \
 	>"$work/readelf-gallium.txt"
 gallium_runpath=$(sed -n 's/.*Library runpath: \[\(.*\)\]$/\1/p' \
 	"$work/readelf-gallium.txt")
-[ "$gallium_runpath" = /mega/tmp/sm750/mesa-gallium/pkgshim ] ||
-	fail "the libgallium RUNPATH is '$gallium_runpath', not the measured build shim /mega/tmp/sm750/mesa-gallium/pkgshim"
-printf 'libgallium: RUNPATH %s (baked by the Mesa build, kept because the sha256 is pinned)\n' \
+[ "$gallium_runpath" = '$ORIGIN' ] ||
+	fail "the libgallium RUNPATH is '$gallium_runpath', not the measured \$ORIGIN"
+printf 'libgallium: RUNPATH %s (set by the Mesa build, kept because the sha256 is pinned)\n' \
 	"$gallium_runpath"
 
 # The vendor json is content, not just bytes: it must parse, declare the glvnd
@@ -455,13 +467,26 @@ PY
 
 # Footprint on the host: no payload path may be owned by another package, and
 # the stock gbm backend, vendor files and 50_mesa.json must be untouched.
+# rpm -qf cannot answer for a path that is not installed, and all four payload
+# paths are absent before this package is installed, so the authoritative arm
+# reads the installed file lists; the rpm -qf arm then confirms what exists.
+filesbypkg=$work/rpm-filesbypkg.txt
+LC_ALL=C rpm -qa --filesbypkg >"$filesbypkg" ||
+	fail "rpm -qa --filesbypkg failed"
 for path in "$backend" "$libgallium" "$libegl" "$vendor_json"; do
-	owner=$(rpm -qf "$path" 2>/dev/null || true)
-	case $owner in
-	'') ;;
-	sm750hdmifb-mesa-*) ;;
-	*) fail "$path is owned by '$owner'; the package may not take it over" ;;
-	esac
+	owners=$(awk -v p="$path" '$2 == p { print $1 }' "$filesbypkg" |
+		LC_ALL=C sort -u)
+	foreign=$(printf '%s\n' "$owners" | grep -v '^sm750hdmifb-mesa-' || true)
+	[ -z "$foreign" ] ||
+		fail "$path is owned by '$foreign'; the package may not take it over"
+	if [ -e "$path" ]; then
+		owner=$(rpm -qf "$path" 2>/dev/null) ||
+			fail "rpm -qf $path failed although the path exists"
+		case $owner in
+		sm750hdmifb-mesa-*) ;;
+		*) fail "$path exists and is owned by '$owner'" ;;
+		esac
+	fi
 done
 [ "$(sha256sum /usr/share/glvnd/egl_vendor.d/50_mesa.json | cut -d' ' -f1)" = \
 	cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369 ] ||
@@ -474,7 +499,7 @@ fi
 for stock in "$libdir/dri_gbm.so" "$libdir/nvidia-drm_gbm.so"; do
 	[ -e "$stock" ] || fail "the stock gbm file $stock disappeared"
 done
-printf 'ownership clean; stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged\n'
+printf 'ownership clean: no payload path owned by another package (rpm -qa --filesbypkg, pre-install); stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged\n'
 
 # The spec's %files block is exactly the four paths and nothing else.
 files_block=$(sed -n '/^%files$/,/^%changelog$/p' "$spec" | sed '1d;$d')

@@ -48,7 +48,7 @@ Source4:        05_sm750hdmifb-mesa.json
 Source5:        sm750hdmifb-mesa.README
 
 %global backend_sha256 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c
-%global stack_libgallium_sha256 ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+%global stack_libgallium_sha256 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
 %global stack_libegl_sha256 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
 %global vendor_json_sha256 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77
 
@@ -56,6 +56,11 @@ Source5:        sm750hdmifb-mesa.README
 # reproducibility check exports SOURCE_DATE_EPOCH with the same number.
 %global source_date_epoch 1764547200
 %global use_source_date_epoch_as_buildtime 1
+# The RPM header records BUILDHOST, which defaults to the build machine's
+# hostname; a plain rpmbuild would then ship a host-dependent digest (measured
+# with the value unpinned on deneb: 725bd213..., 4903550 bytes). Pin it in the
+# spec, so a plain rpmbuild is reproducible and no caller passes --define.
+%global _buildhost reproducible.sm750
 
 # The package installs prebuilt ELF binaries whose bytes must stay identical to
 # the measured build. The distribution post-install hooks would strip them and
@@ -64,13 +69,13 @@ Source5:        sm750hdmifb-mesa.README
 %global __os_install_post %{nil}
 %global debug_package %{nil}
 
-# The measured libgallium carries a RUNPATH to the Mesa build shim
-# (/mega/tmp/sm750/mesa-gallium/pkgshim) that the Mesa build baked in. The four
-# sha256 pins require those bytes unchanged, and the distribution rpath QA
-# rejects a non-absolute RUNPATH as invalid (bit 0x0002). Ignore exactly that
-# bit, keep the buildroot check, and note the value in
+# The measured payload carries RUNPATH [$ORIGIN]: the Mesa build patched the
+# private libraries and the gbm backend to resolve each other from the install
+# directory. The four sha256 pins require those bytes unchanged, and the
+# distribution rpath QA rejects a non-absolute RUNPATH as invalid (bit 0x0002).
+# Ignore exactly that bit, keep the buildroot check, and note the value in
 # docs/PACKAGING-RPM.md section 11; tests/check-mesa-rpm.sh asserts it so a
-# rebuild that changes the shim path is visible.
+# rebuild that changes the path is visible.
 %global __arch_install_post [ "%{buildarch}" = "noarch" ] || QA_CHECK_RPATHS=1 ; case "${QA_CHECK_RPATHS:-}" in [1yY]*) QA_RPATHS=0x0002 /usr/lib/rpm/check-rpaths ;; esac ; /usr/lib/rpm/check-buildroot
 
 # The two library SONAMEs are private to this stack (libgallium-sm750hdmifb and

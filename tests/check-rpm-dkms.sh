@@ -578,10 +578,16 @@ if rpm -qpl "$tools_rpm" | grep -Eq '^/(usr/src|etc|usr/lib/sm750hdmifb|usr/shar
 	fail "$tools_name must not carry module payload"
 fi
 # A packaged binary that cannot run is not a deliverable: exec the payload copy.
+# cpio stops at the trailer while rpm2cpio is still writing padding, so the pipe
+# reports SIGPIPE (141) under pipefail and aborts the gate before the DKMS
+# sandbox and posttrans checks. Stage the archive and assert both steps.
 tools_payload=$work/tools-payload
 rm -rf -- "$tools_payload"
 mkdir -p "$tools_payload"
-(cd "$tools_payload" && rpm2cpio "$tools_rpm" | cpio -idm --quiet)
+rpm2cpio "$tools_rpm" >"$work/tools-payload.cpio" ||
+	fail "rpm2cpio failed for $tools_rpm"
+(cd "$tools_payload" && cpio -idm --quiet <"$work/tools-payload.cpio") ||
+	fail "cpio extraction of $tools_rpm failed"
 [ -x "$tools_payload/usr/bin/sm750-smi" ] ||
 	fail "the packaged sm750-smi is not executable"
 "$tools_payload/usr/bin/sm750-smi" --list-fields >"$work/tools-fields.txt" ||
