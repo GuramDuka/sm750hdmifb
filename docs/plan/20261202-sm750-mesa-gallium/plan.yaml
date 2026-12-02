@@ -54,6 +54,19 @@ risk_signals:
   - kwin_env_delivery
 status: "approved"
 tldr: |
+  Revision 6 records state and decisions only: the three 2026-12-02 owner
+  decisions (route A by kernel driver name, packaging route (ii) under
+  /usr/lib64/sm750hdmifb-mesa with mode B needing LD_LIBRARY_PATH for gbm, and
+  the logbook-exclusion decision implemented at d82ea36), the wave-3 completions
+  (T3 2dc90438 plus the forced-failure transcript at 1108408, T4 f13e92ce, and
+  the post-gate repairs 5f06de18, 3037ec73, 5ff36e15, 3472604, d82ea36 recorded
+  as repairs not tasks), and the wave-3 gate exhaustion after two failed
+  attempts. The blocking finding was the stale RPM pin at
+  packaging/sm750-mesa.sh:47, fixed at 3472604 and guarded by
+  tests/check-mesa-rpm.sh:143-151; independent acceptance of the whole tree
+  remains in T6 and no third gate attempt is made. T5 stays pending and
+  owner-gated with its criteria untouched; T6 still depends on T1..T5.
+
   Revision 5 repairs the wave-3 gate findings without touching an acceptance
   threshold: T2/T3/T4 are recorded completed (20f4749 corrected by 5f06de18,
   2dc90438, f13e92ce), the baseline acceptance block names the SM750 descriptor
@@ -144,7 +157,7 @@ tldr: |
   session, and wave 2 does not start.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 5
+revision: 6
 replan_count: 3
 planner_revision_used: true
 
@@ -168,6 +181,11 @@ decisions:
   - "Correction, 2026-12-02 (W3-repair-plan): the staging_timing parameter is root-only (sysfs file 0644 root:root) and no sm750-param helper is installed (docs/ROOT-ACTIONS.md row 16 is still proposed), so T5 names the owner as the only writer and drops the agent printf step; if no owner path exists the measurement stops instead of being synthesised."
   - "Correction, 2026-12-02 (W3-repair-plan): no exact sm750hdmifb-mesa install command and no docs/ROOT-ACTIONS.md row for it exist yet (tools/sm750-pkg.sh installs only the DKMS and tools pair), so T5 requires both to be supplied by the packaging owner before the owner-gated install; the planner does not invent the command text."
   - "Correction, 2026-12-02 (W3-repair-plan): AC4 and its thresholds are unchanged; T5 records the cursor-plane update time as the field added in the repair because the code task's staging-bench field name is not yet fixed."
+  - "Owner decision, 2026-12-02: route A - the SM750 descriptor lives inside libgallium and is selected by stock glvnd EGL by kernel driver name; no per-driver file and no 3D. Rationale: the wave-1 measurement showed EGL/GBM never dlopens a per-driver <name>_dri.so, so the kernel-name selector over a rebuilt libgallium is the only working rootless path."
+  - "Owner decision, 2026-12-02: packaging route (ii) - a rebuilt libgallium stack plus a glvnd vendor json under /usr/lib64/sm750hdmifb-mesa, no Fedora-owned file replaced. Mode B is documented as needing LD_LIBRARY_PATH for gbm, because the gbm backend reaches the vendor library only through LD_LIBRARY_PATH while glvnd EGL uses the vendor json. Rationale: route (i) would conflict with mesa-libgallium."
+  - "Owner decision, 2026-12-02 (decision 1): docs/LOGBOOK.md is development-only and excluded from the released source archive; the append-only rule is untouched (the file stays in git with every entry, it only stops being packaged) and the release check keeps its meaning. Implemented at d82ea36775bbce2e0c00569cf43fc687800e21af: build-package.sh:200 handles a file entry with an exact-path --exclude, packaging/source-excludes.sh:23 names docs/LOGBOOK.md, and the archive went from 186 to 185 members."
+  - "Wave-3 quality gate, 2026-12-02: two attempts, both failed; the gate is exhausted and no third attempt is made. Attempt 2's code verdict was blocking on a stale RPM pin: packaging/sm750-mesa.sh:47 pinned 560f1c48 while HEAD built df623438; fixed at 3472604aaf46c20cf2dcef9c863f9e2fd9f981dd and guarded by tests/check-mesa-rpm.sh:143-151. Attempt 2's integration verdict was a warning with no blockers. Independent acceptance of the whole tree remains in T6."
+  - "Wave-3 post-gate repairs, 2026-12-02, recorded as repairs not new tasks: 5f06de185dc9cd2b61c82675b10734145e83cdb1 (T2 wave-2 overlay findings), 3037ec7306f7af4a6c735bd6aee8c4c10c115f8e (cursor-plane update time), 5ff36e15020d107544f553180072bc5e1dd1765a (fixed root-only RPM staging directory), 3472604aaf46c20cf2dcef9c863f9e2fd9f981dd (RPM pin rebuilt from the repaired tree) and d82ea36775bbce2e0c00569cf43fc687800e21af (logbook exclusion). None adds a task or changes an acceptance threshold."
 
 assumptions:
   - "The Mesa 25.3.6 source is the Fedora SRPM /mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm; the tree is MIT AND BSD-3-Clause AND SGI-B-2.0 (T1, G7); T2 writes the attribution row for all three."
@@ -211,6 +229,7 @@ planning_context:
     - "Critic verdict 2 needs_replan (revision 2): AC4's after threshold was not stated in measured units and a zero-line window was not a pass; G6 kept an 'or' and did not require a measured A/B; the fallback chain ignored zink and treated kms_swrast as the immediate fallback; T5 did not state the arm order or require both renderer strings; G2 assumed a host install in wave 1; G4 accepted a single frame without a pointer-driven present; S1 was conditional."
     - "Review gate exhausted after two blocking attempts (maximum two); revision 3 and revision 4 proceed without a third critic; T6 remains the independent acceptance review."
     - "Wave-1 execution finding (T1, 68cdc90): the per-driver <name>_dri.so model is false; selection is a rebuilt libgallium reached through LD_LIBRARY_PATH; driver identity is EGL_MESA_query_driver, not a file or GL_RENDERER. Revisions 1-3 criteria that named a driver file are invalidated by measurement."
+    - "Wave-3 quality gate, 2026-12-02: two attempts, both failed; exhausted with no third attempt. Attempt 2's code verdict was blocking on the stale RPM pin (packaging/sm750-mesa.sh:47 pinned 560f1c48 while HEAD built df623438); fixed at 3472604 and guarded by tests/check-mesa-rpm.sh:143-151. Attempt 2's integration verdict was a warning with no blockers. T6 carries independent acceptance of the whole tree."
   baseline: null
   current_plan: null
 
@@ -270,7 +289,7 @@ tasks:
       - "Verify the wave wrote only docs/evidence/mesa-gallium/ and /mega/tmp/sm750/ scratch plus one append-only docs/LOGBOOK.md entry, and that git ls-remote origin refs/heads/main equalled git rev-parse HEAD at commit 68cdc90."
     handoff:
       constraints:
-        - "Completed in commit 68cdc90; see docs/evidence/mesa-gallium/STOP-GO.md. No per-driver DRI file exists; the wave-1 selector is LD_LIBRARY_PATH over the rebuilt libgallium."
+        - "Completed in commit 68cdc9063eb0e07cd8368c9d1c336c0840520f5c; see docs/evidence/mesa-gallium/STOP-GO.md. No per-driver DRI file exists; the wave-1 selector is LD_LIBRARY_PATH over the rebuilt libgallium."
         - "Licence facts recorded (MIT AND BSD-3-Clause AND SGI-B-2.0, no blob); the attribution row in docs/PROVENANCE.md is T2."
       relevant_context:
         - "/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6/src/loader/loader.c:777-785"
@@ -331,7 +350,7 @@ tasks:
       - "Verify tests/check-mesa-gallium.sh runs the three probes and exits non-zero when the import probe is forced to fail."
     handoff:
       constraints:
-        - "Completed in commit 2dc90438e5c4faa9feaa1eb4bc21ed735df6aaaf (docs/LOGBOOK.md:6634); evidence docs/evidence/mesa-gallium/07-screen-from-kms.txt, 08-dmabuf-import.txt and 09-dmabuf-export.txt."
+        - "Completed in commit 2dc90438e5c4faa9feaa1eb4bc21ed735df6aaaf (docs/LOGBOOK.md:6634); the committed forced-failure transcript (exit 9, FORCED_FAILURE) landed at 11084085997bb960652f904cd4ce0a46f41a8c8b in docs/evidence/mesa-gallium/08-dmabuf-import.txt; evidence docs/evidence/mesa-gallium/07-screen-from-kms.txt, 08-dmabuf-import.txt and 09-dmabuf-export.txt."
         - "Owns tools/mesa-gallium/probe/ and docs/evidence/mesa-gallium/07-09 only. Probes run against the rebuilt libgallium through LD_LIBRARY_PATH and produce their dmabuf with libdrm dumb buffers plus drmPrimeHandleToFD, so gbm headers are not required."
         - "Probes open card0 without taking DRM master; any step that needs master is skipped with an explicit note, not forced."
         - "Do not modify src/, mesa/driver/, mesa/winsys/ or packaging/; do not disturb plasmalogin."
@@ -363,7 +382,7 @@ tasks:
       - "Verify ./tests/audit-release.sh exits 0 with mesa/ in the source archive and no development-only path, and the source-excludes decision is recorded in docs/PACKAGING-RPM.md."
     handoff:
       constraints:
-        - "Completed in commit f13e92ce05df31efa36f2c0d86728d02569b6f5a (docs/LOGBOOK.md:6713); evidence docs/evidence/mesa-gallium/10-rpmbuild.txt and 10-dkms-matrix.txt."
+        - "Completed in commit f13e92ce05df31efa36f2c0d86728d02569b6f5a (docs/LOGBOOK.md:6713); post-gate repairs 5f06de18, 3037ec73, 5ff36e15, 3472604 and d82ea36 are recorded as repairs, not new tasks; evidence docs/evidence/mesa-gallium/10-rpmbuild.txt and 10-dkms-matrix.txt."
         - "Owns packaging/sm750hdmifb-mesa.spec, packaging/source-excludes.sh, build-package.sh, docs/PACKAGING-RPM.md, tests/check-mesa-rpm.sh and docs/evidence/mesa-gallium/10."
         - "Root install on the host is not part of this task: T5 performs it owner-gated. Here only rootless rpmbuild and rpm2cpio or rpmroot inspection run."
         - "Keep the DKMS spec noarch and its file set unchanged except for a source-archive inclusion decision recorded in docs/PACKAGING-RPM.md; never weaken an existing gate to make the new one pass."

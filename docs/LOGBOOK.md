@@ -6916,3 +6916,39 @@ Checks: make check exit 0; ./tests/audit-release.sh exit 0, "Release audit
 passed", and the content scan at tests/audit-release.sh:167-170 no longer
 matches (/home/coder/... was only in the logbook); tests/check-mesa-rpm.sh
 exit 0. No root action, no host install, no VT/seat/card access.
+
+### 2026-12-02T13:17:57Z | gem-planner (subagent) | plan revision 6: wave-3 state, decisions and gate exhaustion
+
+Revision 6 of docs/plan/20261202-sm750-mesa-gallium/plan.yaml records state and
+decisions only; scope, task numbering, acceptance criteria text and thresholds
+are unchanged.
+
+Three owner decisions, 2026-12-02: (a) route A - the SM750 descriptor lives
+inside libgallium and is selected by stock glvnd EGL by kernel driver name; no
+per-driver file, no 3D. (b) packaging route (ii) - rebuilt libgallium stack plus
+a glvnd vendor json under /usr/lib64/sm750hdmifb-mesa, no Fedora-owned file
+replaced; mode B is documented as needing LD_LIBRARY_PATH for gbm because the gbm
+backend does not read the vendor json. (c) decision 1 - docs/LOGBOOK.md is
+development-only and excluded from the released source archive; the append-only
+rule is untouched and the release check keeps its meaning, implemented at d82ea36
+with build-package.sh:200 handling a file entry and packaging/source-excludes.sh:23
+naming the file, the archive going from 186 to 185 members.
+
+Wave-3 state: T3 completed at 2dc90438 with the screen/dmabuf/export probes and
+evidence 07-09 plus the committed forced-failure transcript (exit 9,
+FORCED_FAILURE) at 1108408 in docs/evidence/mesa-gallium/08-dmabuf-import.txt;
+T4 completed at f13e92ce with the mesa RPM, two identical builds, the DKMS matrix
+and evidence 10; post-gate repairs 5f06de18, 3037ec73, 5ff36e15, 3472604 and
+d82ea36 are recorded as repairs, not new tasks.
+
+Wave-3 quality gate: two attempts, both failed; the gate is exhausted with no
+third attempt. Attempt 2 code verdict was blocking on the stale RPM pin in
+packaging/sm750-mesa.sh:47 (pinned 560f1c48 while HEAD built df623438), now fixed
+at 3472604 and guarded by tests/check-mesa-rpm.sh:143-151; attempt 2 integration
+verdict was a warning with no blockers. Independent acceptance of the whole tree
+remains in T6. T5 stays pending and owner-gated with its criteria untouched; T6
+still depends on T1..T5.
+
+Checks: python3 yaml parse OK, revision 6, 6 tasks, T1-T4 completed with full
+SHAs, acceptance criteria block text unchanged, no non-ASCII. Commit covers
+docs/plan/ and docs/LOGBOOK.md only.
