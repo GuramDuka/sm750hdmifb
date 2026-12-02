@@ -6323,3 +6323,22 @@ with this retraction in hand.
 - Evidence: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`.
 - Outcome: no task has run; wave 1 (T1) is ready for approval. No root action,
   no module install, no VT, seat or session change was performed.
+
+### 2026-12-02T09:26Z | gem-implementer | whitespace fix for the 66 transcript (FIX-66-whitespace)
+
+- Action: corrects the 2026-12-02T09:20Z gem-planner entry, which recorded
+  `make check` failing on `docs/evidence/runtime/66-egl-dmabuf-import.txt:77`.
+  That file, added by 21b4ae9, carried one trailing space on line 77
+  (`p=egl.eglGetProcAddress(b"eglGetDisplayDriverName"); `), so the whitespace
+  gate rejected it. Removed only that trailing space; no other byte of the
+  transcript changed, so probes, outputs and line structure are intact.
+- Files: `docs/evidence/runtime/66-egl-dmabuf-import.txt` (line 77 only),
+  `docs/LOGBOOK.md`.
+- Verification: `tests/check-whitespace.sh` passes (18 pinned files, working
+  tree clean); `make check` exits 0; `tests/audit-release.sh` passes
+  (dist/RELEASE-AUDIT.txt). No check, test, recipe or baseline file changed:
+  `git diff --stat` names only the transcript and this logbook, and the
+  transcript diff is one line.
+- Evidence: `docs/evidence/runtime/66-egl-dmabuf-import.txt:77`.
+- Outcome: `make check` is green again without weakening a check. No root
+  action, no module reload, no VT or seat change was performed.

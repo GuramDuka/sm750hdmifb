@@ -74,7 +74,7 @@ dpy=egl.eglGetPlatformDisplay(PID,P(dev),None)
 n=I();v=I()
 print("eglInitialize:",egl.eglInitialize(P(dpy),ctypes.byref(n),ctypes.byref(v)))
 # query driver name (EGL_MESA_query_driver)
-p=egl.eglGetProcAddress(b"eglGetDisplayDriverName"); 
+p=egl.eglGetProcAddress(b"eglGetDisplayDriverName");
 if p:
     fn=ctypes.CFUNCTYPE(ctypes.c_char_p,P)(p); print("driver name:",fn(P(dpy)))
 egl.eglBindAPI(0x30A2)  # EGL_OPENGL_API
