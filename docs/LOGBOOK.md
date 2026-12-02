@@ -6712,3 +6712,14 @@ with this retraction in hand.
   `06-posttrans-missing-headers.log` (regenerated at 0.6.20), this entry.
 - Outcome: task T4 complete; committed and pushed, and
   `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD`.
+### 2026-12-02T12:07Z | gem-planner | W3-repair-plan: wave-3 gate repairs to the sm750 Mesa gallium plan
+
+- Corrects: the wave-3 gate attempt 1 blocked on two defects in docs/plan/20261202-sm750-mesa-gallium/plan.yaml. T2, T3 and T4 still read status pending although docs/LOGBOOK.md:6520, :6634 and :6713 record them complete, and the baseline acceptance block still named the after arm sm750hdmidrm_dri.so, contradicting the wave-1 decisions at plan.yaml:152 and :155 and the T1 evidence 02-loader-selection.txt.
+- Change 1: T2, T3 and T4 set to completed with their commits - T2 20f47494ca867210fe0134bf6f7e6d23af06b2a5, corrected by 5f06de185dc9cd2b61c82675b10734145e83cdb1; T3 2dc90438e5c4faa9feaa1eb4bc21ed735df6aaaf; T4 f13e92ce05df31efa36f2c0d86728d02569b6f5a - and their evidence paths. T5 stays pending on the completed T3 and T4; T6 stays pending on T5.
+- Change 2: the baseline block after arm now reads rebuilt libgallium with the SM750 descriptor, EGL_MESA_query_driver reporting it, and its per-file DRI driver module wording is restated as libgallium-25.3.6.so and the rebuilt libgallium stack. No other acceptance claim names a driver file; no threshold changed.
+- Change 3: T5 names the owner as the only staging_timing writer (sysfs file 0644 root:root, no sm750-param helper installed, docs/ROOT-ACTIONS.md row 16 still proposed) and requires the exact sm750hdmifb-mesa install command plus its dated ROOT-ACTIONS row as a gem-devops prerequisite before the owner-gated install. No command text or ROOT-ACTIONS row was authored here.
+- Change 4: T5 records the cursor-plane update time as the field added in the repair because the code task staging-bench field name is not yet fixed. AC4 thresholds are unchanged: zero staging-bench lines pass, or at most 64 rows and 16384 dma_bytes per step.
+- Validation: python3 yaml.safe_load rc 0, revision 5, six tasks, T1-T4 completed and T5/T6 pending; grep of both acceptance blocks finds 0 _dri.so matches and no DRI driver module wording; whole-file _dri.so hits are historical or negative statements only.
+- Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, this entry.
+- Evidence: docs/plan/20261202-sm750-mesa-gallium/plan.yaml; docs/LOGBOOK.md:6520, :6634, :6713; docs/evidence/mesa-gallium/05-driver-build.txt, 06-select-card0.txt, 07-screen-from-kms.txt, 08-dmabuf-import.txt, 09-dmabuf-export.txt, 10-rpmbuild.txt, 10-dkms-matrix.txt.
+- Outcome: plan defects corrected, committed and pushed; git ls-remote origin refs/heads/main equals git rev-parse HEAD. No card1, plasmalogin, VT or seat state touched; no root action. The working tree already had a modified AGENTS.md before this work; it is not touched or committed.

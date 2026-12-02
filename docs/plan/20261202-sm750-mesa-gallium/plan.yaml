@@ -54,6 +54,13 @@ risk_signals:
   - kwin_env_delivery
 status: "approved"
 tldr: |
+  Revision 5 repairs the wave-3 gate findings without touching an acceptance
+  threshold: T2/T3/T4 are recorded completed (20f4749 corrected by 5f06de18,
+  2dc90438, f13e92ce), the baseline acceptance block names the SM750 descriptor
+  instead of a driver file, and T5 names the owner as the staging_timing writer
+  and requires the packaging owner's exact install command and ROOT-ACTIONS row
+  before any install.
+
   Revision 4 replans after wave 1 (T1, commit 68cdc90). T1 killed the central
   assumption: Mesa 25.3.6 never dlopens a per-driver <name>_dri.so for EGL/GBM.
   loader.c:777-785 derives the kernel driver name, pipe_loader_drm.c:95-101 maps
@@ -82,7 +89,8 @@ tldr: |
   G7 licence: the tree is MIT AND BSD-3-Clause AND SGI-B-2.0; the product has no
   vendor blob.
 
-  Wave 1 is done; wave 2 is not started. The gate list keeps its shape, with G2
+  Waves 1-3 are done; wave 4 (T5, the owner-gated hardware measurement) is not
+  started. The gate list keeps its shape, with G2
   and G3 restated for a library-based selector and G6 tied to the descriptor and
   the owner session:
   G1 build model: the named cold command pair builds the library in at most 20
@@ -136,7 +144,7 @@ tldr: |
   session, and wave 2 does not start.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 4
+revision: 5
 replan_count: 3
 planner_revision_used: true
 
@@ -155,6 +163,11 @@ decisions:
   - "make check has 18 recipe commands - Makefile:32-51 holds exactly 18 recipe commands (docs/AUDIT.md:23, docs/TEST-STRATEGY.md:85) - not 17; the count is now asserted by tests/check-drm-module.sh (added in commit 5f06de185dc9cd2b61c82675b10734145e83cdb1), and the new gate is opt-in."
   - "Hardware install, session restart and measurement are owner-gated; plasmalogin owns card0, so the owner stops it and no agent touches seat, VT or another uid."
   - "Every task appends one docs/LOGBOOK.md entry, commits only owned paths, pushes origin main and verifies git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+  - "Correction, 2026-12-02 (W3-repair-plan, wave-3 gate attempt 1): T2, T3 and T4 are completed, not pending - T2 20f47494ca867210fe0134bf6f7e6d23af06b2a5 corrected by 5f06de185dc9cd2b61c82675b10734145e83cdb1, T3 2dc90438e5c4faa9feaa1eb4bc21ed735df6aaaf, T4 f13e92ce05df31efa36f2c0d86728d02569b6f5a - matching docs/LOGBOOK.md:6520, :6634, :6713 and the T2-fix entry at :6523; only status and completion records changed, no acceptance threshold changed."
+  - "Correction, 2026-12-02 (W3-repair-plan): the baseline block's after arm label sm750hdmidrm_dri.so contradicted the wave-1 per-driver-file decision and the driver-identity decision (EGL_MESA_query_driver), so it now names the rebuilt libgallium with the SM750 descriptor; the same block's per-file 'DRI driver module' and 'DRI module' wording is restated as libgallium-25.3.6.so and the rebuilt libgallium stack."
+  - "Correction, 2026-12-02 (W3-repair-plan): the staging_timing parameter is root-only (sysfs file 0644 root:root) and no sm750-param helper is installed (docs/ROOT-ACTIONS.md row 16 is still proposed), so T5 names the owner as the only writer and drops the agent printf step; if no owner path exists the measurement stops instead of being synthesised."
+  - "Correction, 2026-12-02 (W3-repair-plan): no exact sm750hdmifb-mesa install command and no docs/ROOT-ACTIONS.md row for it exist yet (tools/sm750-pkg.sh installs only the DKMS and tools pair), so T5 requires both to be supplied by the packaging owner before the owner-gated install; the planner does not invent the command text."
+  - "Correction, 2026-12-02 (W3-repair-plan): AC4 and its thresholds are unchanged; T5 records the cursor-plane update time as the field added in the repair because the code task's staging-bench field name is not yet fixed."
 
 assumptions:
   - "The Mesa 25.3.6 source is the Fedora SRPM /mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm; the tree is MIT AND BSD-3-Clause AND SGI-B-2.0 (T1, G7); T2 writes the attribution row for all three."
@@ -209,10 +222,10 @@ baseline:
     engine exists on this hardware; the owner accepts no acceleration and asks
     only that KWin's standard cursor mechanism works.
   acceptance_criteria:
-    - "Gallium driver source for SM750 lives in this repo (ASCII only, no vendor binaries or blobs) and builds against Mesa 25.3.6 producing a DRI driver module; libEGL on /dev/dri/card0 creates a display, a config and a context from that module, KWin's EGL compositor runs on it, and a screen-creation failure still leaves a working software renderer through the kernel driver name -> zink -> kms_swrast chain, with kms_swrast verified through GBM_ALWAYS_SOFTWARE=1."
+    - "Gallium driver source for SM750 lives in this repo (ASCII only, no vendor binaries or blobs) and builds into libgallium-25.3.6.so against Mesa 25.3.6; with stock glvnd EGL and LD_LIBRARY_PATH over that library, libEGL on /dev/dri/card0 creates a display, a config and a context, EGL_MESA_query_driver reports the SM750 descriptor, KWin's EGL compositor runs on it, and a screen-creation failure still leaves a working software renderer through the kernel driver name -> zink -> kms_swrast chain, with kms_swrast verified through GBM_ALWAYS_SOFTWARE=1."
     - "The driver creates a screen from the KMS fd, imports a linear ARGB8888 dmabuf by fd, and exports its own scanout resources by fd, each proven by a repeatable probe under docs/evidence/."
-    - "packaging/sm750hdmifb-mesa.spec is an architecture-specific RPM that ships the DRI module and its build inputs reproducibly on this host; the DKMS kernel-module flow stays kernel-only and unchanged and still builds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100; the module is not rebuilt per kernel."
-    - "On hardware, one pointer step no longer presents a full frame: on one named sm750hdmidrm build, before (kms_swrast) and after (sm750hdmidrm_dri.so) arms with staging_timing=1 record rows, frame_bytes, dma_bytes, batches and upload_us per pointer step plus the measured cursor-plane update time; the after arm passes on zero staging-bench lines or at most 64 rows and 16384 dma_bytes per step; the before figure is re-taken because enable_dma defaults to 0; PANEL_HWC_ADDRESS is a diagnostic; evidence file plus logbook entry."
+    - "packaging/sm750hdmifb-mesa.spec is an architecture-specific RPM that ships the rebuilt libgallium stack and its build inputs reproducibly on this host; the DKMS kernel-module flow stays kernel-only and unchanged and still builds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100; the module is not rebuilt per kernel."
+    - "On hardware, one pointer step no longer presents a full frame: on one named sm750hdmidrm build, before (kms_swrast) and after (rebuilt libgallium with the SM750 descriptor, EGL_MESA_query_driver reporting it) arms with staging_timing=1 record rows, frame_bytes, dma_bytes, batches and upload_us per pointer step plus the measured cursor-plane update time; the after arm passes on zero staging-bench lines or at most 64 rows and 16384 dma_bytes per step; the before figure is re-taken because enable_dma defaults to 0; PANEL_HWC_ADDRESS is a diagnostic; evidence file plus logbook entry."
     - "Every claim has an evidence path under docs/evidence/; docs/LOGBOOK.md gets one append-only entry per action, committed and pushed with git ls-remote origin refs/heads/main == git rev-parse HEAD."
   captured_at: "2026-12-02T13:00:00Z"
 replan:
@@ -276,7 +289,7 @@ tasks:
     wave: 2
     depends_on: [T1]
     agent: gem-implementer
-    status: "pending"
+    status: "completed"
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/05-driver-build.txt shows mesa/build.sh rebuilding libgallium-25.3.6.so with the SM750 descriptor and winsys linked in, zero errors, an ASCII-only tree, the module sha256, the exact commands, the new-file list and line count within the budget T2 states, and no per-driver DRI target added."
@@ -286,6 +299,7 @@ tasks:
       - "Verify docs/PROVENANCE.md gains an attribution row for the Mesa tree (MIT AND BSD-3-Clause AND SGI-B-2.0, tarball name, origin) and for the driver's own licence, and the built library links no vendor blob."
     handoff:
       constraints:
+        - "Completed in commit 20f47494ca867210fe0134bf6f7e6d23af06b2a5, corrected by 5f06de185dc9cd2b61c82675b10734145e83cdb1 (docs/LOGBOOK.md:6520, T2-fix at :6523); evidence docs/evidence/mesa-gallium/05-driver-build.txt and 06-select-card0.txt."
         - "Owns mesa/driver/, mesa/winsys/, mesa/build.sh, mesa/README.md, tools/mesa-gallium/ excluding probe/, tests/check-mesa-gallium.sh, Makefile, docs/PROVENANCE.md and docs/evidence/mesa-gallium/05-06."
         - "Implement a screen and winsys descriptor only: no 3D engine, no per-driver <name>_dri.so target, no edit to src/ or packaging/, no Fedora-owned file replaced. State the new-file and line budget in the evidence."
         - "The pinned Mesa tree is extracted only under /mega/tmp/sm750/mesa-gallium/ and never committed."
@@ -308,7 +322,7 @@ tasks:
     wave: 3
     depends_on: [T2]
     agent: gem-implementer
-    status: "pending"
+    status: "completed"
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/07-screen-from-kms.txt shows a screen created from an open card0 fd through the rebuilt libgallium and reports the SM750 vendor 0x126f and device 0x0750, with no DRM master taken."
@@ -317,6 +331,7 @@ tasks:
       - "Verify tests/check-mesa-gallium.sh runs the three probes and exits non-zero when the import probe is forced to fail."
     handoff:
       constraints:
+        - "Completed in commit 2dc90438e5c4faa9feaa1eb4bc21ed735df6aaaf (docs/LOGBOOK.md:6634); evidence docs/evidence/mesa-gallium/07-screen-from-kms.txt, 08-dmabuf-import.txt and 09-dmabuf-export.txt."
         - "Owns tools/mesa-gallium/probe/ and docs/evidence/mesa-gallium/07-09 only. Probes run against the rebuilt libgallium through LD_LIBRARY_PATH and produce their dmabuf with libdrm dumb buffers plus drmPrimeHandleToFD, so gbm headers are not required."
         - "Probes open card0 without taking DRM master; any step that needs master is skipped with an explicit note, not forced."
         - "Do not modify src/, mesa/driver/, mesa/winsys/ or packaging/; do not disturb plasmalogin."
@@ -337,7 +352,7 @@ tasks:
     wave: 3
     depends_on: [T2]
     agent: gem-devops
-    status: "pending"
+    status: "completed"
     retries_used: 0
     acceptance_criteria:
       - "Verify packaging/sm750hdmifb-mesa.spec builds an x86_64 RPM twice from the same inputs with an identical payload file list and library sha256, recorded in docs/evidence/mesa-gallium/10-rpmbuild.txt."
@@ -348,6 +363,7 @@ tasks:
       - "Verify ./tests/audit-release.sh exits 0 with mesa/ in the source archive and no development-only path, and the source-excludes decision is recorded in docs/PACKAGING-RPM.md."
     handoff:
       constraints:
+        - "Completed in commit f13e92ce05df31efa36f2c0d86728d02569b6f5a (docs/LOGBOOK.md:6713); evidence docs/evidence/mesa-gallium/10-rpmbuild.txt and 10-dkms-matrix.txt."
         - "Owns packaging/sm750hdmifb-mesa.spec, packaging/source-excludes.sh, build-package.sh, docs/PACKAGING-RPM.md, tests/check-mesa-rpm.sh and docs/evidence/mesa-gallium/10."
         - "Root install on the host is not part of this task: T5 performs it owner-gated. Here only rootless rpmbuild and rpm2cpio or rpmroot inspection run."
         - "Keep the DKMS spec noarch and its file set unchanged except for a source-archive inclusion decision recorded in docs/PACKAGING-RPM.md; never weaken an existing gate to make the new one pass."
@@ -371,9 +387,11 @@ tasks:
     status: "pending"
     retries_used: 0
     acceptance_criteria:
-      - "Verify docs/evidence/mesa-gallium/11-pointer-step.txt records the install in the stated order: save the listings of /usr/lib64/dri and /usr/share/glvnd/egl_vendor.d; before arm on the installed 0.6.20 build with system Mesa and kms_swrast, renderer string recorded; install the built RPM with the exact command (owner, or an allowlisted sm750-mesa-install helper whose docs/ROOT-ACTIONS.md row is added first) into the package prefix plus its glvnd vendor json; restart plasmalogin; after arm on the rebuilt libgallium with the SM750 descriptor reached through the stated delivery (vendor json or LD_LIBRARY_PATH), EGL_MESA_query_driver reporting the descriptor; a forced primary screen failure after install still reaches a working software renderer, with kms_swrast confirmed through GBM_ALWAYS_SOFTWARE=1; otherwise roll back and stop."
+      - "Verify docs/evidence/mesa-gallium/11-pointer-step.txt records the install in the stated order: save the listings of /usr/lib64/dri and /usr/share/glvnd/egl_vendor.d; before arm on the installed 0.6.20 build with system Mesa and kms_swrast, renderer string recorded; install the built RPM with the exact command already carrying its docs/ROOT-ACTIONS.md row into the package prefix plus its glvnd vendor json; restart plasmalogin; after arm on the rebuilt libgallium with the SM750 descriptor reached through the stated delivery (vendor json or LD_LIBRARY_PATH), EGL_MESA_query_driver reporting the descriptor; a forced primary screen failure after install still reaches a working software renderer, with kms_swrast confirmed through GBM_ALWAYS_SOFTWARE=1; otherwise roll back and stop."
+      - "Verify the exact sm750hdmifb-mesa install command and a dated docs/ROOT-ACTIONS.md row for it exist before the owner-gated install and are the gem-devops packaging owner's output: 11-pointer-step.txt quotes the command verbatim, and no sm750-mesa-install helper is assumed because tools/sm750-pkg.sh installs only the DKMS and tools pair; if the command or its row is missing, T5 stops and returns the prerequisite to gem-devops instead of authoring it."
+      - "Verify 11-pointer-step.txt names the owner who performed the root-only staging_timing write, records the exact command, its timestamp and the sysfs file mode (0644 root:root), and shows no agent wrote it; the owner either refreshes /usr/local/sbin/sm750-param from tools/sm750-param.sh per docs/ROOT-ACTIONS.md row 16 or writes the parameter directly, and if neither path is available the measurement stops and is reported."
       - "Verify the same file records the named sm750hdmidrm build (version and sha256), the rebuilt libgallium sha256, the fixed duration of both windows, the exact commands, the env delivery method for KWin, and the sample counts; the owner moves the pointer and no synthetic injection is used."
-      - "Verify the before and after tables carry rows, frame_bytes, dma_bytes, batches and upload_us, and the measured cursor-plane update time; a pointer-driven window with zero staging-bench lines counts as the best outcome and a pass, and where lines appear the after rows are at most 64 and dma_bytes at most 16384 per step; the before arm is re-taken because enable_dma defaults to 0 (src/sm750_drm.c:241-242) and the 2026-12-01 figure of about 81 ms is not reproducible."
+      - "Verify the before and after tables carry rows, frame_bytes, dma_bytes, batches and upload_us, and the cursor-plane update time (the cursor-plane update time field added in the repair; its exact staging-bench field name is taken from the code task's output, not assumed here); a pointer-driven window with zero staging-bench lines counts as the best outcome and a pass, and where lines appear the after rows are at most 64 and dma_bytes at most 16384 per step; the before arm is re-taken because enable_dma defaults to 0 (src/sm750_drm.c:241-242) and the 2026-12-01 figure of about 81 ms is not reproducible."
       - "Verify PANEL_HWC_ADDRESS is recorded as a diagnostic for both arms and not as an acceptance disjunct, and the evidence claims no acceleration."
       - "Verify the rollback is executed and recorded after the measurement unless the owner keeps the package: rpm -e sm750hdmifb-mesa, then a diff of both saved listings is empty and no Fedora-owned file was replaced."
       - "Verify docs/LOGBOOK.md gains an entry naming each owner-gated step (plasmalogin stop, RPM install, session restart, measurement windows, rollback) and its outcome."
@@ -383,8 +401,8 @@ tasks:
         - "Owner-gated: stopping plasmalogin, installing the RPM, restarting the session with the rebuilt library, granting both measurement windows and the final rollback are owner actions stated before execution; the exact commands are recorded in the evidence file and, for any root step, in docs/ROOT-ACTIONS.md with the GAP row it closes."
         - "State how LD_LIBRARY_PATH reaches KWin: a systemd user drop-in (environment.d or systemctl --user set-environment) or an owner-started session; KWin under plasmalogin inherits the systemd user environment, so the drop-in is the only path that survives a greeter restart."
         - "Never switch VT, signal another uid's process, or touch seat or logind state; use only allowlisted sm750-* helpers for any root step; the owner moves the pointer because libinput ignores tools/sm750-mouse (docs/TEST-STRATEGY.md S37)."
-        - "Instrument with printf 'Y' into /sys/module/sm750hdmidrm/parameters/staging_timing and aggregate the staging-bench lines with tools/staging-results.py; tools/benchmark-staging.sh supplies the phase and journal convention but its staging-pattern client is not the pointer source."
-        - "Owns docs/evidence/mesa-gallium/11-pointer-step.txt, docs/ROOT-ACTIONS.md and its docs/LOGBOOK.md entry; do not edit source, packaging or the plan to make the measurement pass; if the install probe fails, roll back and stop."
+        - "The staging_timing write is root-only (sysfs file 0644 root:root) and no sm750-param helper is installed, so the owner performs it; no agent writes the parameter. The exact sm750hdmifb-mesa install command and its docs/ROOT-ACTIONS.md row are a gem-devops prerequisite supplied before the owner-gated install; tools/sm750-pkg.sh installs only the DKMS and tools pair and is not the install path. Aggregate staging-bench lines with tools/staging-results.py; tools/benchmark-staging.sh supplies the phase and journal convention but its staging-pattern client is not the pointer source."
+        - "Owns docs/evidence/mesa-gallium/11-pointer-step.txt and its docs/LOGBOOK.md entry; the install-command docs/ROOT-ACTIONS.md row is the gem-devops prerequisite, not T5's to author; do not edit source, packaging or the plan to make the measurement pass; if the install probe fails, roll back and stop."
         - "Commit the evidence, ROOT-ACTIONS and logbook entries, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "src/sm750_drm.c:2960-2962"
@@ -411,7 +429,7 @@ tasks:
       - "Verify git ls-remote origin refs/heads/main equals git rev-parse HEAD and make check exits 0 at the reviewed commit."
     handoff:
       constraints:
-        - "Review only: no source, test, packaging or plan edits. A FAIL returns the owning task to its wave with the contradicting evidence path."
+        - "Review only: no source, test, packaging or plan edits. A FAIL returns the owning task to its wave with the contradicting evidence path. T1-T4 are completed at 68cdc90, 20f4749 (corrected by 5f06de18), 2dc90438 and f13e92ce; T5 is the only remaining task before T6 and its gem-devops install-command prerequisite must be present before T5 can run."
         - "Assess objective fit, scope adequacy and risk honesty; do not accept a claim whose evidence file is missing or is only prose."
         - "Owns docs/evidence/mesa-gallium/ACCEPTANCE.md; append the docs/LOGBOOK.md entry, commit only those paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
