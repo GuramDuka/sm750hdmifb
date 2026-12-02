@@ -6294,3 +6294,32 @@ with this retraction in hand.
   marked in T5: stopping plasmalogin, reloading `sm750hdmidrm`, restarting the
   session and the measurement window are owner actions. No root action, no
   module reload, no VT or seat change was performed.
+
+### 2026-12-02T09:20Z | gem-planner | plan revision 2 for the SM750 Mesa gallium driver
+
+- Action: the pre-execution critic returned `needs_replan` on revision 1
+  (f9d340a), and the owner answered the three open decisions: D1 fallback-safe
+  (install only after a passing card0 context probe, keep `kms_swrast`, ship a
+  rollback path), D2 exact Mesa `Requires` pin (a rebuild accompanies every
+  Mesa update), D3 wave 1 must prove the KWin mechanism or return NO-GO.
+- Changes: criterion 1 now requires display, config and context from the module,
+  KWin's EGL compositor on it, and `kms_swrast` retained on screen failure;
+  criterion 3 names `packaging/sm750hdmifb-mesa.spec` and states the DKMS flow
+  stays kernel-only; criterion 4 replaces the ~81 ms figure with a before/after
+  staging measurement on one named module build and demotes
+  `PANEL_HWC_ADDRESS` to a diagnostic; selection is installing
+  `/usr/lib64/dri/sm750hdmidrm_dri.so` per `loader.c:762-786` and `:870-876`;
+  `make check` is recorded as 18 recipe commands; the provenance row moved to
+  T2; `tools/mesa-gallium/` ownership is split between T2 and T3; T5 gained the
+  fallback-safe install and the pointer measurement; wave 1 gained gates G1-G7
+  and stop conditions S1-S6.
+- Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml` (revision 2,
+  replan_count 1), `docs/LOGBOOK.md`.
+- Verification: PyYAML parse clean, 0 non-ASCII bytes, task ids and
+  `depends_on` waves valid, `tests/audit-release.sh` passed (dist/RELEASE-AUDIT.txt).
+  `make check` currently fails on a pre-existing whitespace offender at
+  `docs/evidence/runtime/66-egl-dmabuf-import.txt:77`, unmodified by this
+  revision and committed in 21b4ae9; it was not touched here.
+- Evidence: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`.
+- Outcome: no task has run; wave 1 (T1) is ready for approval. No root action,
+  no module install, no VT, seat or session change was performed.
