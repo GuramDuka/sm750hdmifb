@@ -19,6 +19,13 @@
  foreach gallium_driver : gallium_drivers
    pre_args += '-DHAVE_@0@'.format(gallium_driver.to_upper())
  endforeach
+@@ -2426,2 +2427,6 @@
+ teflon_summary = {'Enabled': with_teflon}
+ summary(teflon_summary, section: 'Teflon (TensorFlow Lite delegate)', bool_yn: true, list_sep: ' ')
++
++if with_gallium_sm750 and not with_any_llvmpipe
++  error('sm750 Gallium driver requires llvmpipe')
++endif
 --- a/src/gallium/meson.build
 +++ b/src/gallium/meson.build
 @@ -130,6 +130,12 @@
@@ -54,7 +61,7 @@
  extern const struct drm_driver_descriptor zink_driver_descriptor;
 +extern const struct drm_driver_descriptor sm750_driver_descriptor;
  extern const struct drm_driver_descriptor kmsro_driver_descriptor;
- 
+
  #endif /* _DRM_HELPER_PUBLIC_H */
 --- a/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
 +++ b/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
@@ -65,13 +72,13 @@
 +   &sm750_driver_descriptor,
     &zink_driver_descriptor,
  };
- 
+
 --- a/src/gallium/auxiliary/target-helpers/drm_helper.h
 +++ b/src/gallium/auxiliary/target-helpers/drm_helper.h
 @@ -480,6 +480,33 @@
  DRM_DRIVER_DESCRIPTOR_STUB(ethosu)
  #endif
- 
+
 +#ifdef GALLIUM_SM750
 +#include "sm750/sm750_public.h"
 +
@@ -101,4 +108,4 @@
 +
  #ifdef GALLIUM_KMSRO
  #include "kmsro/drm/kmsro_drm_public.h"
- 
+

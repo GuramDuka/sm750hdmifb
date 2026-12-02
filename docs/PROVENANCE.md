@@ -109,7 +109,7 @@ neither is committed.
 | File | Origin | Licence |
 |---|---|---|
 | `mesa/driver/sm750/sm750_public.h` | Project work; interface follows `src/gallium/include/frontend/drm_driver.h` in Mesa 25.3.6 | GPL-2.0-only |
-| `mesa/driver/sm750/sm750_screen.c` | Project work; uses `sw_screen_create_named()` from Mesa 25.3.6 `src/gallium/auxiliary/target-helpers/sw_helper.h` | GPL-2.0-only |
+| `mesa/driver/sm750/sm750_screen.c` | Project work; calls `llvmpipe_create_screen()` declared in Mesa 25.3.6 `src/gallium/drivers/llvmpipe/lp_public.h` | GPL-2.0-only |
 | `mesa/driver/sm750/meson.build` | Project work; build pattern follows `src/gallium/drivers/tegra/meson.build` | GPL-2.0-only |
 | `mesa/winsys/sm750/drm/sm750_drm_public.h` | Project work | GPL-2.0-only |
 | `mesa/winsys/sm750/drm/sm750_drm_winsys.c` | Project work; calls `kms_dri_create_winsys()` from Mesa 25.3.6 `src/gallium/winsys/sw/kms-dri/kms_dri_sw_winsys.h` | GPL-2.0-only |

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 libsm750 = static_library(
   'sm750',
   'sm750_screen.c',

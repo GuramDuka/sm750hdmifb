@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
 # Mesa gallium overlay for the SM750
 
 This directory adds an SM750 screen and winsys to Mesa 25.3.6 so that the
@@ -9,6 +10,12 @@ The SM750 has no 3D engine. The screen creates an llvmpipe renderer on top
 of the KMS-DRI software winsys and presents through the kernel modesetting
 driver, so `GL_RENDERER` stays `llvmpipe` while `EGL_MESA_query_driver`
 reports `sm750hdmidrm`.
+
+The screen owns its winsys. `sm750_screen_create()` passes the winsys to
+llvmpipe, whose destroy frees only the screen, so the function replaces the
+returned `pipe_screen.destroy` with a teardown that runs the llvmpipe destroy
+and then `winsys->destroy()`. The creation failure paths destroy the winsys
+themselves, so every winsys is freed exactly once.
 
 ## Contents
 
@@ -36,6 +43,11 @@ The tarball must be the Fedora 25.3.6 release, sha256
 When only the source RPM is available, set `MESA_SRPM` and the script
 extracts the tarball member itself. `-Dplatforms=x11` is required: without
 it `libgallium` omits the `loader_dri3_*` symbols that `libEGL_mesa` needs.
+
+The build also requires the llvmpipe Gallium driver: `sm750_screen.c` calls
+`llvmpipe_create_screen()` directly, and configure fails when
+`with_any_llvmpipe` is false. `build.sh` passes
+`-Dgallium-drivers=llvmpipe,sm750`.
 
 On a host without `libxshmfence-devel` (the case here) the script writes a
 minimal header and pkg-config file under `WORKDIR/pkgshim/` and links the

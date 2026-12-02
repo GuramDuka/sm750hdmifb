@@ -6519,3 +6519,72 @@ with this retraction in hand.
   probe logs and gate logs in the same scratch root.
 - Outcome: task T2 complete; files committed and pushed with
   `git ls-remote origin refs/heads/main` equal to `git rev-parse HEAD`.
+
+### 2026-12-02T10:59Z | gem-implementer | T2-fix: wave-2 review repairs for the sm750 gallium overlay
+
+- Action: applied the consolidated wave-2 review repairs to commit 20f4749
+  in one change set. Scope is the twelve review items, no new functionality.
+- Winsys ownership: `mesa/driver/sm750/sm750_screen.c` now overrides the
+  returned `pipe_screen.destroy` with a teardown that runs the saved
+  llvmpipe destroy, then `winsys->destroy(winsys)`, then frees its own
+  bookkeeping entry. A static list under `simple_mtx` holds one entry per
+  live screen; a second destroy on the same pointer finds no entry and is a
+  no-op, and the creation failure paths destroy the winsys themselves and
+  never enter the list, so each winsys is freed exactly once. The rule is
+  stated in `mesa/README.md`. The screen now includes `pipe/p_screen.h`
+  because the destroy override needs the full `struct pipe_screen`.
+- Other repairs: `docs/PROVENANCE.md` names `llvmpipe_create_screen()` from
+  `src/gallium/drivers/llvmpipe/lp_public.h` for `sm750_screen.c`; the
+  duplicate `driver_sm750` declaration is removed from
+  `mesa/winsys/sm750/drm/meson.build`; the Mesa-core patch appends a
+  configure error when `with_any_llvmpipe` is false; `mesa/README.md`
+  states the llvmpipe requirement; SPDX `GPL-2.0-only` is on line 1 of the
+  eight unmarked overlay files (line 2 of `mesa/build.sh`, because
+  `#!/bin/sh` must stay at byte 0); `mesa/build.sh` reads
+  `TARBALL_SHA256=${MESA_TARBALL_SHA256:-59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206}`
+  and keeps verifying the tarball; `tests/check-mesa-gallium.sh` greps
+  `screen = sm750_screen_create(fd, config)` so a stub build fails the
+  structural check, and its shebang is `#!/usr/bin/env bash`;
+  `docs/evidence/baseline/capture.sh` derives the `check:` recipe from the
+  target instead of a hardcoded line range; `tests/check-drm-module.sh`
+  asserts the 18 frozen `check` recipe commands. `Makefile:32-51` is
+  untouched.
+- Pre-existing gate failures found while validating, both present at
+  20f4749, both fixed rather than bypassed: `tests/check-mesa-gallium.sh`
+  called `mktemp` without a census entry in `tests/check-scratch-policy.sh`
+  and with a non-`TMPDIR` template, and the patch carried four
+  whitespace-only unified-diff context lines that `tests/check-whitespace.sh`
+  rejects. The script now exports `TMPDIR` and uses
+  `"${TMPDIR}/check-tmp.XXXXXX"`, is in the census, and the patch's empty
+  context lines are truly blank; GNU patch still applies all seven files.
+- Build: `WORKDIR=<branch> MESA_TARBALL=/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6.tar.xz ./mesa/build.sh --clean --jobs 32`
+  passed meson setup (the new llvmpipe guard did not fire), then the first
+  1059-target run stopped at a compile error in `sm750_screen.c` (missing
+  `pipe/p_screen.h`); after the include the incremental `ninja -j32`
+  relinked all targets. `libgallium-25.3.6.so` sha256
+  `dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8`,
+  22522008 bytes.
+- Overlay size: 932 lines across the eleven overlay files (849 before these
+  repairs: `sm750_screen.c` 33 -> 95, patch 104 -> 111, `mesa/README.md`
+  77 -> 89, `mesa/build.sh` 146 -> 147, `tests/check-mesa-gallium.sh`
+  163 -> 164); still below the 1500-line budget.
+  `docs/evidence/mesa-gallium/05-driver-build.txt` carries the corrected
+  table and total.
+- Gates: `make check` rc 0; `./tests/audit-release.sh` rc 0 after
+  rebuilding the stale `dist/` artifacts with `./build-package.sh`
+  (`PKG_CONFIG_PATH` at the rootless libdrm tree; `dist/` is gitignored);
+  `SM750_MESA_GALLIUM=1 WORKDIR=<branch> ./tests/check-mesa-gallium.sh`
+  rc 0, RESULT: PASS. Logs: `/mega/tmp/sm750/t2-fix-make-check.log`,
+  `/mega/tmp/sm750/t2-fix-audit.log`, `/mega/tmp/sm750/t2-fix-gallium-check.log`,
+  `/mega/tmp/sm750/t2-fix-package.log`.
+- Files: `mesa/driver/sm750/sm750_screen.c`, `mesa/driver/sm750/meson.build`,
+  `mesa/driver/sm750/sm750_public.h`, `mesa/winsys/sm750/drm/meson.build`,
+  `mesa/winsys/sm750/drm/sm750_drm_public.h`,
+  `mesa/winsys/sm750/drm/sm750_drm_winsys.c`,
+  `mesa/patches/0001-sm750-gallium.patch`, `mesa/build.sh`, `mesa/README.md`,
+  `tests/check-mesa-gallium.sh`, `tests/check-scratch-policy.sh`,
+  `tests/check-drm-module.sh`, `docs/PROVENANCE.md`,
+  `docs/evidence/mesa-gallium/05-driver-build.txt`,
+  `docs/evidence/baseline/capture.sh`, this entry.
+- Outcome: task T2-fix complete; the change set is committed and pushed and
+  `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD`.

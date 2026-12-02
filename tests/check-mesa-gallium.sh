@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 # Opt-in check for the SM750 gallium driver overlay: builds the pinned tree
 # with mesa/build.sh, asserts the descriptor registration in the effective
@@ -10,6 +10,7 @@
 # Usage: check-mesa-gallium.sh [--no-build] [--card NODE]
 
 set -u
+export TMPDIR=${TMPDIR:-/mega/tmp/sm750/tmp}
 
 if [ "${SM750_MESA_GALLIUM:-0}" != "1" ]; then
     echo "SKIP: set SM750_MESA_GALLIUM=1 to run the Mesa gallium check"
@@ -74,7 +75,7 @@ registration_present() {
     grep -q "subdir('drivers/sm750')" "$dir/src/gallium/meson.build" || return 1
     grep -q "subdir('winsys/sm750/drm')" "$dir/src/gallium/meson.build" || return 1
     grep -q "&sm750_driver_descriptor" "$dir/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c" || return 1
-    grep -q "sm750_driver_descriptor, sm750hdmidrm" "$dir/src/gallium/auxiliary/target-helpers/drm_helper.h" || return 1
+    grep -qF "screen = sm750_screen_create(fd, config)" "$dir/src/gallium/auxiliary/target-helpers/drm_helper.h" || return 1
     grep -q "sm750_driver_descriptor" "$dir/src/gallium/auxiliary/target-helpers/drm_helper_public.h" || return 1
     grep -q "driver_sm750" "$dir/src/gallium/targets/dri/meson.build" || return 1
     return 0
@@ -88,7 +89,7 @@ effective_tree_check() {
 
 # Prove the predicate fails once the registration is stripped.
 self_test() {
-    tmp=$(mktemp -d "$WORKDIR/check-tmp.XXXXXX") || fail "cannot create a temp dir"
+    tmp=$(mktemp -d "${TMPDIR}/check-tmp.XXXXXX") || fail "cannot create a temp dir"
     trap 'rm -rf "$tmp"' EXIT
     for f in meson.options meson.build \
              src/gallium/meson.build \

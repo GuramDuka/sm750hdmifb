@@ -402,6 +402,21 @@ if [ "${1:-}" = --self-test ]; then
 	esac
 fi
 
+# The check recipe is frozen: assert its command count so a silently dropped
+# or added step fails here. The target line's backslash continuation is not a
+# command.
+check_commands=$(awk '
+	/^check:/ { in_check = 1; in_prereq = ($0 ~ /\\$/); next }
+	in_check && in_prereq { in_prereq = ($0 ~ /\\$/); next }
+	in_check && /^\t/ { n++ }
+	in_check && !/^\t/ && !/^$/ { in_check = 0 }
+	END { print n + 0 }
+' "$project_dir/Makefile")
+if [ "$check_commands" -ne 18 ]; then
+	echo "Makefile check recipe has $check_commands commands; 18 are frozen." >&2
+	exit 1
+fi
+
 module=${1:?usage: check-drm-module.sh MODULE.ko}
 
 test -s "$module"

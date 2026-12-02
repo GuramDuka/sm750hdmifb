@@ -303,13 +303,22 @@ printf 'wrote %s\n' "$OUT/11-journalctl.txt"
 printf 'wrote %s\n' "$OUT/12-external-suites.txt"
 
 # --- 13 make check recipe-command count -----------------------------------
+# Anchor on the check: target rather than on fixed line numbers: skip the
+# target line and its backslash continuation, then list tab-indented recipe
+# lines until the next target.
+check_recipe_awk='
+	/^check:/ { in_check = 1; in_prereq = ($0 ~ /\\$/); next }
+	in_check && in_prereq { in_prereq = ($0 ~ /\\$/); next }
+	in_check && /^\t/ { print }
+	in_check && !/^\t/ && !/^$/ { in_check = 0 }
+'
 {
 	printf '# host: %s\n' "$(uname -n)"
 	printf '# utc: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-	printf '# command: awk NR>=16 && NR<=32 && /^\\t/ Makefile | wc -l\n'
+	printf '# command: awk: recipe lines from the check: target to the next target\n'
 	printf '# ---- output ----\n'
-	awk 'NR>=16 && NR<=32 && /^\t/' "${REPO_ROOT:-.}/Makefile" 2>&1 | nl -ba
-	printf '# ---- count: %d ----\n' "$(awk 'NR>=16 && NR<=32 && /^\t/' "${REPO_ROOT:-.}/Makefile" | wc -l)"
+	awk "$check_recipe_awk" "${REPO_ROOT:-.}/Makefile" 2>&1 | nl -ba
+	printf '# ---- count: %d ----\n' "$(awk "$check_recipe_awk" "${REPO_ROOT:-.}/Makefile" | wc -l)"
 } > "$OUT/13-make-check-count.txt" 2>&1
 printf 'wrote %s\n' "$OUT/13-make-check-count.txt"
 

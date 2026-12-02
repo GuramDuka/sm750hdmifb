@@ -41,6 +41,7 @@ scripts=(
 	tests/check-restore-path.sh
 	tests/check-sii902x-recovery.sh
 	tests/check-kunit-drm.sh
+	tests/check-mesa-gallium.sh
 	tests/check-oops-delta.sh
 	tests/check-pm-probe.sh
 	tests/check-sm750-smi.sh

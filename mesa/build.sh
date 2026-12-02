@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Build libgallium for the SM750 from the pinned Mesa 25.3.6 tree.
 #
 # The driver lives inside libgallium: this script unpacks the pinned release,
@@ -15,7 +16,7 @@
 set -eu
 
 VERSION=25.3.6
-TARBALL_SHA256=59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206
+TARBALL_SHA256=${MESA_TARBALL_SHA256:-59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206}
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 WORKDIR=${WORKDIR:-/mega/tmp/sm750/mesa-gallium}
 MESA_TARBALL=${MESA_TARBALL:-$WORKDIR/mesa-$VERSION.tar.xz}

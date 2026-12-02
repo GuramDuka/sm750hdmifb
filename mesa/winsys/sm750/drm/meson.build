@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 libsm750drm = static_library(
   'sm750drm',
   'sm750_drm_winsys.c',
@@ -7,9 +8,4 @@ libsm750drm = static_library(
     inc_gallium_winsys_sw,
   ],
   dependencies : [dep_libdrm, idep_mesautil],
-)
-
-driver_sm750 = declare_dependency(
-  compile_args : '-DGALLIUM_SM750',
-  link_with : libsm750drm,
 )

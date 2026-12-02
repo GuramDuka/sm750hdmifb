@@ -105,14 +105,17 @@ Overlay files committed to this repository, all ASCII:
   mesa/winsys/sm750/drm/sm750_drm_public.h
   mesa/winsys/sm750/drm/sm750_drm_winsys.c
   mesa/winsys/sm750/drm/meson.build
-  mesa/patches/0001-sm750-gallium.patch    104 lines
+  mesa/patches/0001-sm750-gallium.patch    111 lines
   mesa/build.sh
   mesa/README.md
   tools/mesa-gallium/load-probe.py         242 lines
-  tests/check-mesa-gallium.sh              163 lines
-  total across all of the above              772 lines
+  tests/check-mesa-gallium.sh              164 lines
+  total across all of the above, all files    932 lines
 
-Mesa-core change is the 104-line patch, far below the 1500-line cap.
+That total is all files (code, build files, patch, probe, test), not a
+code-only count; the same measurement read 849 lines before the wave-2
+repairs. The Mesa-core change is the 111-line patch. The whole
+overlay is 932 lines, below the 1500-line cap.
 No vendor binary, firmware blob or closed library is used; the Mesa tree
 is the pinned Fedora source release and is never committed. Attribution
 and licences are in docs/PROVENANCE.md ("Mesa gallium overlay") and
