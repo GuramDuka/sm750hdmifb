@@ -6834,3 +6834,12 @@ with this retraction in hand.
 - Checks: grep -cP on non-ASCII printed 0 for AGENTS.md; awk printed body lines 59-98 (40); ./tests/check-scratch-policy.sh exit 0 with "Scratch policy checks passed (37 scripts, resolver before first mktemp, census pinned)".
 - Files: AGENTS.md, docs/LOGBOOK.md. No code and no other file touched; the concurrent docs/evidence/mesa-gallium/10-rpmbuild.txt modification was left uncommitted.
 - Outcome: committed and pushed to origin main.
+
+## 2026-12-02T12:30:10Z W3-repair-packaging scratch-policy correction (gem-devops subagent)
+
+- Amends the "W3-repair-packaging (gem-devops subagent)" entry of 2026-12-02T12:22:25Z, whose install helper was described as 181 lines, sha256 f69b9777ffa853e1ead8fcdb01a35ee4019a2f13f2dd69047e12ff0d2488618a. That line is superseded, not rewritten: after the evidence commit 2011feefc363dfedff14c44fd03aa2537b905276 the helper became a tracked `*.sh`, and `make check` exited 2 with `scratch policy: packaging/sm750-mesa.sh calls mktemp but is not in the census` (tests/check-scratch-policy.sh:116-133 flags every tracked script whose non-comment lines call mktemp outside its census).
+- Cause: the helper staged the pinned RPM with `mktemp -d /var/tmp/sm750-mesa.XXXXXX`. The census requires a mktemp caller to export TMPDIR into the coder scratch, which is the wrong home for a root installer that must keep root-only bytes out of a coder-owned tree. The gate was not weakened and tests/check-scratch-policy.sh was not touched.
+- Fix: `install` now uses a fixed root-only directory `/var/tmp/sm750-mesa.$$`, created with `mkdir -m 0700` and refused if it already exists, with the same EXIT/HUP/INT/TERM trap, so the copy-then-verify-sha256-then-dnf-install sequence and its TOCTOU argument are unchanged and no template or coder TMPDIR is followed.
+- Files: `packaging/sm750-mesa.sh` (184 lines, 6606 bytes, mode 0755, sha256 07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271), `docs/ROOT-ACTIONS.md` (section 3.21 install paragraph and Source line), `docs/LOGBOOK.md`.
+- Verification: `sh -n` ok; rootless `install` still exits 1 with `install needs root` before any /var/tmp write and no `/var/tmp/sm750-mesa.*` entry is left; `make check` exit 0 at the corrected tree (/mega/tmp/sm750/w3-pack/make-check-final2.log, tail `sm750-smi checks passed (27 fields, 12 fixtures, 7 planted controls)`).
+

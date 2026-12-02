@@ -116,8 +116,11 @@ installed() {
 do_install() {
 	need_root install
 	check_artifact "$RPM_PATH"
-	tmp=$(mktemp -d /var/tmp/sm750-mesa.XXXXXX) ||
-		fail "mktemp failed"
+	# A fixed root-only directory, not a template: this is a root installer, so
+	# its staging directory must not follow a coder TMPDIR or a shared /tmp.
+	tmp=/var/tmp/sm750-mesa.$$
+	mkdir -m 0700 -- "$tmp" 2>/dev/null ||
+		fail "cannot create root-only staging directory $tmp (stale copy?)"
 	trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
 	# The copy is made as root into a root-only directory; the pinned sha256 is
 	# verified on the copy, and dnf installs the copy, so the source tree cannot

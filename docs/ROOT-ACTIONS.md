@@ -2696,7 +2696,9 @@ sudo -n /usr/local/sbin/sm750-mesa install
 sudo -n /usr/local/sbin/sm750-mesa remove
 ```
 
-`install` copies the pinned RPM into a root-only `mktemp` directory, verifies
+`install` copies the pinned RPM into a root-only `0700` directory at
+`/var/tmp/sm750-mesa.$$` (a fixed path, created with `mkdir -m 0700` and refused
+if it already exists, so no template and no coder `TMPDIR` is followed), verifies
 the sha256 on the copy, and installs the copy with
 `dnf install -y --setopt=gpgcheck=True`, so a swap of the user-owned source file
 after the check cannot change what root installs; `remove` is `rpm -e` of that
@@ -2713,5 +2715,5 @@ and would otherwise get the Fedora copy; see `packaging/sm750hdmifb-mesa.README`
 and `docs/PACKAGING-RPM.md` section 11. Removal returns the system to Fedora's
 Mesa.
 
-Source: `packaging/sm750-mesa.sh`, 181 lines, sha256
-`f69b9777ffa853e1ead8fcdb01a35ee4019a2f13f2dd69047e12ff0d2488618a`.
+Source: `packaging/sm750-mesa.sh`, 184 lines, sha256
+`07ff1888e725da7b9ddc361593fd65450de178b06ae324fd60486abd53f95271`.
