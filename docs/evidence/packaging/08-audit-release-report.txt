@@ -1,0 +1,492 @@
+SM750HDMIFB RELEASE AUDIT
+Generated: 2026-12-02T15:23:25+03:00
+
+LICENCE
+Project licence: GNU GPL version 2 only (GPL-2.0-only)
+Linux staging DDK files: SPDX GPL-2.0
+Proprietary objects, firmware and vendor audit sources packaged: no
+
+MODULE
+filename:       /home/coder/sm750hdmifb/src/sm750hdmidrm.ko
+version:        0.6.20
+license:        GPL v2
+description:    Atomic DRM/KMS driver for SM750G10 SiI9024A HDMI boards
+author:         Benjamin Brown
+alias:          pci:v0000126Fd00000750sv*sd*bc*sc*i*
+
+UNDEFINED KERNEL SYMBOLS
+                 U alloc_workqueue_noprof
+                 U aperture_remove_conflicting_pci_devices
+                 U cancel_delayed_work_sync
+                 U cancel_work_sync
+                 U complete
+                 U completion_done
+                 U __const_udelay
+                 U crc32_le
+                 U debugfs_create_file_full
+                 U delayed_work_timer_fn
+                 U destroy_workqueue
+                 U _dev_err
+                 U dev_err_probe
+                 U _dev_info
+                 U __devm_add_action
+                 U devm_device_add_group
+                 U __devm_drm_dev_alloc
+                 U devm_kmalloc
+                 U devm_request_threaded_irq
+                 U _dev_warn
+                 U disable_work_sync
+                 U dmam_alloc_attrs
+                 U dma_set_coherent_mask
+                 U dma_set_mask
+                 U drm_add_edid_modes
+                 U drm_atomic_helper_check
+                 U drm_atomic_helper_check_plane_state
+                 U drm_atomic_helper_commit
+                 U drm_atomic_helper_connector_create_state
+                 U drm_atomic_helper_connector_destroy_state
+                 U drm_atomic_helper_connector_duplicate_state
+                 U drm_atomic_helper_crtc_create_state
+                 U drm_atomic_helper_crtc_destroy_state
+                 U drm_atomic_helper_crtc_duplicate_state
+                 U drm_atomic_helper_damage_iter_init
+                 U drm_atomic_helper_damage_iter_next
+                 U drm_atomic_helper_disable_plane
+                 U drm_atomic_helper_page_flip
+                 U drm_atomic_helper_set_config
+                 U drm_atomic_helper_shutdown
+                 U drm_atomic_helper_update_plane
+                 U drm_client_release
+                 U drm_client_setup
+                 U drm_compat_ioctl
+                 U drm_connector_cleanup
+                 U drm_connector_init
+                 U drm_connector_update_edid_property
+                 U drm_crtc_add_crc_entry
+                 U drm_crtc_arm_vblank_event
+                 U drm_crtc_cleanup
+                 U drm_crtc_from_index
+                 U drm_crtc_handle_vblank
+                 U drm_crtc_send_vblank_event
+                 U drm_crtc_vblank_count
+                 U drm_crtc_vblank_get
+                 U drm_crtc_vblank_off
+                 U drm_crtc_vblank_on
+                 U drm_crtc_vblank_put
+                 U __drm_dev_dbg
+                 U drm_dev_enter
+                 U drm_dev_exit
+                 U drm_dev_register
+                 U drm_dev_unplug
+                 U drm_fbdev_shmem_driver_fbdev_probe
+                 U drm_fbdev_ttm_driver_fbdev_probe
+                 U drm_format_info
+                 U drm_gem_begin_shadow_fb_access
+                 U drm_gem_destroy_shadow_plane_state
+                 U drm_gem_duplicate_shadow_plane_state
+                 U drm_gem_end_shadow_fb_access
+                 U drm_gem_fb_create
+                 U drm_gem_fb_create_with_dirty
+                 U drm_gem_fb_get_obj
+                 U drm_gem_get_unmapped_area
+                 U drm_gem_mmap
+                 U drm_gem_plane_helper_prepare_fb
+                 U drm_gem_reset_shadow_plane
+                 U drm_gem_shmem_dumb_create
+                 U drm_gem_shmem_prime_import_no_map
+                 U drm_gem_simple_kms_begin_shadow_fb_access
+                 U drm_gem_simple_kms_destroy_shadow_plane_state
+                 U drm_gem_simple_kms_duplicate_shadow_plane_state
+                 U drm_gem_simple_kms_end_shadow_fb_access
+                 U drm_gem_simple_kms_reset_shadow_plane
+                 U drm_gem_ttm_dumb_map_offset
+                 U drm_gem_vram_fill_create_dumb
+                 U drm_gem_vram_offset
+                 U drm_gem_vram_plane_helper_cleanup_fb
+                 U drm_gem_vram_plane_helper_prepare_fb
+                 U drm_helper_probe_single_connector_modes
+                 U drm_ioctl
+                 U drm_kms_helper_poll_fini
+                 U drm_kms_helper_poll_init
+                 U drmm_mode_config_init
+                 U drm_mode_config_helper_resume
+                 U drm_mode_config_helper_suspend
+                 U drm_mode_config_reset
+                 U drm_mode_destroy
+                 U drm_mode_duplicate
+                 U drm_mode_probed_add
+                 U drm_mode_set_name
+                 U drm_mode_vrefresh
+                 U drmm_vram_helper_init
+                 U drm_open
+                 U drm_plane_cleanup
+                 U drm_plane_create_blend_mode_property
+                 U drm_plane_enable_fb_damage_clips
+                 U drm_poll
+                 U drm_read
+                 U drm_release
+                 U drm_simple_display_pipe_init
+                 U drm_universal_plane_init
+                 U drm_vblank_init
+                 U drm_vblank_work_cancel_sync
+                 U drm_vblank_work_init
+                 U drm_vblank_work_schedule
+                 U drm_vram_mm_debugfs_init
+                 U dump_stack
+                 U __dynamic_dev_dbg
+                 U __fentry__
+                 U __fortify_panic
+                 U hdmi_avi_infoframe_init
+                 U hdmi_avi_infoframe_pack
+                 U hrtimer_cancel
+                 U hrtimer_cb_get_time
+                 U hrtimer_forward
+                 U hrtimer_setup
+                 U hrtimer_start_range_ns
+                 U hrtimer_try_to_cancel
+                 U __init_swait_queue_head
+                 U kfree
+                 U __kmalloc_cache_noprof
+                 U kmalloc_caches
+                 U kstrtobool
+                 U kstrtoint
+                 U ktime_get
+                 U ktime_get_coarse_with_offset
+                 U kvfree
+                 U __kvmalloc_node_noprof
+                 U __list_del_entry_valid_or_report
+                 U memcmp
+                 U memcpy
+                 U memcpy_fromio
+                 U memcpy_toio
+                 U memset
+                 U memset_io
+                 U __msecs_to_jiffies
+                 U msleep
+                 U mutex_init_generic
+                 U mutex_is_locked
+                 U mutex_lock
+                 U mutex_trylock
+                 U mutex_unlock
+                 U native_io_delay
+                 U noop_llseek
+                 U param_ops_bool
+                 U param_ops_charp
+                 U param_ops_int
+                 U param_ops_uint
+                 U pci_iomap
+                 U pci_iomap_wc
+                 U pci_iounmap
+                 U pcim_enable_device
+                 U __pci_register_driver
+                 U pci_release_regions
+                 U pci_request_regions
+                 U pci_set_master
+                 U pci_unregister_driver
+                 U print_hex_dump
+                 U _printk
+                 U pv_info
+                 U queue_delayed_work_on
+                 U queue_work_on
+                 U random_kmalloc_seed
+                 U ___ratelimit
+                 U _raw_spin_lock_irqsave
+                 U _raw_spin_unlock_irqrestore
+                 U reciprocal_value
+                 U __ref_stack_chk_guard
+                 U scnprintf
+                 U __SCT__might_resched
+                 U seq_lseek
+                 U seq_printf
+                 U seq_putc
+                 U seq_read
+                 U single_open
+                 U single_release
+                 U sized_strscpy
+                 U __stack_chk_fail
+                 U strcmp
+                 U strcspn
+                 U strnlen
+                 U sysfs_emit
+                 U sysfs_emit_at
+                 U sysfs_streq
+                 U system_percpu_wq
+                 U system_wq
+                 U timer_init_key
+                 U __ubsan_handle_out_of_bounds
+                 U __ubsan_handle_shift_out_of_bounds
+                 U usleep_range_state
+                 U wait_for_completion_timeout
+                 U __x86_indirect_thunk_rax
+                 U __x86_indirect_thunk_rbp
+                 U __x86_return_thunk
+
+DEBIAN PACKAGE CONTENTS
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./etc/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./etc/modprobe.d/
+-rw-r--r-- root/root       268 2026-12-02 14:31 ./etc/modprobe.d/sm750hdmidrm.conf
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./etc/modules-load.d/
+-rw-r--r-- root/root        53 2026-12-02 14:31 ./etc/modules-load.d/sm750hdmidrm.conf
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/lib/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/lib/sm750hdmifb/
+-rwxr-xr-x root/root      1878 2026-12-02 14:31 ./usr/lib/sm750hdmifb/write-xorg-config
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/share/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/share/X11/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/share/X11/xorg.conf.d/
+-rw-r--r-- root/root       252 2026-12-02 14:31 ./usr/share/X11/xorg.conf.d/20-sm750hdmidrm.conf
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/share/doc/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/share/doc/sm750hdmifb/
+-rw-r--r-- root/root     30054 2026-12-02 14:31 ./usr/share/doc/sm750hdmifb/RELEASE-NOTES.md
+-rw-r--r-- root/root      4173 2026-12-02 14:31 ./usr/share/doc/sm750hdmifb/TESTING.md
+-rw-r--r-- root/root       686 2026-12-02 14:31 ./usr/share/doc/sm750hdmifb/copyright
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/src/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/
+-rw-r--r-- root/root     17984 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/LICENSE
+-rw-r--r-- root/root      7525 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/Makefile
+-rw-r--r-- root/root     75201 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/README.md
+-rw-r--r-- root/root       337 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/dkms.conf
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/
+-rw-r--r-- root/root       385 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/Kconfig
+-rw-r--r-- root/root      1067 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/Makefile
+-rw-r--r-- root/root       415 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750.h
+-rw-r--r-- root/root      9730 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_chip.c
+-rw-r--r-- root/root      2697 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_chip.h
+-rw-r--r-- root/root      5437 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_display.c
+-rw-r--r-- root/root      2972 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_display.h
+-rw-r--r-- root/root      2671 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_hwi2c.c
+-rw-r--r-- root/root       434 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_hwi2c.h
+-rw-r--r-- root/root     12406 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_mode.c
+-rw-r--r-- root/root       968 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_mode.h
+-rw-r--r-- root/root      2889 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_power.c
+-rw-r--r-- root/root       910 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_power.h
+-rw-r--r-- root/root     80438 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_reg.h
+-rw-r--r-- root/root     15432 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_swi2c.c
+-rw-r--r-- root/root      2101 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/ddk750_swi2c.h
+-rw-r--r-- root/root     42864 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sii902x.c
+-rw-r--r-- root/root      1716 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sii902x.h
+-rw-r--r-- root/root      4051 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sm750_color.h
+-rw-r--r-- root/root     17836 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sm750_dither.c
+-rw-r--r-- root/root      3210 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sm750_dither.h
+-rw-r--r-- root/root    234942 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c
+-rw-r--r-- root/root      2305 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sm750_drm_mode.c
+-rw-r--r-- root/root       658 2026-12-02 14:31 ./usr/src/sm750hdmifb-0.6.20/src/sm750_drm_mode.h
+
+TOOLS PACKAGE CONTROL
+Package: sm750hdmifb-tools
+Version: 0.6.20
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: kodemunkie <kodemunkie@users.noreply.github.com>
+Depends: libdrm2
+Description: Monitoring and control utility for SM750G10 HDMI cards
+ Reports and controls an SM750G10 HDMI card through sysfs, debugfs and the
+ DRM connector state: card identity, memory configuration, output mode, pixel
+ clock, panel power, I2C health and the SiI9024A receiver state. Carries the
+ loop and machine-readable output used by monitoring and the strict exit
+ status used by scripts. The driver comes from sm750hdmifb.
+
+TOOLS PACKAGE CONTENTS
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/
+drwxr-xr-x root/root         0 2026-12-02 14:31 ./usr/bin/
+-rwxr-xr-x root/root     50296 2026-12-02 14:31 ./usr/bin/sm750-smi
+
+SOURCE ARCHIVE CONTENTS
+sm750hdmifb-0.6.20/.gem-team.yaml
+sm750hdmifb-0.6.20/.gitignore
+sm750hdmifb-0.6.20/AGENTS.md
+sm750hdmifb-0.6.20/LICENSE
+sm750hdmifb-0.6.20/Makefile
+sm750hdmifb-0.6.20/README.md
+sm750hdmifb-0.6.20/build-package.sh
+sm750hdmifb-0.6.20/dkms.conf
+sm750hdmifb-0.6.20/docs/ACCEPTANCE-REPORT.md
+sm750hdmifb-0.6.20/docs/AUDIT.md
+sm750hdmifb-0.6.20/docs/DECK.md
+sm750hdmifb-0.6.20/docs/DEFECTS.md
+sm750hdmifb-0.6.20/docs/DELIVERABLES.md
+sm750hdmifb-0.6.20/docs/ENVIRONMENT.md
+sm750hdmifb-0.6.20/docs/HARDWARE.md
+sm750hdmifb-0.6.20/docs/LOGBOOK.md
+sm750hdmifb-0.6.20/docs/MODES.md
+sm750hdmifb-0.6.20/docs/PACKAGING-RPM.md
+sm750hdmifb-0.6.20/docs/PARAMETERS.md
+sm750hdmifb-0.6.20/docs/PLASMA-WAYLAND.md
+sm750hdmifb-0.6.20/docs/PLASMA-X11.md
+sm750hdmifb-0.6.20/docs/PROVENANCE.md
+sm750hdmifb-0.6.20/docs/REGISTERS.md
+sm750hdmifb-0.6.20/docs/RELEASE-NOTES.md
+sm750hdmifb-0.6.20/docs/ROOT-ACTIONS.md
+sm750hdmifb-0.6.20/docs/STAGING-BENCHMARK.md
+sm750hdmifb-0.6.20/docs/STATIC-ANALYSIS.md
+sm750hdmifb-0.6.20/docs/TEST-STRATEGY.md
+sm750hdmifb-0.6.20/docs/TESTING.md
+sm750hdmifb-0.6.20/docs/VBIOS-REVERSE-ENGINEERING.md
+sm750hdmifb-0.6.20/docs/VBLANK.md
+sm750hdmifb-0.6.20/docs/ci/build.yml
+sm750hdmifb-0.6.20/docs/deck/index.html
+sm750hdmifb-0.6.20/docs/specs/GAPS.md
+sm750hdmifb-0.6.20/docs/specs/INDEX.md
+sm750hdmifb-0.6.20/docs/specs/REGISTER-MAP.md
+sm750hdmifb-0.6.20/docs/specs/SHA256SUMS
+sm750hdmifb-0.6.20/mesa/README.md
+sm750hdmifb-0.6.20/mesa/build.sh
+sm750hdmifb-0.6.20/mesa/driver/sm750/meson.build
+sm750hdmifb-0.6.20/mesa/driver/sm750/sm750_public.h
+sm750hdmifb-0.6.20/mesa/driver/sm750/sm750_screen.c
+sm750hdmifb-0.6.20/mesa/patches/0001-sm750-gallium.patch
+sm750hdmifb-0.6.20/mesa/winsys/sm750/drm/meson.build
+sm750hdmifb-0.6.20/mesa/winsys/sm750/drm/sm750_drm_public.h
+sm750hdmifb-0.6.20/mesa/winsys/sm750/drm/sm750_drm_winsys.c
+sm750hdmifb-0.6.20/packaging/20-sm750hdmidrm.conf
+sm750hdmifb-0.6.20/packaging/copyright
+sm750hdmifb-0.6.20/packaging/drm-postinst
+sm750hdmifb-0.6.20/packaging/drm-postrm
+sm750hdmifb-0.6.20/packaging/drm-prerm
+sm750hdmifb-0.6.20/packaging/sm750-mesa.sh
+sm750hdmifb-0.6.20/packaging/sm750hdmidrm.conf
+sm750hdmifb-0.6.20/packaging/sm750hdmidrm.modules-load
+sm750hdmifb-0.6.20/packaging/sm750hdmifb-mesa.README
+sm750hdmifb-0.6.20/packaging/sm750hdmifb-mesa.spec
+sm750hdmifb-0.6.20/packaging/sm750hdmifb-tools.spec
+sm750hdmifb-0.6.20/packaging/sm750hdmifb.spec
+sm750hdmifb-0.6.20/packaging/source-excludes.sh
+sm750hdmifb-0.6.20/packaging/write-xorg-config.sh
+sm750hdmifb-0.6.20/src/Kconfig
+sm750hdmifb-0.6.20/src/Makefile
+sm750hdmifb-0.6.20/src/ddk750.h
+sm750hdmifb-0.6.20/src/ddk750_chip.c
+sm750hdmifb-0.6.20/src/ddk750_chip.h
+sm750hdmifb-0.6.20/src/ddk750_display.c
+sm750hdmifb-0.6.20/src/ddk750_display.h
+sm750hdmifb-0.6.20/src/ddk750_hwi2c.c
+sm750hdmifb-0.6.20/src/ddk750_hwi2c.h
+sm750hdmifb-0.6.20/src/ddk750_mode.c
+sm750hdmifb-0.6.20/src/ddk750_mode.h
+sm750hdmifb-0.6.20/src/ddk750_power.c
+sm750hdmifb-0.6.20/src/ddk750_power.h
+sm750hdmifb-0.6.20/src/ddk750_reg.h
+sm750hdmifb-0.6.20/src/ddk750_swi2c.c
+sm750hdmifb-0.6.20/src/ddk750_swi2c.h
+sm750hdmifb-0.6.20/src/sii902x.c
+sm750hdmifb-0.6.20/src/sii902x.h
+sm750hdmifb-0.6.20/src/sm750_color.h
+sm750hdmifb-0.6.20/src/sm750_dither.c
+sm750hdmifb-0.6.20/src/sm750_dither.h
+sm750hdmifb-0.6.20/src/sm750_drm.c
+sm750hdmifb-0.6.20/src/sm750_drm_mode.c
+sm750hdmifb-0.6.20/src/sm750_drm_mode.h
+sm750hdmifb-0.6.20/tests/audit-release.sh
+sm750hdmifb-0.6.20/tests/build-all-kernels.sh
+sm750hdmifb-0.6.20/tests/check-a65-trace.sh
+sm750hdmifb-0.6.20/tests/check-backbuffer-staging.sh
+sm750hdmifb-0.6.20/tests/check-color-correction.sh
+sm750hdmifb-0.6.20/tests/check-console-blank.sh
+sm750hdmifb-0.6.20/tests/check-console-scanout.sh
+sm750hdmifb-0.6.20/tests/check-crc-uapi.sh
+sm750hdmifb-0.6.20/tests/check-drm-module.sh
+sm750hdmifb-0.6.20/tests/check-drm-packaging.sh
+sm750hdmifb-0.6.20/tests/check-drm-policy.sh
+sm750hdmifb-0.6.20/tests/check-drm-xorg-config.sh
+sm750hdmifb-0.6.20/tests/check-format-switch.sh
+sm750hdmifb-0.6.20/tests/check-hang-helper.sh
+sm750hdmifb-0.6.20/tests/check-hardware-cursor.sh
+sm750hdmifb-0.6.20/tests/check-headless-helper.sh
+sm750hdmifb-0.6.20/tests/check-identical-frame.sh
+sm750hdmifb-0.6.20/tests/check-kunit-drm.sh
+sm750hdmifb-0.6.20/tests/check-mesa-gallium.sh
+sm750hdmifb-0.6.20/tests/check-mesa-rpm.sh
+sm750hdmifb-0.6.20/tests/check-mouse-helper.sh
+sm750hdmifb-0.6.20/tests/check-oops-delta.sh
+sm750hdmifb-0.6.20/tests/check-param-helper.sh
+sm750hdmifb-0.6.20/tests/check-pm-probe.sh
+sm750hdmifb-0.6.20/tests/check-pmtest-helper.sh
+sm750hdmifb-0.6.20/tests/check-release-version.sh
+sm750hdmifb-0.6.20/tests/check-render-node.sh
+sm750hdmifb-0.6.20/tests/check-restore-path.sh
+sm750hdmifb-0.6.20/tests/check-rpm-dkms.sh
+sm750hdmifb-0.6.20/tests/check-scanout-crc.sh
+sm750hdmifb-0.6.20/tests/check-scratch-policy.sh
+sm750hdmifb-0.6.20/tests/check-shadow-async.sh
+sm750hdmifb-0.6.20/tests/check-shadow-dma.sh
+sm750hdmifb-0.6.20/tests/check-shadow-source-damage.sh
+sm750hdmifb-0.6.20/tests/check-sii902x-recovery.sh
+sm750hdmifb-0.6.20/tests/check-sm750-pkg.sh
+sm750hdmifb-0.6.20/tests/check-sm750-smi.sh
+sm750hdmifb-0.6.20/tests/check-soak-helper.sh
+sm750hdmifb-0.6.20/tests/check-softscale-codegen.sh
+sm750hdmifb-0.6.20/tests/check-softscale-map.sh
+sm750hdmifb-0.6.20/tests/check-softscale-sharpen.sh
+sm750hdmifb-0.6.20/tests/check-static.sh
+sm750hdmifb-0.6.20/tests/check-sysfs-attributes.sh
+sm750hdmifb-0.6.20/tests/check-test-pattern.sh
+sm750hdmifb-0.6.20/tests/check-vblank.c
+sm750hdmifb-0.6.20/tests/check-vt-helper.sh
+sm750hdmifb-0.6.20/tests/check-whitespace.sh
+sm750hdmifb-0.6.20/tests/scanout-pattern.c
+sm750hdmifb-0.6.20/tests/static/baseline/coccinelle.txt
+sm750hdmifb-0.6.20/tests/static/baseline/cppcheck.txt
+sm750hdmifb-0.6.20/tests/static/baseline/smatch.txt
+sm750hdmifb-0.6.20/tests/static/baseline/sparse.txt
+sm750hdmifb-0.6.20/tests/static/cocci/deref-under-null-check.cocci
+sm750hdmifb-0.6.20/tests/static/cocci/missing-unlock.cocci
+sm750hdmifb-0.6.20/tests/static/cocci/sizeof-pointer.cocci
+sm750hdmifb-0.6.20/tests/static/mk-cppdb.py
+sm750hdmifb-0.6.20/tests/static/smatch-check
+sm750hdmifb-0.6.20/tests/static/sparse-check
+sm750hdmifb-0.6.20/tests/static/whitespace-baseline.txt
+sm750hdmifb-0.6.20/tests/test-bbdither-rgb565.c
+sm750hdmifb-0.6.20/tests/test-scale-optimizations.c
+sm750hdmifb-0.6.20/tests/test-staging-results.py
+sm750hdmifb-0.6.20/tests/test-vblank-timer.py
+sm750hdmifb-0.6.20/tools/bbdither-rgb565.c
+sm750hdmifb-0.6.20/tools/bbdither-rgb565.h
+sm750hdmifb-0.6.20/tools/benchmark-staging.sh
+sm750hdmifb-0.6.20/tools/generate-bbdither8.js
+sm750hdmifb-0.6.20/tools/live-reload.sh
+sm750hdmifb-0.6.20/tools/mesa-gallium/load-probe.py
+sm750hdmifb-0.6.20/tools/mesa-gallium/probe/dmabuf-export.py
+sm750hdmifb-0.6.20/tools/mesa-gallium/probe/dmabuf-import.py
+sm750hdmifb-0.6.20/tools/mesa-gallium/probe/probe_common.py
+sm750hdmifb-0.6.20/tools/mesa-gallium/probe/screen-from-kms.py
+sm750hdmifb-0.6.20/tools/sm750-console.sh
+sm750hdmifb-0.6.20/tools/sm750-crc-cycle.sh
+sm750hdmifb-0.6.20/tools/sm750-hang.sh
+sm750hdmifb-0.6.20/tools/sm750-headless.sh
+sm750hdmifb-0.6.20/tools/sm750-mouse.c
+sm750hdmifb-0.6.20/tools/sm750-mouse.sh
+sm750hdmifb-0.6.20/tools/sm750-param.sh
+sm750hdmifb-0.6.20/tools/sm750-pkg.sh
+sm750hdmifb-0.6.20/tools/sm750-pm-probe.sh
+sm750hdmifb-0.6.20/tools/sm750-pmtest.sh
+sm750hdmifb-0.6.20/tools/sm750-restore-cycle.sh
+sm750hdmifb-0.6.20/tools/sm750-smi.c
+sm750hdmifb-0.6.20/tools/sm750-soak.sh
+sm750hdmifb-0.6.20/tools/sm750-vt.sh
+sm750hdmifb-0.6.20/tools/staging-pattern.c
+sm750hdmifb-0.6.20/tools/staging-results.py
+sm750hdmifb-0.6.20/tools/vbios-re/check.sh
+sm750hdmifb-0.6.20/tools/vbios-re/reencode.py
+sm750hdmifb-0.6.20/tools/vbios-re/regions.txt
+sm750hdmifb-0.6.20/tools/vbios-re/trace.py
+sm750hdmifb-0.6.20/tools/vbios-re/trace.sh
+sm750hdmifb-0.6.20/vbios-re/model/README.md
+sm750hdmifb-0.6.20/vbios-re/model/clock.c
+sm750hdmifb-0.6.20/vbios-re/model/dpms.c
+sm750hdmifb-0.6.20/vbios-re/model/mode_table.c
+sm750hdmifb-0.6.20/vbios-re/model/panel.c
+sm750hdmifb-0.6.20/vbios-re/model/rom.c
+sm750hdmifb-0.6.20/vbios-re/model/rom.h
+sm750hdmifb-0.6.20/vbios-re/model/sii9024a.c
+
+CHECKSUMS
+61399362f76dee466bb712c0638b85f6c8f7e2227892fce7361078502e4ec059  sm750hdmifb_0.6.20_all.deb
+11c1dda0350462f647e4e5c7f757fffa17782d264075652b71f5371b8ba3cfe0  sm750hdmifb-tools_0.6.20_amd64.deb
+3b1a0d6aaba780deaf0694c4015d3cf6868dcff2571d4b3f0499edbd7993c5c2  sm750hdmifb-0.6.20-source.tar.gz
+
+61399362f76dee466bb712c0638b85f6c8f7e2227892fce7361078502e4ec059  sm750hdmifb_0.6.20_all.deb
+3b1a0d6aaba780deaf0694c4015d3cf6868dcff2571d4b3f0499edbd7993c5c2  sm750hdmifb-0.6.20-source.tar.gz
+11c1dda0350462f647e4e5c7f757fffa17782d264075652b71f5371b8ba3cfe0  sm750hdmifb-tools_0.6.20_amd64.deb

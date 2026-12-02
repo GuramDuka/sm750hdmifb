@@ -1,34 +1,47 @@
-# SUPERSEDED (T23, 2026-11-18): this transcript records a 73-file payload
-# assertion from the tree as it stood at the "# utc:" stamp below. The same
-# assertion prints 115 files in the current tree:
-#   git ls-files -- . ":(exclude)docs/plan" ":(exclude)docs/evidence" ":(exclude)docs/images" | wc -l
-# This run predates the %posttrans stale-registration purge (T22), so no
-# "removing stale DKMS registration" line appears here. That behaviour and its
-# result are recorded in docs/evidence/runtime/22-dkms-stale-purge.txt.
-# Nothing below this note is edited; the file is kept as the historical record.
-# utc: 2026-11-18T06:55:24Z
-# running kernel: 7.3.4-100.fc43.x86_64
-# compiler: /usr/bin/gcc -> gcc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+# utc: 2026-12-02T12:24:01Z
+# running kernel: 7.3.5-100.fc43.x86_64
+# compiler: gcc (GCC) 14.4.1 20260724 (Red Hat 14.4.1-2)
 # command: ./tests/check-rpm-dkms.sh
-# env: LC_ALL=C; SM750_RPM_WORK=/mega/tmp/sm750/t6; SM750_RPM_EVIDENCE=/home/coder/sm750hdmifb/docs/evidence/packaging
+# env: LC_ALL=C; SM750_RPM_WORK=/mega/tmp/sm750/t6; SM750_RPM_EVIDENCE=/mega/tmp/sm750/w3-pack/ev07b (per-step logs 01-06 written there, not committed; this file is the full script stdout)
+# tree: commit 635d96f51dba71b561504822bd40843ca7e99392, clean except the work of a concurrent agent outside packaging/ and tests/check-mesa-rpm.sh
 # workdir: /home/coder/sm750hdmifb
 
 --- output ---
-OK: source payload matches git ls-files (73 files)
-OK: rpmbuild -ba exit 0: sm750hdmifb-0.6.0-1.fc43.src.rpm, sm750hdmifb-0.6.0-1.fc43.noarch.rpm
-OK: dependencies: BuildRequires 4, runtime dkms, post dkms+kmod, preun dkms
+OK: source payload matches the ship list (186 files)
+OK: rpmbuild -ba exit 0: sm750hdmifb-0.6.20-1.fc43.src.rpm, sm750hdmifb-0.6.20-1.fc43.noarch.rpm, sm750hdmifb-tools-0.6.20-1.fc43.x86_64.rpm
+OK: dependencies: BuildRequires 4 (module) and 2 (tools), runtime dkms, post dkms+kmod, preun dkms
+OK: tools package: BuildRequires gcc+libdrm-devel, runtime libdrm, arch x86_64
 OK: scriptlets: add in %post, build+install+depmod in %posttrans, remove in %preun, no %postun
-OK: %files: 36 files, 4 owned directories, 2 %config(noreplace) entries
-OK: missing headers: warning on stderr, exit 0; build/install/depmod sequence verified
-OK: dkms sandbox: sm750hdmifb/0.6.0, 7.3.4-100.fc43.x86_64, x86_64: built
-OK: built object: /mega/tmp/sm750/t6/dkms/sm750hdmifb/0.6.0/7.3.4-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko (320960 bytes, host tree untouched)
-SKIP: dnf install sm750hdmifb-0.6.0-1.fc43.noarch.rpm: needs root (writes /usr/src, /etc, /var/lib/dkms)
+OK: %files: 37 files, 4 owned directories, 2 %config(noreplace) entries
+OK: tools %files: /usr/bin/sm750-smi only, 0755, no module content; payload runs
+plant_purge_after_build: rejected
+plant_clean_directive: rejected
+plant_unconditional_hint: rejected
+plant_broken_tree_escalation: rejected (no broken-tree warning)
+plant_unsafe_version: rejected (an unsafe version reached dkms remove)
+plant_dangling_link_kept: rejected (the second dangling kernel link survived)
+plant_localized_evidence: rejected
+plant_trailing_whitespace: rejected
+OK: missing headers: warning on stderr, exit 0; purge, build, install, depmod sequence verified
+OK: stale purge: sm750hdmifb/0.5.9 and 0.6.0 removed, 0.6.20 and other module names untouched
+OK: failed removal: dkms exit 4 downgraded to the spec warning, exit 0, loop continued
+OK: broken 0.6.1 tree: deleted before the build loop, install still attempted, exit 0
+OK: unsafe status field: skipped before any path is formed, dkms root intact
+OK: dangling kernel link: removed before the build loop, resolvable link kept, exit 0
+OK: dkms.conf has no CLEAN directive; console zero-frame hint is conditional
+OK: planted controls: 8 rejected
+OK: evidence transcripts 01-06: no non-ASCII byte, captured under LC_ALL=C
+OK: evidence transcripts 01-06: no trailing whitespace
+OK: dkms sandbox: sm750hdmifb/0.6.20, 7.3.5-100.fc43.x86_64, x86_64: built
+OK: built object: /mega/tmp/sm750/t6/dkms/sm750hdmifb/0.6.20/7.3.5-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko (457056 bytes, host tree untouched)
+SKIP: dnf install sm750hdmifb-0.6.20-1.fc43.noarch.rpm: needs root (writes /usr/src, /etc, /var/lib/dkms)
+SKIP: dnf install sm750hdmifb-tools-0.6.20-1.fc43.x86_64.rpm: needs root (writes /usr/bin)
 SKIP: dkms status showing 'installed' in the host tree: needs root, follows the skipped dnf install
 SKIP: dkms install (even with --installtree): 'Error! You must be root to use this command.'
+SKIP: dkms remove -m sm750hdmifb -v 0.5.9 --all in the host tree: not in the sudoers allowlist (only -v 0.6.2 is); the purge runs inside the RPM %posttrans instead, and the rootless run above proves the call sequence
 SKIP: modinfo of the installed module: needs root, follows the skipped dnf install
 SKIP: dnf remove sm750hdmifb: needs root and the skipped dnf install
 SKIP: dkms status after erase (registration gone): needs root, follows the skipped dnf remove
 SKIP: closing commands recorded in docs/evidence/EVIDENCE-GAPS.md GAP-B7
-RPM/DKMS checks passed: sm750hdmifb 0.6.0, sandbox built, root-only steps skipped
-
+RPM/DKMS checks passed: sm750hdmifb 0.6.20 (+ sm750hdmifb-tools 0.6.20/x86_64), sandbox built, 8 planted controls rejected, root-only steps skipped
 # exit: 0

@@ -1,0 +1,9 @@
+# utc: 2026-12-02T12:23:35Z
+# running kernel: 7.3.5-100.fc43.x86_64
+# command: ./tests/audit-release.sh
+# note: dist/sm750hdmifb-0.6.20-source.tar.gz was regenerated from a clean worktree at commit 635d96f51dba71b561504822bd40843ca7e99392 with the archive recipe in build-package.sh (git ls-files minus packaging/source-excludes.sh paths), because the archive on disk predated the commit that added packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README and tests/check-mesa-rpm.sh; dist/SHA256SUMS was recomputed in deb, source, tools order
+# workdir: /home/coder/sm750hdmifb
+
+--- output ---
+Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt
+# exit: 0
