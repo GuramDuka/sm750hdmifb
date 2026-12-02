@@ -190,7 +190,7 @@ check_rect() {
 	require "$body" 'sdev->rgb565_scanout_snapshot_valid = false;' \
 		"the painter leaves the RGB565 snapshot valid"
 
-	body=$(fn_body "$file" 'static void sm750_paint_test_pattern(')
+	body=$(fn_body "$file" 'static bool sm750_paint_test_pattern(')
 	[ -n "$body" ] || fail "$file: sm750_paint_test_pattern not found"
 	require "$body" 'sm750_test_pattern_ctx_init(sdev, width, height, &ctx)' \
 		"the painter does not use the shared guard set"
@@ -305,10 +305,16 @@ check_rotation() {
 		"an animation tick does not move the disc"
 	require "$work" 'sdev->test_pattern_ticks' \
 		"the palette rotation is not counted in ticks"
-	require "$work" 'if (painted && delay)' \
-		"a tick re-arms without a live card or a delay"
+	require "$work" 'if ((painted || reschedule) && delay)' \
+		"a tick re-arms without a paint or a pending recheck, or without a delay"
+	# An animation tick stays silent; the only log allowed in the work item is
+	# the one-shot recovery paint, which explains a card the transcript would
+	# otherwise show as never painted (A79).
 	if grep -qF 'drm_info(' <<<"$work"; then
-		fail "a rotation tick logs with drm_info"
+		[ "$(grep -cF 'drm_info(' <<<"$work")" -le 1 ] ||
+			fail "a rotation tick logs with drm_info"
+		grep -qF 'painted a test card' <<<"$work" ||
+			fail "a rotation tick logs with drm_info"
 	fi
 
 	period=$(fn_body "$file" 'static unsigned int sm750_test_pattern_period(')
@@ -367,8 +373,13 @@ check_crc_ownership() {
 	[ -n "$should" ] || fail "$file: sm750_test_pattern_should_paint not found"
 	require "$should" 'if (READ_ONCE(sdev->crc_enabled))' \
 		"the paint decision ignores an armed CRC source"
-	require "$should" 'return !READ_ONCE(sdev->drm.master) && blank;' \
-		"an unowned blank frame is not distinguished from a master's black frame"
+	require "$should" 'want = blank && !READ_ONCE(sdev->frame_committed_since_enable);' \
+		"an unowned blank frame is not distinguished from a committed client frame"
+	if grep -qF 'drm.master' <<<"$should"; then
+		fail "the paint decision still tests dev->master: libkwin never calls drmSetMaster(), so it is always NULL and the test is vacuous on this host"
+	fi
+	require "$should" 'the pattern would change the sampled frame' \
+		"the CRC suppression is not logged, so a card-less transcript looks like the decision never ran"
 	crc_line=$(first_line "$should" 'READ_ONCE(sdev->crc_enabled)')
 	always_line=$(first_line "$should" 'case SM750_TEST_PATTERN_ALWAYS:')
 	[ -n "$crc_line" ] ||
@@ -464,7 +475,7 @@ plant_no_cancel_disable() {
 # (f) A client commit no longer stops the animation.
 plant_no_cancel_update() {
 	awk '
-		index($0, "if (sdev->test_pattern_active)") { skip = 1; next }
+		index($0, "if (sdev->test_pattern_active || sdev->test_pattern_recheck)") { skip = 1; next }
 		skip { skip = 0; next }
 		{ print }' "$1" >"$1.tmp"
 	mv "$1.tmp" "$1"
@@ -533,7 +544,7 @@ plant_tick_ignores_crc() {
 # (q) A one-shot skip in front of the cancel: the RCA's test_pattern_fresh.
 plant_one_shot_skip() {
 	awk '
-		index($0, "\tif (sdev->test_pattern_active)") == 1 { in_blk = 1 }
+		index($0, "if (sdev->test_pattern_active || sdev->test_pattern_recheck)") > 0 { in_blk = 1 }
 		in_blk && !done {
 			print
 			print "\t\tsdev->test_pattern_active = false;"
@@ -544,9 +555,10 @@ plant_one_shot_skip() {
 		{ print }' "$1" >"$1.tmp"
 	mv "$1.tmp" "$1"
 }
-# (r) The paint condition drops the master test: a black desktop is painted over.
+# (r) The paint condition drops the committed-frame test: a frame a client
+# committed since the enable is painted over.
 plant_no_master_test() {
-	sed -i 's/return !READ_ONCE(sdev->drm.master) && blank;/return blank;/' "$1"
+	sed -i 's/want = blank \&\& !READ_ONCE(sdev->frame_committed_since_enable);/want = blank;/' "$1"
 }
 
 # Every planted defect must be caught, otherwise the gate is decorative.
@@ -581,6 +593,6 @@ control crc_source_ignored plant_crc_ignored
 control crc_arm_keeps_card plant_crc_no_cancel
 control tick_ignores_crc plant_tick_ignores_crc
 control one_shot_upload_skip plant_one_shot_skip
-control black_master_frame plant_no_master_test
+control committed_frame_overpainted plant_no_master_test
 
 echo "Test-pattern fallback checks passed"

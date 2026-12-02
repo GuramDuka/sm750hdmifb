@@ -753,6 +753,16 @@ struct sm750_drm_device {
 	bool rgb565_scanout_snapshot_valid;
 	bool backbuffer_shadow_valid[2];
 	bool test_pattern_active;
+	/*
+	 * A79: the card is only armed by an enable, so an enable whose CRC
+	 * gate denied it used to wait for an unrelated modeset (194 s in the
+	 * incident). These carry the same decision to the existing work item
+	 * and record why a transcript shows no card.
+	 */
+	bool test_pattern_recheck;
+	bool blank_frame_reported;
+	bool test_pattern_crc_suppress_reported;
+	bool frame_committed_since_enable;
 	enum sm750_test_pattern_mode test_pattern_mode;
 	bool hardware_cursor;
 	bool cursor_image_valid;
@@ -4209,6 +4219,45 @@ static bool sm750_shadow_frame_is_blank(struct sm750_drm_device *sdev,
 }
 
 /*
+ * A79: the recheck on the work item has no plane state to sample, but the
+ * enable it follows already staged the same frame into the shadow source
+ * (sm750_async_seed_source()), so the CPU copy answers the sampler's question.
+ * An unreadable source is not a blank one: only a fully sampled all-zero
+ * frame counts as unpainted, so a stale or short buffer never paints a card
+ * over a picture.
+ */
+static bool sm750_async_source_is_blank(struct sm750_drm_device *sdev)
+{
+	unsigned int width = sdev->shadow_source_width;
+	unsigned int height = sdev->shadow_source_height;
+	unsigned int pitch = sdev->shadow_source_pitch;
+	unsigned int stride = pitch / sizeof(u32);
+	bool blank = false;
+	u32 *source;
+	unsigned int x;
+	unsigned int y;
+
+	mutex_lock(&sdev->async_lock);
+	source = sdev->async_source;
+	if (source && sdev->async_source_valid && width >= 64 &&
+	    height >= 64 && pitch >= width * sizeof(u32) && stride &&
+	    (u64)pitch * height <= sdev->scanout_frame_size) {
+		blank = true;
+		for (y = 0; blank && y < height; y += 16) {
+			for (x = 0; x < width; x += 16) {
+				if (READ_ONCE(source[(size_t)y * stride + x])) {
+					blank = false;
+					break;
+				}
+			}
+		}
+	}
+	mutex_unlock(&sdev->async_lock);
+
+	return blank;
+}
+
+/*
  * Test-card fallback: when the pipe is about to scan a frame nobody has
  * painted, draw one instead of showing a black panel. The card is written
  * straight into the scanout window; a later client commit overwrites it
@@ -4461,15 +4510,28 @@ static bool sm750_test_pattern_ctx_init(struct sm750_drm_device *sdev,
 	return true;
 }
 
-static void sm750_paint_test_pattern(struct sm750_drm_device *sdev, u32 width,
+static bool sm750_paint_test_pattern(struct sm750_drm_device *sdev, u32 width,
 				     u32 height)
 {
 	struct sm750_test_pattern_ctx ctx;
 
-	if (!sm750_test_pattern_ctx_init(sdev, width, height, &ctx))
-		return;
+	if (!sm750_test_pattern_ctx_init(sdev, width, height, &ctx)) {
+		/*
+		 * A79: the transcript must not claim a card it did not paint;
+		 * this refusal used to be silent while the caller logged
+		 * success unconditionally.
+		 */
+		drm_info(&sdev->drm,
+			 "test card not painted: geometry refused (%ux%u, pitch %#x, softscale %d, scanout offset %#x)\n",
+			 width, height, sdev->scanout_pitch,
+			 sdev->softscale_active ? 1 : 0,
+			 sdev->scanout_offset);
+		return false;
+	}
 
 	sm750_test_pattern_rect(sdev, &ctx, 0, 0, width, height);
+
+	return true;
 }
 
 /* Start the disc in the middle of the card, moving diagonally. Called once
@@ -4620,7 +4682,33 @@ static unsigned int sm750_test_pattern_anim(struct sm750_drm_device *sdev)
 static void sm750_test_pattern_cancel(struct sm750_drm_device *sdev)
 {
 	sdev->test_pattern_active = false;
+	sdev->test_pattern_recheck = false;
 	cancel_delayed_work_sync(&sdev->test_pattern_work);
+}
+
+/*
+ * A79: the card is armed by an enable, so an enable that the CRC gate denied -
+ * or one that ran before the console had anything to show - left nothing
+ * scheduled to retry (the panel scanned an unpainted frame for 194 s in
+ * docs/evidence/runtime/67-post-reload-blank-screen.txt). Hand the same
+ * decision to the existing work item, at the cadence the card would animate
+ * at; an arriving frame cancels it, and it never paints over an armed CRC
+ * source.
+ */
+static void sm750_test_pattern_arm_recheck(struct sm750_drm_device *sdev)
+{
+	unsigned int delay = sm750_test_pattern_anim(sdev);
+
+	if (!delay)
+		delay = sm750_test_pattern_period(sdev);
+	if (!delay || sdev->test_pattern_mode != SM750_TEST_PATTERN_AUTO ||
+	    sdev->test_pattern_active || !sdev->async_source ||
+	    !sdev->blank_frame_reported)
+		return;
+
+	sdev->test_pattern_recheck = true;
+	schedule_delayed_work(&sdev->test_pattern_work,
+			      msecs_to_jiffies(delay));
 }
 
 static void sm750_test_pattern_work(struct work_struct *work)
@@ -4632,6 +4720,7 @@ static void sm750_test_pattern_work(struct work_struct *work)
 	unsigned int period = sm750_test_pattern_period(sdev);
 	unsigned int delay = anim ? anim : period;
 	bool painted = false;
+	bool reschedule = false;
 
 	mutex_lock(&sdev->mode_lock);
 	/*
@@ -4676,10 +4765,45 @@ static void sm750_test_pattern_work(struct work_struct *work)
 			}
 			painted = true;
 		}
+	} else if (sdev->test_pattern_recheck) {
+		/*
+		 * A79: the enable that found an unpainted frame was denied the
+		 * card, so nothing painted the panel and no later enable is
+		 * guaranteed. Paint it here instead - but only while the frame
+		 * is still blank and still nobody's, and never over an armed
+		 * CRC source (A36). While that gate holds, stay pending: the
+		 * CRC source can stop with no hook to wake the card again.
+		 */
+		sdev->test_pattern_recheck = false;
+		if (sdev->blank_frame_reported &&
+		    !READ_ONCE(sdev->frame_committed_since_enable) &&
+		    sdev->test_pattern_width && sdev->test_pattern_height &&
+		    sm750_async_source_is_blank(sdev)) {
+			if (READ_ONCE(sdev->crc_enabled)) {
+				sdev->test_pattern_recheck = true;
+				reschedule = true;
+			} else {
+				sm750_test_pattern_disc_reset(sdev,
+						sdev->test_pattern_width,
+						sdev->test_pattern_height);
+				painted = sm750_paint_test_pattern(sdev,
+						sdev->test_pattern_width,
+						sdev->test_pattern_height);
+				sdev->test_pattern_active = true;
+				if (painted)
+					drm_info(&sdev->drm,
+						 "painted a test card: no client has produced a frame (test_pattern=%s)\n",
+						 sm750_test_pattern_names[sdev->test_pattern_mode]);
+			}
+		}
 	}
 	mutex_unlock(&sdev->mode_lock);
 
-	if (painted && delay)
+	/*
+	 * A79: a recheck still waiting on the CRC gate keeps its slot; the card
+	 * animation reschedules itself as before.
+	 */
+	if ((painted || reschedule) && delay)
 		schedule_delayed_work(&sdev->test_pattern_work,
 				      msecs_to_jiffies(delay));
 }
@@ -4692,23 +4816,54 @@ static void sm750_test_pattern_work(struct work_struct *work)
 static bool sm750_test_pattern_should_paint(struct sm750_drm_device *sdev,
 					    bool blank)
 {
-	if (READ_ONCE(sdev->crc_enabled))
+	bool want;
+
+	/*
+	 * A36: an armed CRC source must sample a still frame, so the card
+	 * cannot paint - test_pattern=always included. This is checked before
+	 * the mode switch so no mode can override it.
+	 */
+	if (READ_ONCE(sdev->crc_enabled)) {
+		/*
+		 * Say so once per load, or a transcript without a card reads
+		 * as "the decision never ran". Only when the card was wanted:
+		 * with no blank frame and test_pattern=auto nothing was lost.
+		 */
+		if ((sdev->test_pattern_mode == SM750_TEST_PATTERN_ALWAYS ||
+		     (sdev->test_pattern_mode == SM750_TEST_PATTERN_AUTO &&
+		      blank)) &&
+		    !READ_ONCE(sdev->test_pattern_crc_suppress_reported)) {
+			WRITE_ONCE(sdev->test_pattern_crc_suppress_reported,
+				   true);
+			drm_info(&sdev->drm,
+				 "test card not painted: a scanout CRC source is armed and the pattern would change the sampled frame\n");
+		}
 		return false;
+	}
+
 	switch (sdev->test_pattern_mode) {
 	case SM750_TEST_PATTERN_ALWAYS:
-		return true;
+		want = true;
+		break;
 	case SM750_TEST_PATTERN_AUTO:
+		/*
+		 * A79: the old test also required that dev->master be NULL,
+		 * which is always true on this host: the installed compositor
+		 * calls drmIsMaster()/drmDropMaster() but never drmSetMaster(),
+		 * so the DRM master pointer stays NULL for a live session and
+		 * that half asserted nothing. What the card must not cover is a frame
+		 * somebody committed since the enable sampled the buffer, which
+		 * sm750_pipe_update() records directly: strictly stronger than
+		 * the old test here, and it cannot fire over a committed client
+		 * frame. A fbcon commit that paints makes blank false anyway.
+		 */
+		want = blank && !READ_ONCE(sdev->frame_committed_since_enable);
 		break;
 	default:
 		return false;
 	}
-	/*
-	 * An all-black frame from a userspace master is a legitimate picture
-	 * (a desktop, a screensaver, the CRC harness' own black buffer), not
-	 * an unpainted buffer. The in-kernel fbdev client never becomes a
-	 * master, so it still gets the card.
-	 */
-	return !READ_ONCE(sdev->drm.master) && blank;
+
+	return want;
 }
 
 /*
@@ -4816,8 +4971,6 @@ static void sm750_pipe_enable(struct drm_simple_display_pipe *pipe,
 	u64 frame_size;
 	u8 cpp;
 	int ret;
-	/* Once per module load: the precondition does not vary per modeset. */
-	static bool blank_frame_reported;
 
 	sdev->mode_stage = SM750_MODE_STAGE_NONE;
 	sdev->enable_failed = false;
@@ -4929,8 +5082,15 @@ static void sm750_pipe_enable(struct drm_simple_display_pipe *pipe,
 programmed:
 	if (!ret) {
 		bool blank = false;
+		bool painted = false;
 		unsigned int period;
 
+		/*
+		 * A79: a new picture is about to reach the panel, so a commit
+		 * that delivered the old one says nothing about this enable's
+		 * frame; the card decision below reads only commits after this.
+		 */
+		WRITE_ONCE(sdev->frame_committed_since_enable, false);
 		sdev->backbuffer_ready = sdev->backbuffer_available;
 		if (sdev->backbuffer_ready)
 			drm_info(&sdev->drm,
@@ -4941,10 +5101,10 @@ programmed:
 		if (sdev->shadow_scanout && plane_state->fb)
 			blank = sm750_shadow_frame_is_blank(sdev,
 					to_drm_shadow_plane_state(plane_state));
-		if (blank && !blank_frame_reported) {
-			blank_frame_reported = true;
+		if (blank && !sdev->blank_frame_reported) {
+			sdev->blank_frame_reported = true;
 			drm_info(&sdev->drm,
-				 "console framebuffer is blank: the panel now scans a frame nobody has painted (is the foreground VT in KD_TEXT?)\n");
+				 "console framebuffer is blank: the panel now scans a frame nobody has painted (fbcon paints only in KD_TEXT, so the foreground VT is in KD_GRAPHICS)\n");
 		}
 		/*
 		 * Fallback for a foreground VT in KD_GRAPHICS with no
@@ -4960,13 +5120,14 @@ programmed:
 			sm750_test_pattern_disc_reset(sdev,
 						      sdev->test_pattern_width,
 						      sdev->test_pattern_height);
-			sm750_paint_test_pattern(sdev,
-						 sdev->test_pattern_width,
-						 sdev->test_pattern_height);
+			painted = sm750_paint_test_pattern(sdev,
+					sdev->test_pattern_width,
+					sdev->test_pattern_height);
 			sdev->test_pattern_active = true;
-			drm_info(&sdev->drm,
-				 "painted a test card: no client has produced a frame (test_pattern=%s)\n",
-				 sm750_test_pattern_names[sdev->test_pattern_mode]);
+			if (painted)
+				drm_info(&sdev->drm,
+					 "painted a test card: no client has produced a frame (test_pattern=%s)\n",
+					 sm750_test_pattern_names[sdev->test_pattern_mode]);
 			period = sm750_test_pattern_anim(sdev);
 			if (!period)
 				period = sm750_test_pattern_period(sdev);
@@ -4974,6 +5135,16 @@ programmed:
 				schedule_delayed_work(&sdev->test_pattern_work,
 						      msecs_to_jiffies(period));
 		}
+		/*
+		 * A79: if this enable was denied the card, nothing else is
+		 * scheduled to paint it - the panel would scan an unpainted
+		 * frame until an unrelated modeset. Keep the same decision on
+		 * the work item; the probe arms it too, for a load whose only
+		 * enable ran before the fbdev client existed.
+		 */
+		if (blank && !sdev->test_pattern_active)
+			sm750_test_pattern_arm_recheck(sdev);
+
 		drm_crtc_vblank_on(&pipe->crtc);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
 		/* After vblank_on(): the re-arm targets the rebuilt count. */
@@ -5062,8 +5233,17 @@ static void sm750_pipe_update(struct drm_simple_display_pipe *pipe,
 	 * set by pipe_enable() would swallow the CLIENT's first frame, not the
 	 * enabling commit's own upload.
 	 */
-	if (sdev->test_pattern_active)
+	if (sdev->test_pattern_active || sdev->test_pattern_recheck)
 		sm750_test_pattern_cancel(sdev);
+
+	/*
+	 * A79: a commit other than the enabling modeset is a frame this pipe
+	 * was asked to show after the enable sampled the buffer, so the card
+	 * decision must see it. The enabling commit's own plane update runs
+	 * with mode_changed set (see above) and does not count.
+	 */
+	if (!pipe->crtc.state->mode_changed)
+		WRITE_ONCE(sdev->frame_committed_since_enable, true);
 
 	/*
 	 * A disable clears the scanout geometry and the upload paths below
@@ -6877,6 +7057,14 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 	mutex_unlock(&sm750_color_ctx.lock);
 	drm_kms_helper_poll_init(&sdev->drm);
 	drm_client_setup(&sdev->drm, drm_format_info(DRM_FORMAT_XRGB8888));
+	/*
+	 * A79: drm_client_setup() has just run the fbdev client's first enable,
+	 * and if the CRC gate or the blank decision denied the card there,
+	 * nothing else would ever paint it (the reload incident left the panel
+	 * on an unpainted frame for 194 s). Arm the recheck now that the client
+	 * exists; it is a no-op unless that enable reported a blank console.
+	 */
+	sm750_test_pattern_arm_recheck(sdev);
 	drm_info(&sdev->drm,
 		 "registered SM750 HDMI DRM device with %u MiB VRAM (%s, primary controller)\n",
 		 sdev->vram_size >> 20,

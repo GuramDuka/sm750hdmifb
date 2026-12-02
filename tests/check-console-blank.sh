@@ -14,6 +14,15 @@
 #     sm750_program_mode() and behind a once-per-load latch,
 #   - a diagnostic that cannot change behaviour (no return, no goto).
 #
+# A79 (docs/evidence/runtime/67-post-reload-blank-screen.txt): the card that
+# covers an unpainted buffer was armed only by an enable, and an armed CRC
+# source suppressed it at exactly that enable, so a load could scan zeros for
+# minutes. The gate also requires:
+#   - a one-shot recheck of the same decision on the existing work item,
+#     armed after drm_client_setup() and cancelled by any arriving frame,
+#   - the recheck to never paint over an armed CRC source, and to say so,
+#   - the "painted a test card" line to be gated on a paint that happened.
+#
 # Usage: tests/check-console-blank.sh [source file]
 #        tests/check-console-blank.sh --single [source file]   (no self-test)
 
@@ -101,13 +110,22 @@ check_emit() {
 
 	# The diagnostic must be one drm_info() with the full explanation: a
 	# terse line would read as a defect report rather than a precondition.
-	grep -F 'is the foreground VT in KD_TEXT?' <<<"$body" >/dev/null ||
-		fail "the diagnostic does not name the KD_TEXT precondition"
-	grep -F 'static bool blank_frame_reported;' <<<"$body" >/dev/null ||
-		fail "the diagnostic has no once-per-module-load latch"
-	grep -F '!blank_frame_reported' <<<"$body" >/dev/null ||
+	# A79: the model above the sampler says fbcon paints only in KD_TEXT, so
+	# a blank fbdev buffer means KD_GRAPHICS; the old text asked for the
+	# inverse condition and taught the reader the wrong cause.
+	grep -F 'the foreground VT is in KD_GRAPHICS' <<<"$body" >/dev/null ||
+		fail "the diagnostic does not state the KD_GRAPHICS precondition"
+	# A79: the latch moved from a function-static to the device so the
+	# recheck on the work item can read it; once-per-load is unchanged,
+	# because a new module load is a new device.
+	grep -F 'bool blank_frame_reported;' "$file" >/dev/null ||
+		fail "the blank-console latch is not recorded on the device"
+	if grep -F 'static bool blank_frame_reported;' <<<"$body" >/dev/null; then
+		fail "the blank-console latch is still a function-static"
+	fi
+	grep -F '!sdev->blank_frame_reported' <<<"$body" >/dev/null ||
 		fail "the latch never guards the diagnostic"
-	grep -F 'blank_frame_reported = true;' <<<"$body" >/dev/null ||
+	grep -F 'sdev->blank_frame_reported = true;' <<<"$body" >/dev/null ||
 		fail "the latch is never set"
 
 	# Behaviour: the block may only log. Any control flow here would let a
@@ -120,7 +138,7 @@ check_emit() {
 		>/dev/null ||
 		fail "the blank frame is sampled without the shadow-path guard"
 	block=$(awk '
-		/if \(blank && !blank_frame_reported\) \{/ { in_block = 1 }
+		/if \(blank && !sdev->blank_frame_reported\) \{/ { in_block = 1 }
 		in_block { print }
 		in_block && /^\t\t\}$/ { exit }' <<<"$body")
 	[ -n "$block" ] || fail "the blank-console guard is gone"
@@ -139,8 +157,100 @@ check_emit() {
 		fail "sm750_pipe_disable keeps a stale shadow source pitch"
 }
 
+# A79: the card decision must outlive the enable that was denied it. The
+# incident transcript left the panel unpainted for 194 s because the only
+# paint site is an enable whose CRC gate was closed, and nothing retried.
+check_recheck() {
+	local file=$1
+	local body work
+
+	grep -F 'bool test_pattern_recheck;' "$file" >/dev/null ||
+		fail "$file: the card recheck has no pending state"
+
+	body=$(fn_body "$file" 'static void sm750_test_pattern_arm_recheck(')
+	[ -n "$body" ] || fail "$file: sm750_test_pattern_arm_recheck not found"
+	grep -F 'sdev->test_pattern_recheck = true;' <<<"$body" >/dev/null ||
+		fail "the recheck is never armed"
+	grep -F 'SM750_TEST_PATTERN_AUTO' <<<"$body" >/dev/null ||
+		fail "the recheck is armed even when test_pattern is not auto"
+	grep -F 'sdev->test_pattern_active' <<<"$body" >/dev/null ||
+		fail "the recheck is armed over a running card"
+	grep -F 'schedule_delayed_work(&sdev->test_pattern_work,' <<<"$body" \
+		>/dev/null ||
+		fail "the recheck does not use the existing card work item"
+
+	# The arm after drm_client_setup() is the fix: the fbdev enable a reload
+	# lands in has already run (and been denied) by then.
+	grep -A10 -F 'drm_client_setup(&sdev->drm,' "$file" |
+		grep -F 'sm750_test_pattern_arm_recheck(sdev);' >/dev/null ||
+		fail "the probe never arms the recheck after drm_client_setup()"
+
+	work=$(fn_body "$file" 'static void sm750_test_pattern_work(')
+	[ -n "$work" ] || fail "$file: sm750_test_pattern_work not found"
+	grep -F 'sdev->test_pattern_recheck' <<<"$work" >/dev/null ||
+		fail "the card work item never retries a denied card"
+	grep -F 'sm750_async_source_is_blank(sdev)' <<<"$work" >/dev/null ||
+		fail "the recheck does not re-sample the console shadow"
+	grep -F 'sdev->frame_committed_since_enable' <<<"$work" >/dev/null ||
+		fail "the recheck ignores a frame committed since the enable"
+
+	# The definition, not the forward declaration next to sm750_crc_enable().
+	body=$(awk '/^static void sm750_test_pattern_cancel\(struct sm750_drm_device \*sdev\)$/{ in_def = 1 } in_def { print } in_def && /^}/ { exit }' "$file")
+	[ -n "$body" ] || fail "$file: sm750_test_pattern_cancel not found"
+	grep -F 'sdev->test_pattern_recheck = false;' <<<"$body" >/dev/null ||
+		fail "cancelling the card leaves a recheck pending"
+
+	body=$(fn_body "$file" 'static void sm750_pipe_update(')
+	[ -n "$body" ] || fail "$file: sm750_pipe_update not found"
+	grep -F 'if (sdev->test_pattern_active || sdev->test_pattern_recheck)' \
+		<<<"$body" >/dev/null ||
+		fail "an arriving frame does not cancel a pending recheck"
+	grep -F 'sdev->frame_committed_since_enable, true);' <<<"$body" \
+		>/dev/null ||
+		fail "a committed frame is not recorded for the card decision"
+
+	# The master half was blind here (no drmSetMaster on this host); the
+	# replacement must be observable and must keep the CRC guarantee.
+	body=$(fn_body "$file" 'static bool sm750_test_pattern_should_paint(')
+	[ -n "$body" ] || fail "$file: sm750_test_pattern_should_paint not found"
+	if grep -F 'drm.master' <<<"$body" >/dev/null; then
+		fail "the card decision still reads dev->master, which is never set here"
+	fi
+	grep -F 'sdev->frame_committed_since_enable' <<<"$body" >/dev/null ||
+		fail "the card decision ignores a committed frame"
+	grep -F 'READ_ONCE(sdev->crc_enabled)' <<<"$body" >/dev/null ||
+		fail "the card decision no longer refuses an armed CRC source"
+	grep -F 'would change the sampled frame' <<<"$body" >/dev/null ||
+		fail "a CRC-suppressed card is not logged"
+
+	# The transcript must not claim a card that was not painted.
+	grep -F 'static bool sm750_paint_test_pattern(' "$file" >/dev/null ||
+		fail "the painter cannot report a refusal"
+	body=$(fn_body "$file" 'static bool sm750_paint_test_pattern(')
+	grep -F 'test card not painted: geometry refused' <<<"$body" >/dev/null ||
+		fail "a refused paint is still silent"
+	body=$(fn_body "$file" 'static void sm750_pipe_enable(')
+	grep -A2 -F 'if (painted)' <<<"$body" | grep -F 'painted a test card' \
+		>/dev/null ||
+		fail "the success line is not gated on a paint that happened"
+
+	# The recheck needs a CPU copy of the frame it re-samples.
+	body=$(fn_body "$file" 'static bool sm750_async_source_is_blank(')
+	[ -n "$body" ] || fail "$file: sm750_async_source_is_blank not found"
+	grep -F 'y += 16' <<<"$body" >/dev/null ||
+		fail "the recheck does not use the sampler's row stride"
+	grep -F 'x += 16' <<<"$body" >/dev/null ||
+		fail "the recheck does not use the sampler's column stride"
+	grep -F 'mutex_lock(&sdev->async_lock)' <<<"$body" >/dev/null ||
+		fail "the recheck reads the async source without its lock"
+	if grep -qE '\b(kmalloc|kzalloc|vmalloc|kvmalloc)\b' <<<"$body"; then
+		fail "the recheck allocates"
+	fi
+}
+
 check_helper "$source_file"
 check_emit "$source_file"
+check_recheck "$source_file"
 echo "Console blank-frame diagnostics check passed: $source_file"
 
 if [ "$mode" = single ]; then
@@ -159,7 +269,7 @@ plant_emit_early() {
 	local block
 
 	block=$(awk '
-		index($0, "if (blank && !blank_frame_reported) {") > 0 { hold = 1 }
+		index($0, "if (blank && !sdev->blank_frame_reported) {") > 0 { hold = 1 }
 		hold { print }
 		hold && $0 == "\t\t}" { exit }' "$1")
 	[ -n "$block" ] || fail "planted: the blank diagnostic block was not found"
@@ -178,7 +288,16 @@ plant_no_bail() {
 }
 # Without the latch the line prints on every modeset.
 plant_no_latch() {
-	sed -i 's/if (blank \&\& !blank_frame_reported)/if (blank)/' "$1"
+	sed -i 's/if (blank \&\& !sdev->blank_frame_reported)/if (blank)/' "$1"
+}
+# A79: without the recheck the panel keeps scanning an unpainted frame until
+# some unrelated modeset happens (194 s in the incident).
+plant_no_recheck() {
+	sed -i '/sm750_test_pattern_arm_recheck(sdev);/d' "$1"
+}
+# A success line that prints for a refused paint cannot be trusted.
+plant_unconditional_card_log() {
+	sed -i 's/if (painted)/if (1)/' "$1"
 }
 
 # Every planted defect must be caught, otherwise the gate is decorative.
@@ -200,5 +319,7 @@ control no_message plant_no_message
 control emit_before_program_mode plant_emit_early
 control no_map_bail plant_no_bail
 control no_warn_once_latch plant_no_latch
+control no_recheck plant_no_recheck
+control unconditional_card_log plant_unconditional_card_log
 
 echo "Console blank-frame diagnostics checks passed"
