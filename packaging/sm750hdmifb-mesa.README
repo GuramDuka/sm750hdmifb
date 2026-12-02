@@ -20,15 +20,23 @@ is shipped or overwritten. libgbm, the dri_gbm.so gbm backend and the software
 renderers stay the Fedora packages this package pins exactly; a Mesa update
 needs a matching rebuild of sm750hdmifb-mesa (docs/PACKAGING-RPM.md).
 
-Two independent ways to select the stack for one session:
+Two selections for one session. The EGL side accepts either variable; the gbm
+side is selected only by LD_LIBRARY_PATH:
 
   LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa
-      The stock glvnd vendor file 50_mesa.json names libEGL_mesa.so.0 with a
-      relative path, so a library path ahead of /usr/lib64 loads this copy,
-      and its $ORIGIN runpath finds this libgallium.
+      Selects both sides. The stock glvnd vendor file 50_mesa.json names
+      libEGL_mesa.so.0 with a relative path, so a library path ahead of
+      /usr/lib64 loads this copy, and its $ORIGIN runpath finds this
+      libgallium. The distro /usr/lib64/gbm/dri_gbm.so then resolves its
+      NEEDED libgallium-25.3.6.so to this copy as well.
 
   __EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
-      Uses the absolute vendor file shipped above and ignores the stock list.
+      Selects EGL only, through the absolute vendor file shipped above, and
+      ignores the stock list. This is not independent end to end: dri_gbm.so
+      is Fedora's file and still loads Fedora's libgallium through the normal
+      search path unless the private copy was already loaded for EGL in the
+      same process, which depends on load order. Add LD_LIBRARY_PATH for the
+      gbm side.
 
 Check the selected driver from a client: EGL_MESA_query_driver reports
 sm750hdmidrm when the SM750 descriptor was reached. Passing both variables is
@@ -36,7 +44,7 @@ harmless.
 
 Rollback is one erase: rpm -e sm750hdmifb-mesa removes exactly the files above
 and restores the previous selection, because the package owns no path any
-Fedora package owns. Unset whichever variable above was used for the session.
+Fedora package owns. Unset the variable or variables used for the session.
 
 Provenance: the two libraries are the validated output of mesa/build.sh over
 mesa-25.3.6.tar.xz (sha256

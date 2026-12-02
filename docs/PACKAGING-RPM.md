@@ -698,18 +698,20 @@ transcripts because 0.6.20 added `src/sm750_color.h` (included by
 The stack could either replace Fedora's own `libgallium-25.3.6.so` or ship
 beside it. Replacement was documented and **not built**:
 
-- `/usr/lib64/libgallium-25.3.6.so` is owned by `mesa-libgallium`. RPM refuses
-  two owners of one path, so the replacement needs `Obsoletes: mesa-libgallium`
-  and `Provides: mesa-libgallium = %{version}-%{release}`, and dnf then reports
-  `file /usr/lib64/libgallium-25.3.6.so from install of ... conflicts with file
-  from package mesa-libgallium-...`; a direct `rpm -i --replacefiles` leaves the
-  package database holding two owners.
+- `/usr/lib64/libgallium-25.3.6.so` is owned by `mesa-dri-drivers`
+  (`rpm -qf` returns `mesa-dri-drivers-25.3.6-3.fc43.x86_64`); `mesa-libgallium`
+  is not installed on this host. In a private rpm database, `rpm` refuses to
+  install a package that owns an existing path owned by a different package
+  unless `--replacefiles` is given, and with `--replacefiles` the database is
+  left holding two owners of that path. Whether `dnf` would instead accept a
+  package that `Obsoletes` the Fedora owner and `Provides` it was not
+  exercised, so no dnf conflict message is recorded here.
 - Every Mesa consumer (`mesa-dri-drivers`, `mesa-libEGL`, `mesa-libgbm`,
   `mesa-vulkan-drivers`) links that SONAME, so the replacement also has to
   cover the whole `mesa-*` set or leave a mixed, unsupported combination; the
   Fedora update would overwrite the file again on the next `dnf upgrade`.
 - It changes files outside the package prefix, so rollback means reinstalling
-  `mesa-libgallium` and cannot be reasoned about from this package's file list
+  `mesa-dri-drivers` and cannot be reasoned about from this package's file list
   alone.
 
 ### Retained route: the stack under a private prefix plus a vendor json
@@ -729,14 +731,27 @@ package's own paths:
 Nothing under `/usr/lib64/dri`, `/usr/lib64/gbm` or
 `/usr/share/glvnd/egl_vendor.d` is shipped or modified; `rpm -qf` names no
 owner for any payload path, and the Fedora files that the rejected route would
-have overwritten keep their owners. Two delivery environments are supported:
+have overwritten keep their owners. One session stack is selected like this:
 
 ```
-# A: stock glvnd finds the stack through the relative Fedora 50_mesa.json
+# A: both sides - stock glvnd loads the private EGL through the relative
+# Fedora 50_mesa.json, and the distro dri_gbm.so resolves its libgallium
+# SONAME through this search path
 LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa app
-# B: an explicit vendor file (absolute "library_path" inside the package)
+# B: EGL only - an explicit vendor file with an absolute "library_path";
+# the gbm backend still finds Fedora's libgallium, so add LD_LIBRARY_PATH
+# when the process uses gbm as well
 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json app
 ```
+
+Mode B is not independent end to end. `/usr/lib64/gbm/dri_gbm.so` belongs to
+`mesa-libgbm`/`mesa-dri-drivers` and carries `NEEDED libgallium-25.3.6.so`;
+with only `__EGL_VENDOR_LIBRARY_FILENAMES` set, the dynamic loader resolves
+that SONAME through the normal search path and gets Fedora's library, unless
+this process already loaded the private copy for EGL, in which case load order
+decides. `tests/check-mesa-rpm.sh` therefore checks the packaged json and the
+payload library directly, not the installed selection; the gbm side is
+selected only by `LD_LIBRARY_PATH`, and passing both variables is harmless.
 
 The rebuilt `libgallium-25.3.6.so` carries the SM750 descriptor and names
 `sm750hdmidrm`; both libraries have RUNPATH `$ORIGIN` and the SONAMEs
@@ -784,8 +799,9 @@ identical payload sha256; the transcript is
 directories named above. The package has no scriptlets (`rpm -qp --scripts`
 prints nothing), owns no file outside its prefix, and never touches
 `/usr/lib64/dri`, so every software renderer, the Fedora `libgallium` and the
-glvnd configuration stay intact. Dropping the environment variable (route A) or
-the explicit vendor file (route B) returns the system to Fedora's Mesa.
+glvnd configuration stay intact. Dropping `LD_LIBRARY_PATH` (and, for the EGL
+side alone, the explicit vendor file) returns the next process to Fedora's
+Mesa; no global selection is written.
 
 ### The source archive
 
@@ -808,5 +824,6 @@ tests/check-rpm-dkms.sh     # unchanged DKMS flow, module spec and payload
 
 The DKMS side is also exercised rootlessly for every installed tree:
 `dkms build` for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100 produced
-`sm750hdmidrm.ko` (456792 bytes) in a sandbox and left `/lib/modules`
-untouched; the transcript is `docs/evidence/mesa-gallium/10-dkms-matrix.txt`.
+`sm750hdmidrm.ko` (457336 bytes for 7.2.15-100, 456792 bytes for the three
+7.3 trees) in a sandbox and left `/lib/modules` untouched; the transcript is
+`docs/evidence/mesa-gallium/10-dkms-matrix.txt`.

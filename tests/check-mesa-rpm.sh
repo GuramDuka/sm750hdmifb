@@ -235,6 +235,28 @@ diff -u "$payload_sha" "$work/payload-b.sha256" ||
 	fail "the two builds ship different payload bytes"
 printf 'payload file list and payload sha256 identical across both builds\n'
 
+# The vendor json is content, not just bytes: it must parse, declare the glvnd
+# file format, name the payload library by absolute path and have that path in
+# the payload, or a glvnd client would load nothing.
+json_rel=usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json
+json=$payload/$json_rel
+[ -f "$json" ] || fail "missing payload file: /$json_rel"
+python3 -m json.tool "$json" >/dev/null ||
+	fail "/$json_rel is not valid JSON"
+json_py='import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(d[sys.argv[2]][sys.argv[3]] if len(sys.argv) > 3 else d[sys.argv[2]])'
+json_format=$(python3 -c "$json_py" "$json" file_format_version) ||
+	fail "/$json_rel has no file_format_version"
+[ "$json_format" = 1.0.0 ] ||
+	fail "/$json_rel file_format_version is '$json_format', expected 1.0.0"
+json_lib=$(python3 -c "$json_py" "$json" ICD library_path) ||
+	fail "/$json_rel has no ICD.library_path"
+[ "$json_lib" = "$prefix/libEGL_mesa.so.0" ] ||
+	fail "/$json_rel library_path is '$json_lib', expected '$prefix/libEGL_mesa.so.0'"
+[ -e "$payload$json_lib" ] ||
+	fail "/$json_rel names $json_lib, which is not in the payload"
+printf 'vendor json %s: file_format_version %s, ICD.library_path %s present\n' \
+	"/$json_rel" "$json_format" "$json_lib"
+
 # Prefix-only ownership: nothing outside the package tree, nothing that a
 # Fedora package owns, nothing under the three host Mesa/glvnd directories.
 while IFS= read -r f; do
@@ -315,10 +337,11 @@ for f in libgallium-25.3.6.so libEGL_mesa.so.0.0.0; do
 		fail "$f in the payload is not the validated artifact"
 done
 
-# dlopen from the payload with LD_LIBRARY_PATH=prefix: stock glvnd finds this
-# libEGL_mesa through the relative 50_mesa.json, and the object must export
-# __egl_Main (Mesa's vendor entry point) but not eglGetProcAddress (that lives
-# in libEGL itself, not the vendor library).
+# dlopen the payload library by its absolute path (no glvnd, no vendor json
+# involved); the object's $ORIGIN runpath resolves its libgallium beside it,
+# and the object must export __egl_Main (Mesa's
+# vendor entry point) but not eglGetProcAddress (that lives in libEGL itself,
+# not the vendor library).
 printf '\n--- dlopen through %s ---\n' "$prefix"
 LD_LIBRARY_PATH=$payload$prefix python3 - "$payload$prefix/libEGL_mesa.so.0.0.0" <<'PY'
 import ctypes

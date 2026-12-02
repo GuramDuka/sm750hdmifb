@@ -56,7 +56,8 @@ is fixed and measured; its installed copy needs one refresh after the A67 fix
 | 13 | 2026-11-27T16:12Z | install the PM test helper with `sudo install -m 0755 -o root -g root tools/sm750-pmtest.sh /usr/local/sbin/sm750-pmtest`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-pmtest` (section 3.14), then run `sm750-pmtest run devices` | done: the owner set `nvidia.NVreg_PreserveVideoMemoryAllocations=0` and the armed `devices` cycle returned `verdict: PASS` on 2026-11-27 at 16:12 host clock (73 journal lines, all four `pm:` edges, `suspend_stats` unchanged); transcript `docs/evidence/runtime/49-pmtest-devices-cycle.txt` |
 | 14 | proposed | install the hang capture with `sudo install -m 0755 -o root -g root tools/sm750-hang.sh /usr/local/sbin/sm750-hang`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-hang` (section 3.15), then run `sudo -n /usr/local/sbin/sm750-hang capture` after the next wedge | A65: the 2026-11-26 hot reload wedged the module in `Unloading` with no stack captured, so the blocked function is unknown; this helper exists before the next reproduction so `02-stacks.txt` finally closes it |
 | 15 | done; refresh outstanding | install the pm_probe helper with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-pm-probe` (section 3.17), then run `sudo -n /usr/local/sbin/sm750-pm-probe cycle` once the 0.6.9 module is loaded | A66 is fixed and measured on the host. The installed copy was put in place on 2026-11-27T14:14Z (5390 bytes, sha256 `ca5b5981...`) and is stale after the A67 fix: the repository file `tools/sm750-pm-probe.sh` is 167 lines, sha256 `986a441cf4977d2753711254e983c98bc63b6076a7f6cc54fe6b17a210d87048`, so refresh it from the repository root with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`. A pass through `pm_probe` is not a system sleep |
-| 16 | proposed | install the parameter helper with `sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param` (section 3.19), then run `sudo -n /usr/local/sbin/sm750-param show` | unblocks two measurements that no other allowlisted path can make: `staging_timing=1` for a per-frame `dma_bytes`/`batches` reading after the A73 batching fix, and a live `scanout_format` switch without a module reload (no GAP; both are 0.6.15 verification) |
+| 16 | installed; `show` not run | the parameter helper is installed at `/usr/local/sbin/sm750-param` (5179 B, root:root, 0755, sha256 `d0f01b4a3b597741c3c4fcef11fe04cc17b9a85282f86639276cd95bc0f09c20`, byte-identical to `tools/sm750-param.sh`, 188 lines) and `sudo -n -l` lists its grant; read-only check 2026-12-02T12:14:15Z, transcript `/mega/tmp/sm750/w3-pack/allowlist-verify.txt`. The installer and its date are not recorded here. `sudo -n /usr/local/sbin/sm750-param show` has not been run by an agent. Install command if the copy must be refreshed: `sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param`; allowlist line `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param` (section 3.19) | unblocks two measurements that no other allowlisted path can make: `staging_timing=1` for a per-frame `dma_bytes`/`batches` reading after the A73 batching fix, and a live `scanout_format` switch without a module reload (no GAP; both are 0.6.15 verification) |
+| 17 | proposed | install the Mesa package helper with `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` (section 3.21), then run `sudo -n /usr/local/sbin/sm750-mesa install` | T5 prerequisite: makes the rebuilt Mesa stack (`sm750hdmifb-mesa` 25.3.6) installable from the one pinned reproducible RPM through a single allowlisted helper; no GAP |
 
 Sections below are ordered by subject, not by date: allowlist, recovery recipe,
 helpers, udev rule, installed state and re-verification, gap map.
@@ -2502,7 +2503,7 @@ hand. A 5-minute dry run on this host, with its sample count and an explicit
 statement of what such a short window cannot prove, is
 `docs/evidence/soak/01-dry-run.txt`.
 
-### 3.19 `/usr/local/sbin/sm750-param` (run-time parameter access, proposed)
+### 3.19 `/usr/local/sbin/sm750-param` (run-time parameter access, installed)
 
 Three of the driver parameters only matter while the module is loaded, and the
 driver publishes them as mode `0644` files under
@@ -2549,8 +2550,29 @@ The helper does not reload the module and does not touch the card beyond the
 parameter file; a `scanout_format` switch does suspend and resume the pipe,
 which blanks the panel for a few frames and is the only visible side effect.
 
-Source: `tools/sm750-param.sh`, 139 lines, sha256
-`62a9b3c89a5a342fa41202b8555d50059c969f66891ace7596d3565217808a21`.
+`staging_timing` is root-only in the strong sense: the module publishes
+`/sys/module/sm750hdmidrm/parameters/staging_timing` as mode `0644`,
+`root:root`, so the unprivileged account `coder` can read it and cannot write
+it. Enabling per-frame staging timing is therefore not something the coder
+does directly: a direct `printf 1 > ...` is refused with `Permission denied`,
+and the supported path is exactly one allowlisted command,
+
+```sh
+sudo -n /usr/local/sbin/sm750-param set staging_timing 1
+sudo -n /usr/local/sbin/sm750-param set staging_timing 0
+```
+
+which writes the single file, reads it back, and prints `name: before -> after`.
+The same rule covers `scanout_format` and `dma_batch_rows`; `shadow_dma_min_bytes`
+is `0444` and read-only even for root, which is why `set` refuses it by name.
+No blanket grant on `/sys` exists and none is needed: the helper is the only
+allowlisted writer of these files. A measurement that appears to have changed
+`staging_timing` without that command came from somewhere else and should be
+treated as unexplained.
+
+Source: `tools/sm750-param.sh`, 188 lines, sha256
+`d0f01b4a3b597741c3c4fcef11fe04cc17b9a85282f86639276cd95bc0f09c20`, which is
+also the digest of the installed `/usr/local/sbin/sm750-param`.
 The gate `tests/check-param-helper.sh` pins the root check before the first
 write, the whitelist without a wildcard, the per-name value validation, the
 read-back inside the writing function, and six planted controls.
@@ -2629,3 +2651,67 @@ Source: `tools/sm750-mouse.c` and `tools/sm750-mouse.sh`. The gate
 clamps, the destroy path on the normal and the signal exit, the root check
 before the first argument, the `$(dirname "$0")` binary resolution, and the
 build and ignore wiring, with five planted controls.
+
+### 3.21 `/usr/local/sbin/sm750-mesa` (Mesa stack package, proposed)
+
+`sm750hdmifb-mesa` is a second RPM, separate from the DKMS pair that
+`sm750-pkg` installs: it carries the rebuilt Mesa 25.3.6 gallium stack
+(`libgallium-25.3.6.so`, `libEGL_mesa.so.0.0.0`) and the vendor json, under
+`/usr/lib64/sm750hdmifb-mesa`. It is what the T5 mesa work needs installed on
+the host, and no allowlisted path installs it yet: `sm750-pkg` handles
+`sm750hdmifb` and `sm750hdmifb-tools` from the t6 build tree and nothing else,
+so a second helper is needed rather than an extension that would widen
+`sm750-pkg`'s blast radius.
+
+The helper takes no caller path and no caller version. It installs exactly one
+artifact, the RPM that `tests/check-mesa-rpm.sh` builds reproducibly at
+
+```text
+/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm
+```
+
+and only when its sha256 matches the value pinned inside the helper,
+`560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705` (two
+independent builds produced the same RPM; `docs/PACKAGING-RPM.md` section 11).
+A Mesa update changes that pin and the NEVRA together, as a reviewed edit to
+the helper, not as a run-time argument.
+
+Install (must be root), from the repository root:
+
+```sh
+sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa
+```
+
+Add one line to the allowlist:
+
+```
+coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa
+```
+
+Then:
+
+```sh
+sudo -n /usr/local/sbin/sm750-mesa status
+sudo -n /usr/local/sbin/sm750-mesa install
+sudo -n /usr/local/sbin/sm750-mesa remove
+```
+
+`install` copies the pinned RPM into a root-only `mktemp` directory, verifies
+the sha256 on the copy, and installs the copy with
+`dnf install -y --setopt=gpgcheck=True`, so a swap of the user-owned source file
+after the check cannot change what root installs; `remove` is `rpm -e` of that
+one package and skips it when absent; `status` is read-only and needs no root,
+printing the installed NEVRA and file list or `not installed` with the artifact
+digest. Exit codes: 0 ok, 1 failure or wrong privileges, 2 bad usage.
+
+Installing the files selects nothing by itself. For one session the EGL side is
+selected with `LD_LIBRARY_PATH=/usr/lib64/sm750hdmifb-mesa` or with
+`__EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json`,
+but the gbm side follows only `LD_LIBRARY_PATH`, because the distro
+`/usr/lib64/gbm/dri_gbm.so` asks for the shared `libgallium-25.3.6.so` SONAME
+and would otherwise get the Fedora copy; see `packaging/sm750hdmifb-mesa.README`
+and `docs/PACKAGING-RPM.md` section 11. Removal returns the system to Fedora's
+Mesa.
+
+Source: `packaging/sm750-mesa.sh`, 181 lines, sha256
+`f69b9777ffa853e1ead8fcdb01a35ee4019a2f13f2dd69047e12ff0d2488618a`.

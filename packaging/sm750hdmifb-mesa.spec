@@ -11,8 +11,9 @@
 #
 # Why a private prefix and not a replacement of Fedora's libgallium: the SM750
 # descriptor is compiled into libgallium, and a drop-in replacement of
-# /usr/lib64/libgallium-25.3.6.so would both conflict with mesa-libgallium's
-# file list and shadow the distribution library for every other driver. The
+# /usr/lib64/libgallium-25.3.6.so would conflict with its owner
+# (mesa-dri-drivers-25.3.6-3.fc43) and shadow the distribution library for
+# every other driver. The
 # chosen route ships the whole stack under /usr/lib64/sm750hdmifb-mesa plus a
 # glvnd vendor json, leaving every Fedora-owned file untouched. The rejected
 # route and its file-conflict constraint are recorded in

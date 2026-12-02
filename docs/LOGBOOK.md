@@ -6755,3 +6755,64 @@ with this retraction in hand.
 - Files: `AGENTS.md`, `docs/LOGBOOK.md`, this entry.
 - Outcome: committed and pushed; `git ls-remote origin refs/heads/main` equals
   `git rev-parse HEAD`.
+
+## 2026-12-02T12:19:47Z W3-repair-code (gem-implementer subagent)
+
+- Action: repair the wave-3 gate findings for plan 20261202-sm750-mesa-gallium.
+- src/sm750_drm.c: measure the cursor-plane register write in
+  sm750_cursor_atomic_update from before the PANEL_HWC_LOCATION poke to after
+  the PANEL_HWC_ADDRESS poke, store the delta in sdev->cursor_write_ns, and
+  emit it as cursor_us in the staging-bench line after rows_copied. Existing
+  fields and the enable_dma default 0 are unchanged.
+- tools/staging-results.py parses cursor_us and prints a cursor us column;
+  tests/test-staging-results.py fixture lines carry the field.
+- tests/check-identical-frame.sh row-counters-removed control updated for the
+  new format so it still plants missing row counters and is still rejected.
+- docs/evidence/mesa-gallium/09-dmabuf-export.txt cites
+  src/sm750_drm.c:5516 (plane formats) and :5528-5529 (mode_config
+  min_width/min_height), and :5527 for fb_modifiers_not_supported.
+- tools/mesa-gallium/probe/dmabuf-import.py requires
+  DRM_CAP_ADDFB2_MODIFIERS == 0, sets modifier = DRM_FORMAT_MOD_LINEAR (0x0),
+  passes it to eglCreateImageKHR and prints it in the IMPORT line;
+  probe_common.py defines DRM_FORMAT_MOD_LINEAR. 08-dmabuf-import.txt is
+  regenerated from two fresh runs: modifier=0x0 in IMPORT, 6 matched samples,
+  READBACK PASS, DRM_IS_MASTER_AFTER 0.
+- tests/check-mesa-gallium.sh unsets SM750_PROBE_IMPORT_BREAK for every
+  positive probe with env -u (two argv words, so the unset is effective) and
+  keeps the variable only on the forced-failure invocation.
+- Commands and exit codes: make exit 0 (module rebuilt; cursor_us string is
+  in src/sm750hdmidrm.ko); make check exit 0 (the first run exited 2 at the
+  row-counters-removed planted control because the staging-bench format had
+  changed; the control was updated to match, not weakened);
+  ./tests/audit-release.sh exit 1, source archive mismatch on
+  packaging/sm750hdmifb-mesa.README, packaging/sm750hdmifb-mesa.spec and
+  tests/check-mesa-rpm.sh, the same packaging-owned failure recorded in the
+  preceding entry; mesa/build.sh exit 0 into
+  /mega/tmp/sm750/w3-code/mesa-gallium in 131 s (libgallium sha256
+  0d3a8d196ed539bcf188e260954fc57714c54b325169c44884e0117f4c3436c5);
+  check-mesa-gallium.sh --no-build exit 0 both normally and with
+  SM750_PROBE_IMPORT_BREAK=1 in the ambient environment.
+- Evidence: /mega/tmp/sm750/w3-code/make-check.log, audit-release.log,
+  mesa-build.log, check-mesa-gallium.log, check-mesa-gallium-ambient.log,
+  import-run1.log, import-run2.log.
+- Files: src/sm750_drm.c, tools/staging-results.py,
+  tests/test-staging-results.py, tests/check-identical-frame.sh,
+  tools/mesa-gallium/probe/probe_common.py,
+  tools/mesa-gallium/probe/dmabuf-import.py,
+  tools/mesa-gallium/probe/dmabuf-export.py, tests/check-mesa-gallium.sh,
+  docs/evidence/mesa-gallium/08-dmabuf-import.txt,
+  docs/evidence/mesa-gallium/09-dmabuf-export.txt, docs/LOGBOOK.md.
+
+## 2026-12-02T12:22:25Z W3-repair-packaging (gem-devops subagent)
+
+- Corrects: wave-3 gate attempt 1 packaging findings 1-5 and 7 for W3-repair-packaging. Finding 6 (stale 07 evidence and the untracked dist/RELEASE-AUDIT.txt) is recorded in the following entry, after the transcripts were captured.
+- Item 1: `docs/PACKAGING-RPM.md:695-708` now names `mesa-dri-drivers-25.3.6-3.fc43.x86_64` as the owner of `/usr/lib64/libgallium-25.3.6.so` (`rpm -qf`), records that `mesa-libgallium` is not installed on this host, and states only what was observed: in a private rpm database `rpm` refuses a second owner of an existing path unless `--replacefiles` is given, and with `--replacefiles` the database is left with two owners; whether `dnf` accepts an `Obsoletes`/`Provides` pair was not exercised and no dnf conflict message is quoted. The owner is corrected in `packaging/sm750hdmifb-mesa.spec:14` as well.
+- Item 2: the comment above the dlopen block in `tests/check-mesa-rpm.sh` now says the payload library is opened by its absolute path, with no glvnd and no vendor json involved, and that `$ORIGIN` resolves the sibling `libgallium`.
+- Item 3: `tests/check-mesa-rpm.sh` parses the packaged `usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json` with `python3 -m json.tool` and asserts `file_format_version` 1.0.0, `ICD.library_path` `/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0`, and that the named path exists in the extracted payload.
+- Item 4: mode B is kept but no longer described as independent. `packaging/sm750hdmifb-mesa.README:23` and `docs/PACKAGING-RPM.md` section 11 now say that the EGL side accepts either variable, while `/usr/lib64/gbm/dri_gbm.so` carries `NEEDED libgallium-25.3.6.so` and is resolved through the normal search path, so selecting the private copy for gbm also needs `LD_LIBRARY_PATH`; load order decides when EGL has already loaded it. Both documents call setting both variables harmless and note that the test checks the json and the payload library directly, not the installed selection.
+- Item 5: new helper `packaging/sm750-mesa.sh` (181 lines, 6388 bytes, mode 0755, `sh -n` exit 0, sha256 f69b9777ffa853e1ead8fcdb01a35ee4019a2f13f2dd69047e12ff0d2488618a) with fixed `install`, `remove` and `status` subcommands. It pins `/mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-1.fc43.x86_64.rpm` and sha256 `560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705`, copies the artifact into a root-only `mktemp` directory, re-checks the digest of the copy, then runs `dnf install -y --setopt=gpgcheck=True`; `remove` is `rpm -e`. Rootless self-test: `status` exit 0, `install` exit 1 with `install needs root`, unknown subcommand exit 2. No install and no root action was run. `docs/ROOT-ACTIONS.md` has table row 17 and section 3.21 with the owner-gated command `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa`, the `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` line, and then `sudo -n /usr/local/sbin/sm750-mesa install`. Section 3.19 is marked installed (not run since install, installer and date unrecorded) and now states that `/sys/module/sm750hdmidrm/parameters/staging_timing` is 0644 root:root, that the coder can read but cannot write it, and that the only supported write is `sudo -n /usr/local/sbin/sm750-param set staging_timing 1` or `... 0` with a before/after read-back; `shadow_dma_min_bytes` is 0444 and `set` refuses it even for root. The section source figure is now 188 lines and sha256 `d0f01b4a3b597741c3c4fcef11fe04cc17b9a85282f86639276cd95bc0f09c20`, matching the installed copy.
+- Item 7 corrects `docs/LOGBOOK.md:6692`: the DKMS matrix sizes are 457336 bytes for 7.2.15-100 and 456792 bytes each for 7.3.3-100, 7.3.4-100 and 7.3.5-100, as `docs/evidence/mesa-gallium/10-dkms-matrix.txt:19` records; the earlier line is not rewritten. The single 456792  figure in the verification paragraph of `docs/PACKAGING-RPM.md` section 11 is replaced with the same per-kernel figures.
+- Checks so far: `make check` exit 0 (/mega/tmp/sm750/w3-pack/make-check.log); `SM750_MESA_RPM_WORK=/mega/tmp/sm750/w3-pack/rpm-work ./tests/check-mesa-rpm.sh` exit 0 with the new json checks (/mega/tmp/sm750/w3-pack/check-mesa-rpm.log).
+- Files: `docs/PACKAGING-RPM.md`, `packaging/sm750hdmifb-mesa.README`, `packaging/sm750hdmifb-mesa.spec`, `tests/check-mesa-rpm.sh`, `packaging/sm750-mesa.sh`, `docs/ROOT-ACTIONS.md`, `docs/LOGBOOK.md`, this entry.
+- Outcome: edits complete and verified by the two checks above; evidence capture, the remaining gate runs, the commit and the push are recorded in the next entry. No root action, no install, no card1, plasmalogin, VT or seat state touched.
+
