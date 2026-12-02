@@ -6865,3 +6865,11 @@ with this retraction in hand.
 - Checks: tests/check-mesa-rpm.sh exit 0 (PASS line); packaging/sm750-mesa.sh status exit 0 with artifact sha256 equal to pinned sha256; make check exit 0 (/mega/tmp/sm750/w3b-pack/make-check.log); ./tests/audit-release.sh exit 0 (/mega/tmp/sm750/w3b-pack/audit.log). No root, no host install, no VT or seat action; the concurrent agent files tests/test-staging-results.py and tests/check-identical-frame.sh were not touched.
 - Files: packaging/sm750-mesa.sh, tests/check-mesa-rpm.sh, docs/PACKAGING-RPM.md, docs/ROOT-ACTIONS.md, docs/evidence/mesa-gallium/10-rpmbuild.txt, docs/LOGBOOK.md.
 - Outcome: committed and pushed to origin main.
+
+## 2026-12-02T12:47:14Z AGENTS.md: no-wait pass-down rule (gem-documentation-writer subagent)
+
+- Action: added one bullet to "## Session and context budget" after the delegate bullet: every delegation prompt repeats the no-wait ban, names the banned shape `sleep N; tail <log>`, and requires the delegate to kill its own leftover sleeps before it ends a turn (`ps -eo pid,etime,args | grep -E "sleep [0-9]+;"`).
+- Condensed to hold the body at 40 lines: acp_status bullet 3 to 2 lines, stop bullet 3 to 2 lines (dropped the `142k / 200k` aside), 200 KB output bullet 2 to 1 line.
+- Files: AGENTS.md, docs/LOGBOOK.md.
+- Checks: section body AGENTS.md:59-98 is 40 lines; LC_ALL=C grep -P "[^\x00-\x7F]" AGENTS.md no match; tests/check-scratch-policy.sh exit 0.
+- Outcome: committed and pushed to origin main.
