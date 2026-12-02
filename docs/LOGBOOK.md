@@ -6455,3 +6455,18 @@ with this retraction in hand.
   in this step. Wave 2 was not started.
 - Outcome: revision 4 committed and pushed with
   `git ls-remote origin refs/heads/main` equal to `git rev-parse HEAD`.
+
+### 2026-12-02T10:06Z | gem-planner | correction to the revision 4 logbook entry
+
+- Corrects: the entry immediately above, "### ${TS} | gem-planner | revision 4
+  of the SM750 Mesa gallium plan". Its heading was meant to carry the UTC
+  timestamp 2026-12-02T10:05Z but the heredoc prevented the variable from
+  expanding, so the literal text `${TS}` was written. No other line of that
+  entry is changed or withdrawn; its action, findings, files and outcome stand
+  exactly as written.
+- Corrected heading: `### 2026-12-02T10:05Z | gem-planner | revision 4 of the
+  SM750 Mesa gallium plan` (commit ebd3130, plan revision 4).
+- Files: `docs/LOGBOOK.md` only. No plan byte changes, no root action, no
+  module install or reload, no VT, seat or logind change.
+- Outcome: committed and pushed with `git ls-remote origin refs/heads/main`
+  equal to `git rev-parse HEAD`.
