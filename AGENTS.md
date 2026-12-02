@@ -56,41 +56,40 @@ Repository: Linux DRM/KMS driver for the Silicon Motion SM750 (module
 
 ## Session and context budget
 
-The window is fixed at 200000 tokens and the transcript only grows; compression
-cannot make a transcript larger than the window sendable. A long session ends by
-rotation: write the artifact, open a fresh session, read it first.
+The window is fixed, the transcript only grows: compression rebuilds each
+request from a sent view plus summaries, so per-request input stays flat while
+the stored transcript grows, and a transcript larger than the window cannot be
+sent at all. Sessions end by rotation, never by compression.
 
-- Measure with `acp_status`: N is the `(x / 200000)` figure, the ledger the
-  `Blocks: <active> / <total>` line; call it before any task and after any step
-  above 200 KB of output, since no timer exists.
-- Compress at 80000 tokens (40 percent of N) with `compress` over explicit
-  `mNNNNN-mNNNNN` ranges, then confirm the `/ total` block count grew; re-issue
-  a failed call in the same turn.
-- Rotate at 120000 tokens (60 percent of N), and before any single turn above
-  40000 (20 percent): rewrite `/mega/tmp/sm750/ROTATION.md`, commit and push
-  finished work, tell the owner, open a fresh session reading that file first.
-- Stop at 150000 tokens (75 percent of N) even mid-task: write the artifact,
-  ask for a fresh session, start no new task.
-- Send tool output above 200 KB to a file under `/mega/tmp/sm750/` and read it
+- Report `acp_status` before any task and after every 200 KB of tool output,
+  saying both figures as "limit X, stored Y, Z percent". The sent figure is the
+  last request; the stored figure (the `Context` line, "includes compressed
+  originals") is what a raw fallback would send, and only that one is a budget.
+- Compact at 40 percent of the limit: `compress` explicit `mNNNNN-mNNNNN`
+  ranges, confirm the `Blocks:` total grew, re-issue a failed call at once.
+- Rotate at 60 percent of the stored figure and before any turn above 20
+  percent of the limit: rewrite `/mega/tmp/sm750/ROTATION.md` with pids or task
+  ids, the last commit and `git status --short`, the next step and the files
+  touched; commit, push, then open a fresh session reading that file first.
+  Never append to it; `docs/LOGBOOK.md` stays the append-only record.
+- Stop at 75 percent even mid-task: write the artifact, tell the user, start
+  nothing new. `142k / 200k` was 71 percent.
+- Rotate at the end of a work arm and after one working day in the session when
+  `acp_status` prints no limit or `unknown`.
+- Send tool output above 200 KB to `/mega/tmp/sm750/<work-item>/` and read it
   back with `head -c 4000` or `grep -n`; read any file above 200 KB after
-  `wc -l` and `grep -n`, never whole.
-- Never open a `session-*.json` export; the three here are 41591062, 59423079
-  and 70773307 bytes. Digest with `jq` counts only.
-- Keep one turn of prose under 4000 tokens (2 percent of N), checked on the
-  `Text` figure of `acp_status`; reasoning is re-sent every turn.
-- Recover in this order, bounded at each step: `/mega/tmp/sm750/ROTATION.md`,
-  `git log --oneline -5`, `tail -40 docs/LOGBOOK.md`, the plan task status, then
-  act.
-- Rewrite `/mega/tmp/sm750/ROTATION.md` at every rotation, never append: work
-  with pids or task ids, last commit and `git status --short`, next step, files
-  touched. It is not a log; `docs/LOGBOOK.md` stays append-only.
+  `wc -l` and `grep -n`. That directory belongs to the work item that made it.
+- Never open a `session-*.json` export (41591062, 59423079, 70773307 bytes
+  here); digest with `jq` counts only.
+- Keep one turn of prose under 2 percent of the limit, off the `Text` figure;
+  reasoning is stored and re-sent every turn.
+- Recover in order, bounded at each step: the artifact, `git log --oneline -5`,
+  `tail -40 docs/LOGBOOK.md`, the plan task status, then act.
 
-The 40, 60 and 75 percent lines are fractions of N, not observations. The
-measured export (host file `session-96e4ec37-37ca-4510-9196-ef387b56fca6.json`,
-59423079 bytes, outside this repo) held 304093098 input tokens over 8613
-requests = 35308 each, 18 percent of N, so the transcript grew while per-request
-input stayed flat.
-Check with `acp_status | grep -E 'Context|Blocks'`; sizes with `wc -c`.
+Fractions, not observations: 40, 60, 75 and 2 percent are of the reported limit.
+Export digest (`session-96e4ec37-37ca-4510-9196-ef387b56fca6.json`, 59423079
+bytes, outside this repo): 304093098 input tokens over 8613 requests, 35308
+each, 18 percent of a 200000 window. Check `acp_status | grep -E 'Context|Sent|Blocks'`.
 
 ## Where things are
 
