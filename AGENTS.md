@@ -54,6 +54,44 @@ Repository: Linux DRM/KMS driver for the Silicon Motion SM750 (module
 - Do not weaken a check to make a suite pass. A changed check needs a stated
   reason and an evidence path.
 
+## Session and context budget
+
+The window is fixed at 200000 tokens and the transcript only grows; compression
+cannot make a transcript larger than the window sendable. A long session ends by
+rotation: write the artifact, open a fresh session, read it first.
+
+- Measure with `acp_status`: N is the `(x / 200000)` figure, the ledger the
+  `Blocks: <active> / <total>` line; call it before any task and after any step
+  above 200 KB of output, since no timer exists.
+- Compress at 80000 tokens (40 percent of N) with `compress` over explicit
+  `mNNNNN-mNNNNN` ranges, then confirm the `/ total` block count grew; re-issue
+  a failed call in the same turn.
+- Rotate at 120000 tokens (60 percent of N), and before any single turn above
+  40000 (20 percent): rewrite `/mega/tmp/sm750/ROTATION.md`, commit and push
+  finished work, tell the owner, open a fresh session reading that file first.
+- Stop at 150000 tokens (75 percent of N) even mid-task: write the artifact,
+  ask for a fresh session, start no new task.
+- Send tool output above 200 KB to a file under `/mega/tmp/sm750/` and read it
+  back with `head -c 4000` or `grep -n`; read any file above 200 KB after
+  `wc -l` and `grep -n`, never whole.
+- Never open a `session-*.json` export; the three here are 41591062, 59423079
+  and 70773307 bytes. Digest with `jq` counts only.
+- Keep one turn of prose under 4000 tokens (2 percent of N), checked on the
+  `Text` figure of `acp_status`; reasoning is re-sent every turn.
+- Recover in this order, bounded at each step: `/mega/tmp/sm750/ROTATION.md`,
+  `git log --oneline -5`, `tail -40 docs/LOGBOOK.md`, the plan task status, then
+  act.
+- Rewrite `/mega/tmp/sm750/ROTATION.md` at every rotation, never append: work
+  with pids or task ids, last commit and `git status --short`, next step, files
+  touched. It is not a log; `docs/LOGBOOK.md` stays append-only.
+
+The 40, 60 and 75 percent lines are fractions of N, not observations. The
+measured export (host file `session-96e4ec37-37ca-4510-9196-ef387b56fca6.json`,
+59423079 bytes, outside this repo) held 304093098 input tokens over 8613
+requests = 35308 each, 18 percent of N, so the transcript grew while per-request
+input stayed flat.
+Check with `acp_status | grep -E 'Context|Blocks'`; sizes with `wc -c`.
+
 ## Where things are
 
 | Question | File |

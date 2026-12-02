@@ -6189,3 +6189,43 @@ eleven rejected.
 
 Open at this point: the hardware gain. `rows_copied` needs the panel under a real
 client, so it is recorded as an evidence gap until the injection window.
+
+### 2026-12-02T11:00Z | orchestrator | 0.6.20 cursor diagnostics, and a session budget in the contributor contract
+
+0.6.20 adds `cursor_debug` (bool, 0644) and logs the cursor plane atomic check
+input only when it differs from the previous call: raw and decoded source
+rectangle, destination, framebuffer geometry, format and modifier, visible flag,
+return code, and a mark on each of the four disable branches. Reason: KWin 6.7.6
+disables the hardware cursor for the whole session after one presentation
+failure, and the string that says so lives in the library rather than in our
+code, so the rejection has to be read from our own log instead of guessed. The
+timing matters: the warning fires only in the second fallback attempt, and the
+result is cached per render loop, so a run that has already lost the cursor
+cannot be reused - verification needs a fresh session.
+
+Gates: `tests/check-hardware-cursor.sh` 51 assertions with three planted
+controls that delete a property (read-write mode, the differ guard, the visible
+field), `tests/check-drm-policy.sh` 17 runtime-guard assertions and 17 controls,
+`tests/check-scratch-policy.sh` now counts 36 scripts, release version 0.6.20,
+release audit passed. Installed and loaded as srcversion
+`E297416802CDA0427EF5E0C` on four kernel trees.
+
+`tools/sm750-param.sh` did not know the new name, so the diagnostic could not be
+enabled without a manual root write; `cursor_debug` was added to the whitelist,
+to the boolean branch of `valid_value()`, and to the gate, now 18 assertions.
+
+Same window: `AGENTS.md` gained a `## Session and context budget` section. The
+mechanism is rotation, not compression: the provider window is fixed, a
+compression layer keeps each request small by rebuilding it from a summary, and
+once the stored transcript exceeds the window nothing can send it. The section
+sets the two actions against the window measured here (200000 tokens, read from
+the usage tool): compress at 80000, rotate at 120000 and before any single turn
+above 40000, stop at 150000 even mid-task after writing the rotation artifact.
+Bulk output above 200 KB goes to a file and is read back with a bounded reader;
+a session export is never opened, only digested with counts. Provenance is
+written into the section: the boundaries are fractions of the window, and the
+measured export (59423079 bytes, 304093098 input tokens over 8613 requests, 35308
+per request, 18 percent of the window) shows the transcript growing while
+per-request input stayed flat. The rotation artifact is
+`/mega/tmp/sm750/ROTATION.md`, rewritten at every rotation and explicitly not a
+log, because this file is the append-only record.
