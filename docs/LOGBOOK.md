@@ -7084,3 +7084,37 @@ docs/plan/ and docs/LOGBOOK.md only.
 - Tool limits recorded, tools unmodified: tools/sm750-mouse.c:227-230 clamps rate into 1..250 and tools/sm750-mouse.c:265 sets tv_nsec = 1000000000/rate, so --rate 1 yields a 1000000000 ns tv_nsec the kernel rejects; tools/staging-results.py:11 expects a multi-window stream and cannot parse a single capture window. tools/sm750-smi.c, tests/check-sm750-smi.sh, tests/check-console-blank.sh, packaging/mesa, docs/DEFECTS.md, docs/AUDIT.md and plan.yaml untouched.
 - No reload, no sm750-vt, no chvt, no plasmalogin restart, no seat or logind action, no signal to another uid, no sleep and no polling; scratch in /mega/tmp/sm750/armB2-cursor/. ./tests/audit-release.sh exit 0.
 - Evidence: docs/evidence/packaging/14-armB2-cursor-sweep.txt (preconditions, exact commands, 380 verbatim window lines, parse output, histograms, classification, verdict, restore proof, caveats). Files: docs/evidence/packaging/14-armB2-cursor-sweep.txt, docs/LOGBOOK.md. Outcome: committed and pushed to origin main in this session.
+
+### 2026-12-02T17:30:35Z | gem-planner (subagent) | plan revision 7: NVIDIA-scheme selector, no-env gate, T5/T7/T8 added
+
+Revision 7 of docs/plan/20261202-sm750-mesa-gallium/plan.yaml replans on two
+2026-12-02 owner decisions: the NVIDIA scheme (private Mesa stack alongside
+Fedora files, selected by a glvnd vendor file, no Fedora file replaced, no
+LD_PRELOAD and no per-session variable; rationale "more correct, because not
+breaking what works in the system is production-ready"), and the rejection of
+AC4 route 2 (steady-state medians are not acceptance). The acceptance block now
+carries the five criteria handed down for this revision verbatim; AC4 keeps the
+unchanged threshold of zero staging lines or at most 64 rows and 16384 bytes per
+pointer step.
+
+Reason for the replan: docs/evidence/packaging/12-armB-selector.txt shows the
+private libEGL DT_NEEDED libgallium-25.3.6.so binding the Fedora libgallium that
+dri_gbm.so already mapped; all three vendor-json arms stay on EGL_DRIVER
+kms_swrast, and only LD_PRELOAD over the private libgallium reaches
+sm750hdmidrm (13-armB-driver-selection.txt). The failing hardware baseline is
+14-armB2-cursor-sweep.txt: 380 lines, rows_copied max 898 median 25, 11 lines
+above 64 rows, dma_bytes 0, cursor_us 0, PANEL_HWC_ADDRESS 0x00000000.
+
+Task changes: T1-T4 preserved completed (68cdc90; 20f4749 corrected by 5f06de18;
+2dc90438; f13e92ce). T5 rewritten as the D3 no-environment selector gate, wave 4;
+T7 added (gem-devops, wave 5) to package the distinct-soname pair and
+/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json reproducibly; T8 added
+(gem-implementer, wave 6, owner-gated) to install, prove the compositor journal
+names sm750hdmidrm and take the pointer-step A/B; T6 rewritten as the wave-7
+independent acceptance review. No packaging change and no install happen before
+a T5 GO; a NO-GO stops the plan.
+
+Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, docs/LOGBOOK.md. No
+source, packaging or host change; no root action, no VT, seat or card access.
+Outcome: plan revision 7 written, validated as ASCII YAML with 8 tasks and
+resolvable depends_on, committed and pushed to origin main.
