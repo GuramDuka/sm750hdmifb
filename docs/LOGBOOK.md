@@ -7526,3 +7526,21 @@ owner; committed and pushed to origin main.
   `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`, `docs/LOGBOOK.md`.
 - Outcome: owned paths committed and pushed to origin main; the RPM pin refresh
   and the T8 root install/rollback stay open.
+
+## 2026-12-02T19:52Z Mesa gallium: correction - the 19:41Z T7 repair entry was published before its code (gem-implementer subagent)
+
+- Corrects the placement, not the content, of the `docs/LOGBOOK.md` entry
+  `2026-12-02T19:41Z Mesa gallium: T7 repair round - rollback command made real,
+  ownership and pin claims corrected (gem-devops subagent)`. That entry was
+  appended to the shared working tree while this session held the logbook for
+  its own T7 RUNPATH entry, so commit `94139e6` carries both entries.
+- The packaging and docs changes that the 19:41Z entry describes
+  (`packaging/sm750hdmifb-mesa.spec`, `packaging/sm750-mesa.sh`,
+  `tests/check-mesa-rpm.sh`, `tests/check-rpm-dkms.sh`,
+  `docs/PACKAGING-RPM.md`, `docs/ROOT-ACTIONS.md`,
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`) are still uncommitted in the
+  working tree and stay with the packaging round. Its sentence "owned paths are
+  committed and pushed to origin main" therefore holds for the logbook only
+  until that round commits its code.
+- No text of the 19:41Z entry is altered; this entry is the correction the
+  logbook rule requires.
