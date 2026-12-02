@@ -1,0 +1,173 @@
+EGL dmabuf import probe, corrected call form
+recorded 2026-12-02, actor orchestrator, host sm750, kernel 7.3.5-100.fc43
+scratch originals: /mega/tmp/sm750/egl-probe/{minimal.py,partb.py}
+
+Question: can an EGL display created from gbm_create_device(/dev/dri/card0)
+import a dmabuf allocated on card0? The earlier probe (roundtrip.py, 11:41Z)
+answered "no" with EGL_BAD_PARAMETER 0x300c for every format, size and
+modifier list. That probe was wrong.
+
+Defect in roundtrip.py:81:
+    img = egl.eglCreateImage(gvp(dpy), None, EGL_LINUX_DMA_BUF_EXT,
+                             ctypes.cast(a, gvp), None)
+The attribute list `a` was passed in the client-buffer argument and the
+attrib_list argument was NULL. For EGL_LINUX_DMA_BUF_EXT the client buffer
+must be NULL and the fds travel in attrib_list, so eglCreateImage had no
+attributes at all and correctly returned EGL_BAD_PARAMETER.
+
+KWin calls the same entry point the same, correctly ordered way:
+  src/opengl/egldisplay.cpp:254  return createImage(EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attribs.data());
+  src/opengl/egldisplay.cpp:384  return m_functions.createImageKHR(m_handle, ctx, target, buffer, attrib_list);
+
+Probe 1: minimal.py, fresh process, no EGL context anywhere
+----------------------------------------------------------
+SOURCE
+import ctypes, os
+P=ctypes.c_void_p; I=ctypes.c_int; NONE=0x3038
+egl=ctypes.CDLL("libEGL.so.1"); gbm=ctypes.CDLL("libgbm.so.1")
+gbm.gbm_create_device.restype=P; gbm.gbm_create_device.argtypes=[I]
+gbm.gbm_bo_create.restype=P; gbm.gbm_bo_create.argtypes=[P,ctypes.c_uint,ctypes.c_uint,ctypes.c_uint,ctypes.c_uint]
+gbm.gbm_bo_get_fd.restype=I; gbm.gbm_bo_get_fd.argtypes=[P]
+gbm.gbm_bo_get_stride.restype=ctypes.c_uint; gbm.gbm_bo_get_stride.argtypes=[P]
+egl.eglGetPlatformDisplay.restype=P; egl.eglGetPlatformDisplay.argtypes=[ctypes.c_uint,P,P]
+egl.eglInitialize.restype=ctypes.c_uint; egl.eglInitialize.argtypes=[P,ctypes.POINTER(I),ctypes.POINTER(I)]
+egl.eglCreateImage.restype=P; egl.eglCreateImage.argtypes=[P,P,ctypes.c_uint,P,ctypes.POINTER(I)]
+fd=os.open("/dev/dri/card0",os.O_RDWR|os.O_CLOEXEC)
+dev=gbm.gbm_create_device(fd)
+bo=gbm.gbm_bo_create(P(dev),64,64,0x34325241,1<<4)
+bfd=gbm.gbm_bo_get_fd(P(bo)); st=gbm.gbm_bo_get_stride(P(bo))
+dpy=egl.eglGetPlatformDisplay(0x31D7,P(dev),None); n=I(); v=I()
+print("init:",egl.eglInitialize(P(dpy),ctypes.byref(n),ctypes.byref(v)))
+a=(I*13)(0x3271,0x34325241,0x3272,bfd,0x3273,0,0x3274,st,0x3057,64,0x3056,64,NONE)
+img=egl.eglCreateImage(P(dpy),None,0x3270,None,a)
+print("import, no context anywhere: 0x%x err=0x%04x"%(img or 0,egl.eglGetError()))
+
+OUTPUT
+init: 1
+import, no context anywhere: 0x0 err=0x300c
+
+Result: import with EGL_NO_CONTEXT and no current context fails 0x300c.
+
+Probe 2: partb.py, surfaceless EGL context current (EGL_KHR_surfaceless_context)
+-------------------------------------------------------------------------------
+SOURCE
+import ctypes, os, sys
+P=ctypes.c_void_p; I=ctypes.c_int
+egl=ctypes.CDLL("libEGL.so.1"); gbm=ctypes.CDLL("libgbm.so.1"); gl=ctypes.CDLL("libGL.so.1")
+for f,r in [("gbm_create_device",P),("eglGetPlatformDisplay",P),("eglCreateContext",P),
+            ("eglCreateImageKHR",P),("eglGetProcAddress",P)]:
+    pass
+gbm.gbm_create_device.restype=P; gbm.gbm_create_device.argtypes=[I]
+gbm.gbm_device_get_backend_name.restype=ctypes.c_char_p; gbm.gbm_device_get_backend_name.argtypes=[P]
+egl.eglGetPlatformDisplay.restype=P; egl.eglGetPlatformDisplay.argtypes=[ctypes.c_uint,P,P]
+egl.eglInitialize.restype=ctypes.c_uint; egl.eglInitialize.argtypes=[P,ctypes.POINTER(I),ctypes.POINTER(I)]
+egl.eglQueryString.restype=ctypes.c_char_p; egl.eglQueryString.argtypes=[P,I]
+egl.eglChooseConfig.restype=ctypes.c_uint; egl.eglChooseConfig.argtypes=[P,ctypes.POINTER(I),ctypes.POINTER(P),I,ctypes.POINTER(I)]
+egl.eglCreateContext.restype=P; egl.eglCreateContext.argtypes=[P,P,P,ctypes.POINTER(I)]
+egl.eglMakeCurrent.restype=ctypes.c_uint; egl.eglMakeCurrent.argtypes=[P,P,P,P]
+egl.eglGetProcAddress.restype=P; egl.eglGetProcAddress.argtypes=[ctypes.c_char_p]
+egl.eglGetError.restype=I
+PID=0x31D7; NONE=0x3038
+fd=os.open("/dev/dri/card0",os.O_RDWR|os.O_CLOEXEC)
+dev=gbm.gbm_create_device(fd); print("gbm backend:",gbm.gbm_device_get_backend_name(dev))
+dpy=egl.eglGetPlatformDisplay(PID,P(dev),None)
+n=I();v=I()
+print("eglInitialize:",egl.eglInitialize(P(dpy),ctypes.byref(n),ctypes.byref(v)))
+# query driver name (EGL_MESA_query_driver)
+p=egl.eglGetProcAddress(b"eglGetDisplayDriverName"); 
+if p:
+    fn=ctypes.CFUNCTYPE(ctypes.c_char_p,P)(p); print("driver name:",fn(P(dpy)))
+egl.eglBindAPI(0x30A2)  # EGL_OPENGL_API
+att=(I*5)(0x3040,0x0008,0x3033,0x0004,NONE); cfg=P(); cnt=I()
+ok=egl.eglChooseConfig(P(dpy),att,ctypes.byref(cfg),1,ctypes.byref(cnt))
+print("chooseConfig:",ok,"n=",cnt.value)
+ctx=egl.eglCreateContext(P(dpy),P(cfg.value),None,(I*1)(NONE,))
+print("ctx:",hex(ctx or 0),"err=0x%04x"%egl.eglGetError())
+print("makeCurrent surfaceless:",egl.eglMakeCurrent(P(dpy),None,None,P(ctx)),"err=0x%04x"%egl.eglGetError())
+gl.glGenTextures.restype=None; gl.glGenTextures.argtypes=[I,ctypes.POINTER(ctypes.c_uint)]
+tex=ctypes.c_uint(); gl.glGenTextures(1,ctypes.byref(tex))
+print("glGenTextures:",tex.value)
+gl.glBindTexture.argtypes=[ctypes.c_uint,ctypes.c_uint]; gl.glBindTexture(0x0DE1,tex.value)
+gl.glTexImage2D.argtypes=[ctypes.c_uint,I,I,I,I,I,ctypes.c_uint,ctypes.c_uint,P]
+gl.glTexImage2D(0x0DE1,0,0x8058,64,64,0,0x1908,0x1401,None)
+print("glTexImage2D err:",gl.glGetError())
+# create EGLImage from GL texture
+cik=egl.eglGetProcAddress(b"eglCreateImageKHR")
+print("proc eglCreateImageKHR:",bool(cik))
+CR=ctypes.CFUNCTYPE(P,P,P,ctypes.c_uint,P,ctypes.POINTER(I))(cik)
+img=CR(P(dpy),P(ctx),0x30B1,P(tex.value),(I*1)(NONE))
+print("EGLImage from GL_TEXTURE_2D: 0x%x err=0x%04x"%(img or 0,egl.eglGetError()))
+if not img: sys.exit(3)
+q=egl.eglGetProcAddress(b"eglExportDMABUFImageQueryMESA")
+ex=egl.eglGetProcAddress(b"eglExportDMABUFImageMESA")
+print("proc query/export:",bool(q),bool(ex))
+QF=ctypes.CFUNCTYPE(I,P,P,ctypes.POINTER(I),ctypes.POINTER(I),ctypes.POINTER(ctypes.c_uint64))
+fourcc=I(); planes=I(); mods=ctypes.c_uint64()
+print("query:",QF(q)(P(dpy),P(img),ctypes.byref(fourcc),ctypes.byref(planes),ctypes.byref(mods)),
+      "fourcc=0x%x planes=%d mod=0x%x"%(fourcc.value,planes.value,mods.value),"err=0x%04x"%egl.eglGetError())
+EF=ctypes.CFUNCTYPE(I,P,P,ctypes.POINTER(I),ctypes.POINTER(I),ctypes.POINTER(I))
+fds=(I*4)(); strides=(I*4)(); offs=(I*4)()
+ok=EF(ex)(P(dpy),P(img),fds,strides,offs)
+print("export:",ok,"fd=",fds[0],"stride=",strides[0],"offset=",offs[0],"err=0x%04x"%egl.eglGetError())
+if not ok or fds[0]<0: sys.exit(4)
+imp=(I*17)(0x3271,fourcc.value,0x3272,fds[0],0x3273,offs[0],0x3274,strides[0],
+          0x3057,64,0x3056,64,0x3443,(mods.value & 0xffffffff),0x3444,((mods.value>>32)&0xffffffff),NONE)
+img2=CR(P(dpy),None,0x3270,P(0),imp)
+print("B: import exported dmabuf -> 0x%x err=0x%04x"%(img2 or 0,egl.eglGetError()))
+imp2=(I*13)(0x3271,fourcc.value,0x3272,fds[0],0x3273,offs[0],0x3274,strides[0],0x3057,64,0x3056,64,NONE)
+img3=CR(P(dpy),None,0x3270,P(0),imp2)
+print("B2: import same, no modifier -> 0x%x err=0x%04x"%(img3 or 0,egl.eglGetError()))
+
+# C: import a gbm BO while a context is current (same display)
+gbm.gbm_bo_create.restype=P; gbm.gbm_bo_create.argtypes=[P,ctypes.c_uint,ctypes.c_uint,ctypes.c_uint]
+gbm.gbm_bo_get_fd.restype=I; gbm.gbm_bo_get_fd.argtypes=[P]
+gbm.gbm_bo_get_stride.restype=ctypes.c_uint; gbm.gbm_bo_get_stride.argtypes=[P]
+bo=gbm.gbm_bo_create(P(dev),64,64,0x34325241,0x10)  # GBM_FORMAT_ARGB8888=0x34325241, LINEAR=0x8
+print("C: gbm_bo_create:",hex(bo or 0))
+if bo:
+    bfd=gbm.gbm_bo_get_fd(P(bo)); bst=gbm.gbm_bo_get_stride(P(bo))
+    print("C: fd=",bfd,"stride=",bst)
+    imp3=(I*13)(0x3271,0x34325241,0x3272,bfd,0x3273,0,0x3274,bst,0x3057,64,0x3056,64,NONE)
+    img4=CR(P(dpy),P(ctx),0x3270,P(0),imp3)
+    print("C: import gbm BO (ctx set) -> 0x%x err=0x%04x"%(img4 or 0,egl.eglGetError()))
+    imp4=(I*13)(0x3271,0x34325241,0x3272,bfd,0x3273,0,0x3274,bst,0x3057,64,0x3056,64,NONE)
+    img5=CR(P(dpy),None,0x3270,P(0),imp4)
+    print("C2: import gbm BO (no ctx) -> 0x%x err=0x%04x"%(img5 or 0,egl.eglGetError()))
+
+OUTPUT
+gbm backend: b'drm'
+eglInitialize: 1
+driver name: b'kms_swrast'
+chooseConfig: 1 n= 1
+ctx: 0x55555589a350 err=0x3000
+makeCurrent surfaceless: 1 err=0x3000
+glGenTextures: 1
+glTexImage2D err: 0
+proc eglCreateImageKHR: True
+EGLImage from GL_TEXTURE_2D: 0x55555759a710 err=0x3000
+proc query/export: True True
+query: 1 fourcc=0x34324241 planes=1 mod=0x0 err=0x3000
+export: 1 fd= 14 stride= 256 offset= 0 err=0x3000
+B: import exported dmabuf -> 0x55555759b430 err=0x3000
+B2: import same, no modifier -> 0x55555759be60 err=0x3000
+C: gbm_bo_create: 0x55555759be90
+C: fd= 17 stride= 256
+C: import gbm BO (ctx set) -> 0x0 err=0x300c
+C2: import gbm BO (no ctx) -> 0x55555759c810 err=0x3000
+
+Results:
+  driver name          kms_swrast (kmsro + llvmpipe)
+  EGLImage from GL texture   ok
+  export of that image       fourcc 0x34324241 ARGB8888, 1 plane, modifier 0, fd 14, stride 256
+  B  import exported fd      ok
+  B2 same, no modifier attrs ok
+  C  import gbm BO, ctx arg = current context  BAD_PARAMETER 0x300c
+  C2 import gbm BO, ctx arg = EGL_NO_CONTEXT   ok
+
+Conclusion: the EGL display can import a linear ARGB8888 dmabuf allocated on
+card0, and can round-trip one through EGL_MESA_image_dma_buf_export. The
+earlier "no driver on this host can import" hypothesis is retracted; the
+failure was the probe. Import needs a current context to select the screen
+(probe 1 versus probe 2) and the ctx argument must be EGL_NO_CONTEXT, which
+is exactly what KWin passes. Not tested: sampling the imported texture, and
+the driver's own cursor BO.

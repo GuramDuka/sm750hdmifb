@@ -6233,3 +6233,40 @@ log, because this file is the append-only record.
 ### 2026-12-02T11:35Z | orchestrator | context budget as rotation, measured against the real ledger
 
 Rewrote the `## Session and context budget` section of `AGENTS.md` after the owner rejected the first attempt as too loose. The first version stated literal token counts (80000 / 120000 / 150000) and a single `N`; the ledger on this host reports two different figures - `Context: 71% (142k / 200k) - includes compressed originals` and `Sent to LLM: 117k (58% of limit)` - and only the stored figure bounds a raw fallback. A literal count is therefore wrong in kind, not only in value: it becomes false the moment the window changes. The section now states both figures explicitly and expresses every threshold as a fraction of the reported limit: report `acp_status` before any task and after every 200 KB of tool output, compact at 40 percent, rotate at 60 percent of the stored figure and before any turn above 20 percent, hard stop at 75 percent, plus a fallback for a report that prints no limit or `unknown`. Rotation means rewriting `/mega/tmp/sm750/ROTATION.md` (never appending - `docs/LOGBOOK.md` is the append-only record), committing and pushing first, then opening a fresh session that reads it. Bulk output above 200 KB goes to `/mega/tmp/sm750/<work-item>/` and is read back with `head -c 4000` or `grep -n`; a `session-*.json` export is never opened. Prose per turn stays under 2 percent of the limit. Recovery is a digest in a fixed order: the artifact, `git log --oneline -5`, `tail -40 docs/LOGBOOK.md`, the plan task status. 38 lines, ASCII clean. Provenance: 40/60/75 and 2 percent are fractions of the reported limit, not observations; the only measured number quoted is `142k / 200k` from `acp_status` and the export digest 59423079 bytes / 304093098 input tokens over 8613 requests / 35308 per request / 18 percent of 200000 from `session-96e4ec37-37ca-4510-9196-ef387b56fca6.json` on the host, outside this repository. The session that wrote this was itself at 71 percent, so the new rule is already binding on the next task: the gallium driver work starts in a fresh session.
+
+### 2026-12-02T12:05Z | orchestrator | the EGL dmabuf import probe was wrong: card0 buffers import fine
+
+Restored the session from the export at
+`/mega/tmp/bloomery/tmp/session-54e303f7-4624-4537-936d-4f65aaba954d.json`
+(jq digest only, the file was never opened whole) and continued the step-0
+control the previous session ended by asking for. First result: the earlier
+claim that no EGL driver on this host can import a dmabuf from this device,
+written into `/mega/tmp/sm750/ROTATION.md` at 11:45Z, is a probe defect and
+not a finding. `roundtrip.py:81` passed the EGL attribute list in the
+client-buffer argument and NULL in the `attrib_list` argument, so every
+import reached the driver with no attributes at all and correctly returned
+`EGL_BAD_PARAMETER` 0x300c - for all four formats and sizes and for both
+modifier variants, which is what made it look like a driver limitation.
+
+With the call in the form KWin uses (`EGL_NO_CONTEXT`, target, NULL client
+buffer, attributes) the same display imports a 64x64 linear ARGB8888 gbm
+buffer allocated on card0, and the `EGL_MESA_image_dma_buf_export` round trip
+succeeds on the same display (ARGB8888, one plane, modifier 0, stride 256).
+Two preconditions were measured: a current EGL context must exist - a fresh
+process with no context still fails 0x300c - and the `ctx` argument must be
+`EGL_NO_CONTEXT`; passing the current context makes the import fail with the
+same 0x300c. KWin passes exactly that: `src/opengl/egldisplay.cpp:254` and
+`:275` call `createImage(EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr,
+attribs.data())`, which forwards to `eglCreateImageKHR` at
+`src/opengl/egldisplay.cpp:384`. The EGL driver on this host is `kms_swrast`.
+
+So the KWin overlay path for the cursor plane has no dmabuf obstacle on this
+host, and the symptom that started this - a pointer step costing one full
+staged frame at 59 MB/s of `memcpy_toio`, with `PANEL_HWC_ADDRESS` never
+programmed (`2026-12-01T20:25Z`) - is not explained by a broken import. What
+remains untested is sampling the imported texture and importing the driver's
+own cursor buffer. Evidence:
+`docs/evidence/runtime/66-egl-dmabuf-import.txt`, both probes and their
+transcripts; scratch `/mega/tmp/sm750/egl-probe/{minimal.py,partb.py}`. The
+next step is the deliverable shape for the owner's gallium-driver directive,
+with this retraction in hand.
