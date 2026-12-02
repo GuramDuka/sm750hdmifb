@@ -6723,3 +6723,35 @@ with this retraction in hand.
 - Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, this entry.
 - Evidence: docs/plan/20261202-sm750-mesa-gallium/plan.yaml; docs/LOGBOOK.md:6520, :6634, :6713; docs/evidence/mesa-gallium/05-driver-build.txt, 06-select-card0.txt, 07-screen-from-kms.txt, 08-dmabuf-import.txt, 09-dmabuf-export.txt, 10-rpmbuild.txt, 10-dkms-matrix.txt.
 - Outcome: plan defects corrected, committed and pushed; git ls-remote origin refs/heads/main equals git rev-parse HEAD. No card1, plasmalogin, VT or seat state touched; no root action. The working tree already had a modified AGENTS.md before this work; it is not touched or committed.
+
+### 2026-12-02T12:10Z | gem-documentation-writer | AGENTS.md: delegated-session rules in the session budget section
+
+- Action: added one bullet block at `AGENTS.md:79-83` - delegate one session per
+  task, a fresh one per round; prompt with files, criteria and output paths,
+  never a transcript or this summary; reply is verdict lines only, under 4 KB,
+  from `/mega/tmp/sm750/<work-item>/`; a child that died on a proxy or window
+  error restarts from its files, not in place; a delegated session reports no
+  usage, so it has no limit and no compression ledger, and the parent pays.
+  Added one line at `AGENTS.md:95`: replies measured 1.1K and 1.8K tokens,
+  charged to this window; 4 KB is twice the largest.
+- Size: the section is `AGENTS.md:57-98`, 42 lines including the heading and the
+  blank line, 40 lines of body (`AGENTS.md:59-98`). No existing rule changed.
+- Numbers: 4 KB is 0.5 percent of the 200000 window and about twice the 1.8K
+  largest measured reply; the 1.1K and 1.8K figures are the delegated replies
+  measured in this plan on 2026-12-02 (handoff).
+- Verification: 0 non-ASCII bytes in `AGENTS.md`; `./tests/check-scratch-policy.sh`
+  exit 0 (37 scripts); `./tests/check-backbuffer-staging.sh` exit 0; the
+  `make check` recipe is untouched (`Makefile:32-49`).
+- Gate results, neither caused by this diff (`AGENTS.md` and this file only):
+  `make check` exit 2 at `tests/check-identical-frame.sh:591`, because the
+  uncommitted `src/sm750_drm.c` in the shared worktree moves the staging-bench
+  line to `:2962` and adds `cursor_us`; at HEAD the control literal
+  `ok=%u rows_total=%llu rows_copied=%llu` is present once
+  (`git show HEAD:src/sm750_drm.c`), evidence `/mega/tmp/sm750/idframe.log`.
+  `./tests/audit-release.sh` exit 1 "Source archive does not match the tracked
+  tree": the dist archive on disk lacks the committed f13e92c files
+  `packaging/sm750hdmifb-mesa.spec` and `tests/check-mesa-rpm.sh`, evidence
+  `/mega/tmp/sm750/agents-doc-check.log`. Both stay open for their owners.
+- Files: `AGENTS.md`, `docs/LOGBOOK.md`, this entry.
+- Outcome: committed and pushed; `git ls-remote origin refs/heads/main` equals
+  `git rev-parse HEAD`.

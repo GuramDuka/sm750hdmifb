@@ -76,6 +76,11 @@ sent at all. Sessions end by rotation, never by compression.
   nothing new. `142k / 200k` was 71 percent.
 - Rotate at the end of a work arm and after one working day in the session when
   `acp_status` prints no limit or `unknown`.
+- Delegate one session per task, a fresh one per round; prompt with files,
+  criteria and output paths, never a transcript or this summary; reply: verdict
+  lines only, under 4 KB, in `/mega/tmp/sm750/<work-item>/`. A child that died on
+  a proxy or window error restarts from its files, not in place: no usage report,
+  so no limit and no ledger; a dead child shows the parent error and the parent pays.
 - Send tool output above 200 KB to `/mega/tmp/sm750/<work-item>/` and read it
   back with `head -c 4000` or `grep -n`; read any file above 200 KB after
   `wc -l` and `grep -n`. That directory belongs to the work item that made it.
@@ -87,6 +92,7 @@ sent at all. Sessions end by rotation, never by compression.
   `tail -40 docs/LOGBOOK.md`, the plan task status, then act.
 
 Fractions, not observations: 40, 60, 75 and 2 percent are of the reported limit.
+Replies 1.1K and 1.8K tokens, charged to this window; 4 KB is twice the largest.
 Export digest (`session-96e4ec37-37ca-4510-9196-ef387b56fca6.json`, 59423079
 bytes, outside this repo): 304093098 input tokens over 8613 requests, 35308
 each, 18 percent of a 200000 window. Check `acp_status | grep -E 'Context|Sent|Blocks'`.
