@@ -1,0 +1,264 @@
+67 - black screen after sm750-vt reload with the session stopped
+=================================================================
+
+Recorded: 2026-12-02 by gem-debugger (subagent), repo HEAD afdf561, module
+sm750hdmifb 0.6.20 / sm750hdmidrm srcversion 680909EDCC6A073D95A22FF,
+kernel 7.3.5-100.fc43.x86_64.
+
+This file is read-only analysis. No sm750-vt run, no plasmalogin restart,
+no chvt, no VT_ACTIVATE, no module unload, no register write, no signal to
+another uid, no state change of any kind was performed for it. Every command
+below reads a file or a journal; scratch stayed out of the tree.
+
+1. Incident as handed off
+-------------------------
+Owner actions, in order: stop plasmalogin; `sudo -n /usr/local/sbin/sm750-vt
+off` (write vtcon bind=0, unbind 0000:01:00.0, modprobe -r, modprobe the new
+.ko.xz, wait for the reprobe, bind fbcon 1); `sm750-vt on` (bind=1 only);
+`systemctl start plasmalogin`. Result: black screen, only the mouse pointer
+moves. `systemctl restart plasmalogin` did not help. A reboot restored the
+desktop on the same .ko.xz and the same private mesa stack.
+
+State read during the incident (from the handoff, not re-derived here):
+  PANEL_DISPLAY_CTRL 0x0f010105, PANEL_CURRENT_LINE advancing 0x223 -> 0x280,
+  PANEL_FB_WIDTH 0x08000800, plane 0x02ff03ff, PANEL_FB_ADDRESS 0x00000000,
+  card0-HDMI-A-1 connected/enabled/dpms=On, no DMA/DPCM/PCI error.
+  `sm750-console show`: active tty tty2, `tty0 mode: KD_TEXT (0)`,
+  `vtconsole: vtcon1 bind=1 name=(M) frame buffer device`.
+  sm750-scanout: 247090 nonzero bytes of 262144, crc32 0xca646e9a, i.e. not
+  the all-zero blank sentinel 0xe20eea22 recorded in
+  docs/evidence/runtime/19-console-blank-diagnosis.txt.
+  kwin_wayland alive ~5 min at 1.5 percent CPU with Xwayland and ksmserver.
+  Module reloaded for real: srcversion 680909EDCC6A073D95A22FF, refcnt 7.
+
+2. Evidence availability (stated gap)
+-------------------------------------
+The incident boot is `-1` (91a8686223be40b9b05430af413431b3). Its kernel log
+is NOT re-readable by this agent: uid 1005 is in groups coder,kvm,video,vtune
+(not systemd-journal, not adm), /var/log/journal is root:systemd-journal, and
+the sudoers allowlist carries only
+
+  /usr/bin/journalctl -k -b --no-pager
+  /usr/bin/journalctl -k -b -q --no-pager
+  /usr/bin/dmesg
+
+none of which accepts `-1`. Attempting `journalctl -b -1 -k` rootless exits
+with "No journal files were opened due to insufficient permissions". The user
+side of that boot keeps 25021 lines but only two kwin lines and no
+plasmalogin, kwin or DRM startup line, so the client side is unavailable too.
+The incident timestamps quoted below (37330.227034, 37524.483958,
+37524.506435) are therefore reproduced from the handoff, not from a file this
+agent read. Everything in section 3 was read from the live journal.
+
+3. Working boot (boot 0, c01ef8c335b74c5ca538e21b2ef23b41)
+----------------------------------------------------------
+Boot instant 2026-12-02T15:07:17Z (18:07:17 MSK). Kernel lines verbatim
+(kernel: is the journal's ident; the wall-clock times below are the host's
+local MSK = UTC+3, dmesg seconds in brackets were cross-checked against them)
+
+  [2.877] sm750hdmidrm: loading out-of-tree module taints kernel.
+  [3.063] [drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on minor 0
+  [3.570834] [drm] full-frame backbuffer staging enabled (1572864 bytes per buffer)
+  [3.570861] [drm] console framebuffer is blank: the panel now scans a frame
+            nobody has painted (is the foreground VT in KD_TEXT?)
+  [3.601556] [drm] painted a test card: no client has produced a frame
+            (test_pattern=auto)
+  [3.626916] Console: switching to colour frame buffer device 128x48
+  [3.665688] [drm] fb0: sm750hdmidrmdrm frame buffer device
+  [3.665695] [drm] registered SM750 HDMI DRM device with 16 MiB VRAM
+  [3.665698] [drm] 64x64 hardware cursor plane enabled with ARGB palette conversion
+  [3.665699] [drm] coalesced asynchronous shadow updates enabled
+  [4.197807] [drm] full-frame backbuffer staging enabled (1572864 bytes per buffer)
+  [4.226278] [drm] painted a test card: no client has produced a frame
+  [67.688960] [drm] full-frame backbuffer staging enabled (4147200 bytes per buffer)
+
+A live reload in the SAME boot, no reboot, 18:15:32 to 18:16:05 MSK
+(15:15:32Z to 15:16:05Z):
+
+  [495.667447] [drm] full-frame backbuffer staging enabled (1572864 bytes per buffer)
+  [495.693659] [drm] painted a test card: no client has produced a frame
+  [504.071179] Console: switching to colour VGA+ 80x25
+  [504.410710] [drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on minor 0
+  [504.920094] [drm] full-frame backbuffer staging enabled (1572864 bytes per buffer)
+  [504.920108] [drm] console framebuffer is blank: the panel now scans a frame
+              nobody has painted (is the foreground VT in KD_TEXT?)
+  [504.945311] [drm] painted a test card: no client has produced a frame
+  [504.977802] Console: switching to colour frame buffer device 128x48
+  [505.027731] [drm] fb0: sm750hdmidrmdrm frame buffer device
+  [515.035751] [drm] full-frame backbuffer staging enabled (1572864 bytes per buffer)
+  [515.057663] [drm] painted a test card: no client has produced a frame
+  [528.210515] [drm] full-frame backbuffer staging enabled (4147200 bytes per buffer)
+
+Reading: a reload is not fatal by itself. 13 s after the reload a client asked
+for 1920x1080 (4147200 bytes) and the desktop was up. The 1572864-byte figure
+is 1024x768 at 16 bpp, the fbcon console mode (`Console: switching to colour
+frame buffer device 128x48`); 4147200 is 1920x1080 at 16 bpp, a client mode.
+
+4. Incident ordering (boot -1, from the handoff)
+-----------------------------------------------
+  before 37330  sm750-vt off/on: unbind, reload, reprobe, fbcon rebind
+  [37330.227034] console framebuffer is blank ...        <- no card at this enable
+  [+ ~137 s]     systemctl start plasalogin
+  [37524.483958] full-frame backbuffer staging enabled (1572864 bytes per buffer)
+  [37524.506435] painted a test card: no client has produced a frame (auto)
+  [+ 57 s after the plasalogin start, i.e. 194 s after the blank message]
+  later          PANEL_FB_ADDRESS 0x00000000, 247090 nonzero bytes, crc 0xca646e9a
+
+The two enable records differ in exactly one way that the code predicts
+(section 5): the first one found a blank fbdev frame and painted nothing, the
+second one found a blank fbdev frame and painted the card.
+
+5. Code, at HEAD afdf561 (src/sm750_drm.c)
+------------------------------------------
+5.1 The only two ways the panel gets a picture. `sm750_pipe_enable()`
+    (:4808) uploads the enabling frame and, in its success block, decides on
+    the test card (:4930-4973). A client's later frame arrives through
+    `sm750_present_staged_frame()` (:2946, flip at :2976-2979) or through
+    `sm750_pipe_update()` (:5034), which cancels the card before the new frame
+    (`if (sdev->test_pattern_active) ...` at :5065-5066). Nothing else
+    repaints: there is no VT-switch, console-close or session-start hook, and
+    `sm750_test_pattern_cancel()` (:4620-4625) only clears the flag.
+
+5.2 The card is suppressed for the whole life of an armed CRC source, before
+    the mode switch is even consulted:
+
+      static bool sm750_test_pattern_should_paint(sdev, bool blank)   :4692
+      {
+              if (READ_ONCE(sdev->crc_enabled))                       :4695
+                      return false;                                   :4696
+              switch (sdev->test_pattern_mode) { ... }
+
+    and the auto decision itself is `return !READ_ONCE(sdev->drm.master) &&
+    blank;` at :4711. An armed consumer keeps `crc_enabled` set across enables
+    (:3937 comment: "keep crc_enabled set so sm750_crc_resume() re-arms it on
+    the next enable"), which is exactly the 37330 case: blank message, no card.
+
+5.3 The blank sample is taken from the frame the enable is about to scan:
+    `if (sdev->shadow_scanout && plane_state->fb) blank =
+    sm750_shadow_frame_is_blank(...)` at :4941-4943, reported once per module
+    load (`static bool blank_frame_reported;` at :4820, set at :4945, message
+    at :4947).
+
+5.4 The card paint is unchecked and logs success unconditionally:
+    `sm750_paint_test_pattern()` is `void` (:4464) and returns silently when
+    `sm750_test_pattern_ctx_init()` refuses (:4415, refusal at :4440 for
+    softscale, :4436 for a missing pitch), yet :4968 logs "painted a test
+    card" regardless. A card log therefore proves the decision, not the paint.
+
+5.5 The message text contradicts its own model. The comment above
+    `sm750_shadow_frame_is_blank()` (:4173-4181) says fbcon paints only in
+    KD_TEXT and `do_con_write()` drops console output before fbcon when
+    `vc_mode` is KD_GRAPHICS, so a blank fbdev buffer means KD_GRAPHICS; the
+    emitted parenthetical at :4947 asks "(is the foreground VT in KD_TEXT?)",
+    the inverse. `tests/check-console-blank.sh:104` asserts that literal
+    string, so the inverted text is locked by a gate. The incident host was
+    KD_TEXT (sm750-console show), which is the case where the console buffer
+    is normally painted; it was blank because nothing had written to that
+    console since the reload.
+
+5.6 `dev->master` is not a client detector on this host. The driver only
+    reads it (:4711 and :6113) and never writes it. The installed compositor
+    never sets it either: `/usr/lib64/libkwin.so.6.7.6` has `U drmIsMaster`
+    and `U drmDropMaster` among its undefined symbols and no `drmSetMaster`,
+    so `drm.master` stays NULL for a live KWin. The `!master` half of the gate
+    is therefore always true, and the rationale recorded at
+    docs/DEFECTS.md:676 ("the in-kernel fbdev client never becomes a master")
+    holds for the fbdev client only - it does not let the driver tell a dead
+    session from a live one. An all-black client frame is treated as a
+    legitimate picture (:4706-4710) and, worse, silently overwrites the card.
+
+6. Mechanism
+------------
+6.1 After the reload the panel scanned the fbdev console buffer in the
+    1024x768 console mode (staging line 1572864 at 37524.483958, console
+    switching at 504.977802 in the working boot). That buffer was all zero
+    (blank message 37330.227034, :4941-4947), and the only code that paints
+    an unpainted buffer is the test card inside `sm750_pipe_enable()`
+    (:4954-4973). At that enable a CRC source was armed, so the gate returned
+    false at :4695-4696 and the panel scanned zeros.
+6.2 The next enable arrived 194 s later, only when the new session made the
+    console switch, and it painted the card (37524.506435). Between those two
+    enables the driver had already logged its one diagnostic and had nothing
+    scheduled that could repaint: the card is armed per enable, never per
+    load, and `blank_frame_reported` (:4820) is per load.
+6.3 No client frame reached the CRTC in the incident: there is no 4147200
+    staging record and PANEL_FB_ADDRESS stayed 0. The key remains 0 both for
+    "the session never committed" and for "the session's first GEM buffer was
+    allocated at VRAM offset 0", so this file does not claim which, but the
+    94.3-percent-painted window (247090 of 262144 bytes) is not an all-zero
+    console buffer and not a black desktop either: a card band is 6/7 solid
+    bars plus a full-width border, which puts that sample after 37524.506435.
+    The capture timestamp of the sm750-scanout run was not recorded - a gap.
+6.4 So the observable defect is the 194 s in which the driver knew the panel
+    was scanning an unpainted frame and deliberately did nothing, plus the
+    second-order defects of 5.4 and 5.5. A reload is not the cause; the cause
+    is a recovery action that is armed by an enable and suppressed by an armed
+    CRC source, on a host where the session's own switch is the only enable
+    that arrives.
+
+7. Why a plasmalogin restart cannot clear it and a reboot can
+-------------------------------------------------------------
+The card exists only inside the enable path, and the enable path runs only on
+a CRTC off->on transition. A `systemctl restart plasalogin` after the incident
+inherits an already-enabled CRTC (PANEL_DISPLAY_CTRL 0x0f010105, plane
+0x02ff03ff), so no enable transition occurs, :4954 is not reached,
+`blank_frame_reported` is already true so :4944 does not even log, and the
+delayed work that animates the card was never armed because
+`test_pattern_active` is false. A restart repeats the same non-transition. A
+cold boot destroys the CRTC state entirely: the first commit is an off->on
+enable, so the sample, the diagnostic and the card all run again, and the
+session's first real frame replaces the card through `sm750_pipe_update()`.
+
+8. Minimal fix
+--------------
+8.1 Driver (preferred, ~10 lines): make the paint decision time-based, not
+    enable-based. `sm750_test_pattern_work()` (:4628-4682) already runs on a
+    timer and already refuses while `crc_enabled`. Let it re-sample the
+    console shadow when `!sdev->test_pattern_active && blank_frame_reported`,
+    and arm it once after `drm_client_setup()` (:6879), so a load that finds an
+    unpainted frame repaints within one period instead of waiting for an
+    unrelated modeset.
+8.2 Driver (one line, orthogonal option): drop `!READ_ONCE(sdev->drm.master) &&
+    from :4711 (`return blank;`). On this host the master test cannot fire for
+    the compositor anyway (5.6), and an all-black frame from a client is
+    exactly the state the card should cover. Keep the `crc_enabled` guard:
+    A36 depends on it.
+8.3 Honour the CRC consumer without going blind: when `crc_enabled` suppresses
+    the card, log that fact once, so the next transcript does not read as "the
+    card never ran".
+8.4 Diagnostics: change the parenthetical at :4947 to KD_GRAPHICS and update
+    `tests/check-console-blank.sh:104`; log the `ctx_init` refusal reason at
+    :4464 so "painted a test card" cannot be printed for a paint that did not
+    happen.
+8.5 Helper ordering (no code): `sm750-vt off`/`on` should not report success
+    on a host whose foreground VT is KD_TEXT with a blank console and no
+    client ready to commit. Either reload before the session is stopped, or
+    require a post-reload assertion (below) before plasmalogin is started.
+
+9. Verification that does not touch the owner's session
+-------------------------------------------------------
+  (a) Static source assertions in tests/check-console-blank.sh: the gate no
+      longer reads `drm.master`; the card log is emitted only after a
+      successful `ctx_init`; the blank message says KD_GRAPHICS.
+  (b) A log assertion over an already captured dmesg, no display involved: for
+      any load, within 10 s of "Initialized sm750hdmidrm" require one of
+      "painted a test card" or a 4147200-byte staging line, and require
+      `sm750-scanout` crc32 != 0xe20eea22. The working boot (section 3)
+      satisfies it in 0.6 s; the incident boot violates it for 194 s.
+  (c) Replay of section 3's transcript through the same assertion script, in
+      both directions (control: a synthetic log with the card line deleted
+      must FAIL).
+  No register write, no reload, no VT switch and no session action is needed
+  for any of the three.
+
+10. What this file does not determine
+-------------------------------------
+  - Whether the session's compositor committed nothing or committed an
+    all-black frame: PANEL_FB_ADDRESS 0x00000000 has both explanations (6.3),
+    and the incident kernel log cannot be read (section 2).
+  - The timestamp of the sm750-scanout capture relative to 37524.506435; the
+    crc arithmetic in 6.3 places it after that line but does not date it.
+  - What moved the pointer: the cursor plane is programmed by its own atomic
+    update (`sm750_cursor_atomic_update()` :3549, plane registered at :5517),
+    independently of the primary plane, so a pointer over an unpainted frame
+    is expected and is not evidence either way.

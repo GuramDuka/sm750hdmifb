@@ -161,6 +161,7 @@ after (working tree) form of every fixed item. All logs were produced unprivileg
 | A76 | S2 | The 0.6.16 release shipped without `src/sm750_color.h`, so every DKMS build failed: `sm750_dither.h:8:10: error: sm750_color.h: No such file or directory` (`# exit code: 2`), four times, ending `warning: no kernel received the module`. The source tarball was complete - it comes from `git ls-files` - but three packaging layers each carried a hand-maintained list of sources and none of them had been told about the new header: the deb builder in `build-package.sh`, the `%install` copy list in `packaging/sm750hdmifb.spec`, and its `%files` list. The gates passed because nothing compared the automatic list with the manual ones, and the failure only appeared when the package was actually installed and DKMS compiled it | fixed; 0.6.16, proven by a full four-kernel install | the header added to all three lists (`build-package.sh`, spec `%install`, spec `%files`), and `tests/check-drm-packaging.sh` now iterates `git ls-files 'src/*.c' 'src/*.h'` and requires each name in the spec `%install` (`%install does not ship <path>`), the spec `%files` (`%files does not list <path>`) and the deb builder, with a hand-verified negative control: removing the `%install` line makes the gate fail with exactly that message. Rebuilt RPM payload extracted and confirmed to contain `src/sm750_color.h`; DKMS then built for all four kernels and the module loaded as 0.6.16, `srcversion 76134A3D6BCE813400768D8`, exposing all seven colour parameters at mode 0644 | `docs/evidence/runtime/64-colour-stage-hardware.txt` |
 | A77 | S3 | DMA1 was the default shadow-upload path although it is slower than CPU copies and could permanently disable itself. Measured on 2026-12-01 on kernel 7.3.5-100: a full 1920x1080 RGB565 frame (4147200 B) took 24.2 ms through `memcpy_toio` (171 MB/s) and about 70 ms through DMA1 (59 MB/s), in 68 batches of 61440 B at about 1.03 ms each waited synchronously. Worse, with `dma_batch_rows=128` one batch is 491520 B, which at 59 MB/s needs 8331 us and exceeded `SM750_DRM_DMA_TIMEOUT_US` (5000): the driver logged `DMA1 shadow upload timed out; using CPU copies from now on` and set `shadow_dma_enabled = false` for the rest of that load, so the default configuration could not survive its own maximum batch | fixed; 0.6.18 | the default is off at `src/sm750_drm.c:242` and in the build fallback at `src/Makefile:17`, so a DKMS build no longer overrides the header; the `enable_dma` description at `src/sm750_drm.c:403` names both measured throughputs and calls the engine opt-in, while `disable_dma` still vetoes it; `SM750_DRM_DMA_TIMEOUT_US` is 30000 us at `src/sm750_drm.c:128`, and the largest staging buffer is 524288 B (128 rows x 4096 B), which at 59 MB/s is 8887 us, leaving a 3.4x margin. The batching machinery stays until the pitch/row-size question is revisited; with the engine off the CPU path never submits, so it costs nothing | guards: `tests/check-shadow-dma.sh` (65 assertions, 7 planted controls: default restored to 1, the 59 MB/s figure deleted, timeout restored to 5000 us, plus the four A73/A74 controls) | measured 2026-12-01 on kernel 7.3.5-100; no transcript captured in this change (gap) |
 | A78 | S3 | A pointer-driven frame paid the full upload: 981 `staging-bench` lines from a moving cursor showed `upload_us` mean 26358 plus `flip_us` mean 6778, 33.1 ms per frame, and the CPU path rewrote all 4147200 B of RGB565 at about 160 MB/s even though only the rows under the pointer change. `dma_bytes=0` because 0.6.18 made the engine opt-in, and the A72 whole-frame skip cannot fire while the cursor makes each frame differ by a few rows | fixed; 0.6.19 | `src/sm750_drm.c:664` and `:748` add `backbuffer_shadow[2]` and `backbuffer_shadow_valid[2]`, indexed by `sm750_backbuffer_shadow_index()` (`:2315`) the same way the upload offset selects one of the two buffers, so each buffer keeps the bytes last written into it; `sm750_backbuffer_shadow_row()` (`:2337`) returns the row only for a full-width span of a ready buffer, and `sm750_upload_rgb565_span()` (`:2354`) compares the dithered row at `:2379-2380`, returns without a copy when it matches, and otherwise copies and counts at `:2383-2384`. `sm750_invalidate_backbuffer_shadows()` (`:2327`) clears both flags and both counters and is called from the test painter (`:4256`), both pipe-enable outcomes (`:4705`, `:4844`), `sm750_pipe_disable()` (`:5007`), `sm750_scanout_format_set()` (`:6361`) and `sm750_pm_resume()` (`:6915`), which are the paths that reprogram the panel or write VRAM directly; a partial span invalidates its buffer at `:2392` because the rest of the row is undefined | guards: `tests/check-identical-frame.sh` section h (8 assertions, 11 planted controls; the four new controls delete the second copy, the row comparison, every invalidation call and both counters) and `tests/check-backbuffer-staging.sh` (row compare before copy in source order, two allocations, one free, both counter resets) | evidence: the 981-frame sample is the measurement in the task handoff; this change captured no `staging-bench` transcript, so `rows_copied` per frame is not yet measured - a gap |
+| A79 | S2 | A reload performed with the session already stopped (`sm750-vt off` then `on`, then `systemctl start plasalogin`) left the panel black with only the pointer moving for 194 s, although the driver had already logged that the panel was scanning a frame nobody had painted. The enable sampled the all-zero fbdev console buffer at 1024x768 (`full-frame backbuffer staging enabled (1572864 bytes per buffer)`, `console framebuffer is blank: ...` at 37330.227034), and `sm750_test_pattern_should_paint()` returned false at its very first test because a CRC consumer had `crc_enabled` set, so no card was painted. Nothing repainted afterwards: the card is armed only inside a pipe enable, `blank_frame_reported` is a per-load static, and `systemctl restart plasalogin` inherits an already-enabled CRTC, so no off->on transition occurs and the enable block is never reached. The session's own console switch produced the next enable 194 s later and painted the card then (37524.506435). `PANEL_FB_ADDRESS` stayed `0x00000000` and no 4147200-byte staging line appeared, so no client frame reached the CRTC; the gate's `!READ_ONCE(sdev->drm.master)` half could not have detected that client anyway, because the installed KWin imports `drmIsMaster` and `drmDropMaster` and never calls `drmSetMaster`, so `dev->master` stays NULL for a live compositor and the rationale recorded under A34 does not hold for it. A reboot clears the state because a cold enable re-runs the sample, the diagnostic and the card before the client's first frame. Secondary defects in the same block: the card decision logs `painted a test card` unconditionally although `sm750_paint_test_pattern()` is `void` and returns silently when `ctx_init` refuses, and the blank message asks `(is the foreground VT in KD_TEXT?)` while the code's own comment says a blank fbdev buffer means KD_GRAPHICS | open, root cause identified; fix designed in evidence 67 section 8, not implemented and not measured | `if (READ_ONCE(sdev->crc_enabled)) return false;` `src/sm750_drm.c:4695-4696` (before the mode switch, so an armed CRC source suppresses the card for its whole life; `crc_enabled` survives enables, comment `:3937`); auto decision `return !READ_ONCE(sdev->drm.master) && blank;` `:4711` with comment `:4706-4710`; enable success block `:4930-4973` (staging log `:4930-4932`, sample `:4941-4943`, one-shot report `:4944-4947`, card `:4954-4973`, unconditional success log `:4968`); per-load latch `static bool blank_frame_reported;` `:4820`; work item `sm750_test_pattern_work()` `:4628-4682` repaints only while `test_pattern_active`; card cancel `:4620-4625` and from `sm750_pipe_update()` `:5065-5066`; unchecked painter `:4464` with `ctx_init` refusals `:4415`, `:4436`, `:4440`; inverted message `:4947` against the model at `:4173-4181`; `drm_client_setup()` `:6879` is the only fbdev handover | evidence: `docs/evidence/runtime/67-post-reload-blank-screen.txt` (incident ordering, both boots side by side, code citations, mechanism, fix 8.1-8.5, offline verification 9a-9c); related `docs/evidence/runtime/41-vt-hot-reload.txt` (a reload alone is recoverable: a client committed 13 s after one) and `19-console-blank-diagnosis.txt` (blank sentinel crc32 `0xe20eea22`) |
 
 ## Deferred and accepted items in detail
 
@@ -2448,3 +2449,73 @@ literals and the line order in the row loop.
 Evidence: the 981-frame sample is the measurement in the task handoff; no
 `staging-bench` transcript was captured with this change, so `rows_copied` per
 frame is still unmeasured, which is a gap.
+
+### A79 - a reload with the session stopped left the panel on an unpainted
+frame and suppressed the only recovery, for 194 seconds (open)
+
+On 2026-12-02 the owner stopped plasmalogin, ran `sudo -n
+/usr/local/sbin/sm750-vt off` and `on`, and started plasmalogin again. The
+screen stayed black with only the pointer moving, `systemctl restart
+plasalogin` did not help, and one reboot brought the desktop back on the same
+`.ko.xz` (srcversion `680909EDCC6A073D95A22FF`, 0.6.20) and the same private
+mesa stack. This is not the A31/A34 KD_GRAPHICS case: `sm750-console show`
+reported `tty0 mode: KD_TEXT (0)` and `vtconsole: vtcon1 bind=1`, so fbcon was
+bound and the foreground VT was in text mode throughout.
+
+The enable after the reload found the fbdev buffer all zero
+(`sm750_shadow_frame_is_blank()`, `src/sm750_drm.c:4178`) at the console
+1024x768 mode, logged `console framebuffer is blank: ...`
+(`:4944-4947`) and then took the wrong branch. The auto decision is `return
+!READ_ONCE(sdev->drm.master) && blank;` (`:4711`), but the function returns
+earlier at `:4695-4696` whenever a CRC consumer is armed:
+
+	if (READ_ONCE(sdev->crc_enabled))
+		return false;
+
+`crc_enabled` is deliberately kept across enables so `sm750_crc_resume()`
+re-arms it (`:3937` comment), so the card was suppressed for the whole load
+and the panel scanned zeros. The repair path exists only inside a later
+enable (`:4954-4973`), the work item repeats only while
+`test_pattern_active` (`:4628-4682`), and the diagnostic is a per-load static
+(`:4820`), so the driver had told itself what was wrong and had nothing
+scheduled that could fix it.
+
+Both halves of the gate are blind in this incident. The frame never came from
+a client: `PANEL_FB_ADDRESS` stayed `0x00000000` and no 4147200-byte staging
+record exists, while the panel's line counter kept advancing. The `!master`
+half cannot detect the client either, because `libkwin.so.6.7.6` imports
+`drmIsMaster` and `drmDropMaster` and never calls `drmSetMaster`, so
+`dev->master` is NULL even for a live compositor. The 194 s gap ends at
+`37524.483958` / `37524.506435`, when the session's own console switch forced
+another enable - 57 s after plasalogin started, 194 s after the blank message.
+
+Why a restart cannot clear it: the CRTC is already on (`PANEL_DISPLAY_CTRL
+0x0f010105`, plane `0x02ff03ff`), so a restarted session causes no off->on
+transition, `:4954` is unreached and `:4944` does not even log again. Why a
+reboot can: the first client commit after a cold boot is an enable, so the
+sample, the diagnostic and the card all run, and the first real frame then
+replaces the card through `sm750_pipe_update()` (`:5065-5066`).
+
+Two defects in the same block made this harder to read. `:4968` logs
+`painted a test card` even though `sm750_paint_test_pattern()` is `void`
+(`:4464`) and returns silently when `ctx_init` refuses (`:4415`, refusals at
+`:4436` and `:4440`), so the log proves the decision and not the paint. And
+`:4947` asks `(is the foreground VT in KD_TEXT?)` although the model above
+`sm750_shadow_frame_is_blank()` (`:4173-4181`) says a blank fbdev buffer means
+KD_GRAPHICS; `tests/check-console-blank.sh:104` asserts the inverted string,
+so the error is locked by a gate.
+
+Disposition: open. Root cause identified and documented in
+`docs/evidence/runtime/67-post-reload-blank-screen.txt` sections 5-7. The
+designed fix is there in section 8: decide on a timer rather than at enable
+(`sm750_test_pattern_work()` re-samples the console shadow when
+`!test_pattern_active && blank_frame_reported`, armed once after
+`drm_client_setup()`), drop the `!master` half of `:4711` while keeping the
+`crc_enabled` guard that A36 requires, log when the CRC consumer suppresses
+the card, fix the `:4947` wording with its gate, and log the `ctx_init`
+refusal. Nothing is implemented yet; section 9 gives the offline verification
+(static source assertions plus a dmesg assertion requiring, within 10 s of
+`Initialized sm750hdmidrm`, either `painted a test card` or a 4147200-byte
+staging line and a `sm750-scanout` crc other than `0xe20eea22`, with a
+negative control), so the fix can be proven without a live reload on the
+owner's display.
