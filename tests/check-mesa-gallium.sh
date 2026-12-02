@@ -1,0 +1,163 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Opt-in check for the SM750 gallium driver overlay: builds the pinned tree
+# with mesa/build.sh, asserts the descriptor registration in the effective
+# source tree, and runs the stock-glvnd EGL load probe against card0.
+#
+# Env: SM750_MESA_GALLIUM=1 enables the check (exit 77 otherwise).
+#      WORKDIR  build root, default /mega/tmp/sm750/mesa-gallium.
+#      CARD     DRM node, default /dev/dri/card0.
+# Usage: check-mesa-gallium.sh [--no-build] [--card NODE]
+
+set -u
+
+if [ "${SM750_MESA_GALLIUM:-0}" != "1" ]; then
+    echo "SKIP: set SM750_MESA_GALLIUM=1 to run the Mesa gallium check"
+    exit 77
+fi
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+WORKDIR=${WORKDIR:-/mega/tmp/sm750/mesa-gallium}
+BUILD=$WORKDIR/build-sm750
+SRC=$WORKDIR/src/mesa-25.3.6
+LIB=$BUILD/src/gallium/targets/dri/libgallium-25.3.6.so
+PROBE=$ROOT/tools/mesa-gallium/load-probe.py
+CARD=/dev/dri/card0
+DO_BUILD=1
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --no-build) DO_BUILD=0 ;;
+        --card) shift; CARD=$1 ;;
+        *) echo "usage: $0 [--no-build] [--card NODE]" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+
+repository_files() {
+    for f in mesa/driver/sm750/sm750_public.h \
+             mesa/driver/sm750/sm750_screen.c \
+             mesa/driver/sm750/meson.build \
+             mesa/winsys/sm750/drm/sm750_drm_public.h \
+             mesa/winsys/sm750/drm/sm750_drm_winsys.c \
+             mesa/winsys/sm750/drm/meson.build \
+             mesa/patches/0001-sm750-gallium.patch \
+             mesa/build.sh \
+             tools/mesa-gallium/load-probe.py; do
+        [ -f "$ROOT/$f" ] || fail "missing $f"
+    done
+    grep -q "with_gallium_sm750" "$ROOT/mesa/patches/0001-sm750-gallium.patch" ||
+        fail "patch lacks with_gallium_sm750"
+    grep -q "sm750hdmidrm" "$ROOT/mesa/patches/0001-sm750-gallium.patch" ||
+        fail "patch lacks the sm750hdmidrm descriptor"
+    grep -q "&sm750_driver_descriptor" "$ROOT/mesa/patches/0001-sm750-gallium.patch" ||
+        fail "patch lacks the pipe-loader table entry"
+}
+
+# Returns 0 only when every registration point is present under DIR.
+registration_present() {
+    dir=$1
+    [ -f "$dir/meson.options" ] || return 1
+    [ -f "$dir/meson.build" ] || return 1
+    [ -f "$dir/src/gallium/meson.build" ] || return 1
+    [ -f "$dir/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c" ] || return 1
+    [ -f "$dir/src/gallium/auxiliary/target-helpers/drm_helper.h" ] || return 1
+    [ -f "$dir/src/gallium/auxiliary/target-helpers/drm_helper_public.h" ] || return 1
+    [ -f "$dir/src/gallium/targets/dri/meson.build" ] || return 1
+    grep -q "with_gallium_sm750 = gallium_drivers.contains('sm750')" "$dir/meson.build" || return 1
+    grep -q "'sm750'" "$dir/meson.options" || return 1
+    grep -q "subdir('drivers/sm750')" "$dir/src/gallium/meson.build" || return 1
+    grep -q "subdir('winsys/sm750/drm')" "$dir/src/gallium/meson.build" || return 1
+    grep -q "&sm750_driver_descriptor" "$dir/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c" || return 1
+    grep -q "sm750_driver_descriptor, sm750hdmidrm" "$dir/src/gallium/auxiliary/target-helpers/drm_helper.h" || return 1
+    grep -q "sm750_driver_descriptor" "$dir/src/gallium/auxiliary/target-helpers/drm_helper_public.h" || return 1
+    grep -q "driver_sm750" "$dir/src/gallium/targets/dri/meson.build" || return 1
+    return 0
+}
+
+effective_tree_check() {
+    [ -d "$SRC" ] || fail "no effective Mesa tree at $SRC (build first)"
+    registration_present "$SRC" || fail "sm750 registration missing from $SRC"
+    echo "PASS: registration present in the effective tree"
+}
+
+# Prove the predicate fails once the registration is stripped.
+self_test() {
+    tmp=$(mktemp -d "$WORKDIR/check-tmp.XXXXXX") || fail "cannot create a temp dir"
+    trap 'rm -rf "$tmp"' EXIT
+    for f in meson.options meson.build \
+             src/gallium/meson.build \
+             src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c \
+             src/gallium/auxiliary/target-helpers/drm_helper.h \
+             src/gallium/auxiliary/target-helpers/drm_helper_public.h \
+             src/gallium/targets/dri/meson.build; do
+        mkdir -p "$tmp/$(dirname "$f")"
+        cp "$SRC/$f" "$tmp/$f"
+        sed -i '/sm750/d' "$tmp/$f"
+    done
+    if registration_present "$tmp"; then
+        fail "self-test: stripped tree still passes the registration check"
+    fi
+    echo "PASS: self-test detects a removed registration"
+}
+
+run_probe() {
+    label=$1
+    shift
+    log=$WORKDIR/probe-$label.log
+    envs=("LD_LIBRARY_PATH=$LIBPATH")
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+        envs+=("$1")
+        shift
+    done
+    [ "${1:-}" = "--" ] && shift
+    if ! env "${envs[@]}" python3 "$PROBE" --card "$CARD" "$@" \
+            >"$log" 2>&1; then
+        cat "$log" >&2
+        fail "probe $label failed (log $log)"
+    fi
+    grep -q "GL_ERROR: 0" "$log" || { cat "$log" >&2; fail "probe $label saw a GL error"; }
+    echo "PASS: probe $label ($(grep '^EGL_DRIVER:' "$log" | sed 's/^EGL_DRIVER: //'))"
+}
+
+repository_files
+
+if [ ! -f "$LIB" ]; then
+    [ "$DO_BUILD" = 1 ] || fail "no build at $LIB and --no-build was given"
+    log=$WORKDIR/check-build.log
+    echo "BUILD: running mesa/build.sh (log $log)"
+    start=$(date +%s)
+    if ! MESA_TARBALL=${MESA_TARBALL:-/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6.tar.xz} \
+            WORKDIR="$WORKDIR" "$ROOT/mesa/build.sh" --clean --jobs "$(nproc)" \
+            >"$log" 2>&1; then
+        tail -40 "$log" >&2
+        fail "mesa/build.sh failed (log $log)"
+    fi
+    elapsed=$(( $(date +%s) - start ))
+    echo "PASS: build completed in ${elapsed}s"
+fi
+[ -f "$LIB" ] || fail "missing $LIB"
+
+strings "$LIB" | grep -q "sm750hdmidrm" ||
+    fail "libgallium does not carry the sm750hdmidrm descriptor"
+found=$(find "$BUILD" -name '*sm750*_dri.so' -print -quit)
+[ -z "$found" ] || fail "unexpected per-driver DRI file: $found"
+
+effective_tree_check
+self_test
+
+LIBPATH=$BUILD/src/egl:$BUILD/src/gbm:$BUILD/src/gallium/targets/dri
+run_probe native -- --expect-driver sm750hdmidrm --expect-renderer llvmpipe
+run_probe forced-fail SM750_GALLIUM_FORCE_FAIL=1 -- \
+    --expect-renderer llvmpipe
+grep -q "^EGL_DRIVER: kms_swrast" "$WORKDIR/probe-forced-fail.log" ||
+    fail "forced failure did not fall back to kms_swrast"
+run_probe always-software GBM_ALWAYS_SOFTWARE=1 -- \
+    --expect-driver kms_swrast --expect-renderer llvmpipe
+
+echo "RESULT: PASS"

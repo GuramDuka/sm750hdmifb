@@ -1,0 +1,104 @@
+--- a/meson.options
++++ b/meson.options
+@@ -88,7 +88,7 @@
+     'all', 'auto',
+     'asahi', 'crocus', 'd3d12', 'ethosu', 'etnaviv', 'freedreno', 'i915', 'iris',
+     'lima', 'llvmpipe', 'nouveau', 'panfrost', 'r300', 'r600', 'radeonsi',
+-    'rocket', 'softpipe', 'svga', 'tegra', 'v3d', 'vc4', 'virgl', 'zink',
++    'rocket', 'sm750', 'softpipe', 'svga', 'tegra', 'v3d', 'vc4', 'virgl', 'zink',
+   ],
+   description : 'List of gallium drivers to build. If this is set to auto ' +
+                 'all drivers applicable to the target OS/architecture ' +
+--- a/meson.build
++++ b/meson.build
+@@ -215,6 +215,7 @@
+ with_gallium_asahi = gallium_drivers.contains('asahi')
+ with_gallium_rocket = gallium_drivers.contains('rocket')
+ with_gallium_ethosu = gallium_drivers.contains('ethosu')
++with_gallium_sm750 = gallium_drivers.contains('sm750')
+ foreach gallium_driver : gallium_drivers
+   pre_args += '-DHAVE_@0@'.format(gallium_driver.to_upper())
+ endforeach
+--- a/src/gallium/meson.build
++++ b/src/gallium/meson.build
+@@ -130,6 +130,12 @@
+ else
+   driver_kmsro = declare_dependency()
+ endif
++if with_gallium_sm750
++  subdir('winsys/sm750/drm')
++  subdir('drivers/sm750')
++else
++  driver_sm750 = declare_dependency()
++endif
+ if with_gallium_v3d
+   subdir('winsys/v3d/drm')
+   subdir('drivers/v3d')
+--- a/src/gallium/targets/dri/meson.build
++++ b/src/gallium/targets/dri/meson.build
+@@ -59,7 +59,8 @@
+     driver_kmsro, driver_v3d, driver_vc4, driver_freedreno, driver_etnaviv,
+     driver_tegra, driver_i915, driver_svga, driver_virgl,
+     driver_panfrost, driver_iris, driver_lima, driver_zink, driver_d3d12,
+-    driver_asahi, driver_crocus, driver_rocket, driver_ethosu
++    driver_asahi, driver_crocus, driver_rocket, driver_ethosu,
++    driver_sm750
+   ],
+   install : true,
+   name_suffix : libname_suffix,
+--- a/src/gallium/auxiliary/target-helpers/drm_helper_public.h
++++ b/src/gallium/auxiliary/target-helpers/drm_helper_public.h
+@@ -27,6 +27,7 @@
+ extern const struct drm_driver_descriptor tegra_driver_descriptor;
+ extern const struct drm_driver_descriptor lima_driver_descriptor;
+ extern const struct drm_driver_descriptor zink_driver_descriptor;
++extern const struct drm_driver_descriptor sm750_driver_descriptor;
+ extern const struct drm_driver_descriptor kmsro_driver_descriptor;
+ 
+ #endif /* _DRM_HELPER_PUBLIC_H */
+--- a/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
++++ b/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
+@@ -88,6 +88,7 @@
+    &ethosu_driver_descriptor,
+    &tegra_driver_descriptor,
+    &lima_driver_descriptor,
++   &sm750_driver_descriptor,
+    &zink_driver_descriptor,
+ };
+ 
+--- a/src/gallium/auxiliary/target-helpers/drm_helper.h
++++ b/src/gallium/auxiliary/target-helpers/drm_helper.h
+@@ -480,6 +480,33 @@
+ DRM_DRIVER_DESCRIPTOR_STUB(ethosu)
+ #endif
+ 
++#ifdef GALLIUM_SM750
++#include "sm750/sm750_public.h"
++
++static struct pipe_screen *
++pipe_sm750_create_screen(int fd, const struct pipe_screen_config *config)
++{
++   struct pipe_screen *screen;
++
++   screen = sm750_screen_create(fd, config);
++   return screen ? debug_screen_wrap(screen) : NULL;
++}
++
++DEFINE_DRM_DRIVER_DESCRIPTOR(sm750_driver_descriptor, sm750hdmidrm, NULL, 0,
++                             pipe_sm750_create_screen)
++
++#else
++static struct pipe_screen *
++pipe_sm750_create_screen(int fd, const struct pipe_screen_config *config)
++{
++   fprintf(stderr, "sm750hdmidrm: driver missing\n");
++   return NULL;
++}
++
++DEFINE_DRM_DRIVER_DESCRIPTOR(sm750_driver_descriptor, sm750hdmidrm, NULL, 0,
++                             pipe_sm750_create_screen)
++#endif
++
+ #ifdef GALLIUM_KMSRO
+ #include "kmsro/drm/kmsro_drm_public.h"
+ 

@@ -1,0 +1,119 @@
+Mesa gallium driver build for the SM750 - cold rebuild
+Captured: 2026-12-02, UTC. Actor: implementer (agent), task T2.
+Plan: docs/plan/20261202-sm750-mesa-gallium/plan.yaml revision 4.
+Acceptance: a named cold meson+ninja command builds libgallium-25.3.6.so
+with the sm750 driver from the pinned tree in at most 20 minutes.
+
+1. Host condition (deviation, recorded so the paths are reproducible)
+
+/mega/tmp is mergerfs over six SSD branches. One branch
+(/mnt/Samsung_SSD_980_PRO_2TB_S69ENX0T719247B/tmp) has no free inodes
+(477184/477184), so creates through the /mega/tmp union fail with
+"No space left on device" even though df reports 1.9T free on the union.
+The build root was therefore staged directly on a healthy branch and is
+read back through the union:
+
+  WORKDIR=/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium
+
+Files created there are visible at the equivalent /mega/tmp path
+(verified with a write/read round trip). No repository file depends on
+this path; mesa/build.sh takes WORKDIR from the environment and defaults
+to /mega/tmp/sm750/mesa-gallium.
+
+2. Pinned input
+
+  tarball   /mega/tmp/sm750/review-mesa-loader/mesa-25.3.6.tar.xz
+  sha256    59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206
+  checked   by mesa/build.sh before unpack (mismatch exits 2)
+  origin    member *mesa-*.tar.xz of
+            /mega/tmp/sm750/mesa-25.3.6-3.fc43.src.rpm
+
+3. Exact command
+
+  cd /home/coder/sm750hdmifb
+  time WORKDIR=/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium \
+       MESA_TARBALL=/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6.tar.xz \
+       ./mesa/build.sh --clean --jobs 32
+
+  log: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/build-evidence.log
+
+build.sh --clean removes $WORKDIR/src and $WORKDIR/build-sm750, verifies
+the tarball digest, unpacks, copies the in-tree driver files from this
+repository (mesa/driver/sm750, mesa/winsys/sm750/drm), applies
+mesa/patches/0001-sm750-gallium.patch with `patch -p1 --forward --batch`
+(7 files), writes the xshmfence build shim because libxshmfence-devel is
+not installed on this host, and runs:
+
+  meson setup build-sm750 src/mesa-25.3.6 \
+      --buildtype=release --prefix=/usr \
+      -Dplatforms=x11 -Dglx=disabled -Degl=enabled -Dgbm=enabled \
+      -Dgallium-drivers=llvmpipe,sm750 -Dvulkan-drivers= \
+      -Dllvm=enabled -Dshared-glapi=disabled -Dxmlconfig=disabled \
+      -Dbuild-tests=false -Dtools= -Dvideo-codecs= \
+      -Dxlib-lease=disabled -Dwrap_mode=nofallback
+
+  ninja -C build-sm750 -j32
+
+Compilers: /usr/bin/gcc 15.3.1 (CC forced in build.sh), meson 1.8.5,
+ninja 1.13.1, llvm 21.1.8. -Dplatforms=x11 is mandatory: without it the
+built libgallium lacks the loader_dri3_* symbols that libEGL_mesa
+imports and EGL fails with "undefined symbol: loader_dri3_get_buffers,
+version libgallium-25.3.6.so".
+
+4. Result
+
+  rc        0
+  wall      81 s (tar unpack + 7-file patch + meson setup + 1059 ninja
+            targets); build.sh reports 75 s from meson setup to link
+  budget    1200 s enforced by build.sh (exit 3 if exceeded)
+  artifact  $WORKDIR/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so
+  sha256    50b5aa3fc4a60a17bf5951c51f414f193cdff110b2a682e3028e8b363e792785
+  size      22517808 bytes
+  last link lines: libdril_dri.so, libgallium-25.3.6.so, its symbol
+            file, src/gbm/backends/dri/dri_gbm.so, libEGL_mesa.so.0.0.0
+
+The artifact carries the descriptor key:
+
+  strings libgallium-25.3.6.so | grep -c sm750hdmidrm   -> non-zero
+
+No per-driver DRI object is produced; the driver is linked into
+libgallium as designed (route A):
+
+  find $WORKDIR/build-sm750 -name '*sm750*_dri.so' | wc -l  -> 0
+
+5. Registration in the build
+
+The patch registers the descriptor in the standard gallium plumbing:
+meson.options gains the 'sm750' choice; meson.build derives
+with_gallium_sm750; src/gallium/meson.build adds winsys/sm750/drm and
+drivers/sm750; drm_helper_public.h exports sm750_driver_descriptor;
+drm_helper.h defines it with driver_name "sm750hdmidrm" and
+create_screen = pipe_sm750_create_screen; pipe_loader_drm.c maps the
+kernel name to that descriptor before the zink entry.
+
+Compile lines for src/gallium/targets/dri/dri_target.c carry
+-DHAVE_SM750, -DGALLIUM_SM750 and -DGALLIUM_LLVMPIPE, so the real
+descriptor block is selected, not the stub.
+
+6. Size and licence
+
+Overlay files committed to this repository, all ASCII:
+
+  mesa/driver/sm750/sm750_public.h
+  mesa/driver/sm750/sm750_screen.c
+  mesa/driver/sm750/meson.build
+  mesa/winsys/sm750/drm/sm750_drm_public.h
+  mesa/winsys/sm750/drm/sm750_drm_winsys.c
+  mesa/winsys/sm750/drm/meson.build
+  mesa/patches/0001-sm750-gallium.patch    104 lines
+  mesa/build.sh
+  mesa/README.md
+  tools/mesa-gallium/load-probe.py         242 lines
+  tests/check-mesa-gallium.sh              163 lines
+  total across all of the above              772 lines
+
+Mesa-core change is the 104-line patch, far below the 1500-line cap.
+No vendor binary, firmware blob or closed library is used; the Mesa tree
+is the pinned Fedora source release and is never committed. Attribution
+and licences are in docs/PROVENANCE.md ("Mesa gallium overlay") and
+docs/evidence/mesa-gallium/07-licence.txt.

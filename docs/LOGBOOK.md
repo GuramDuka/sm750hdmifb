@@ -6470,3 +6470,52 @@ with this retraction in hand.
   module install or reload, no VT, seat or logind change.
 - Outcome: committed and pushed with `git ls-remote origin refs/heads/main`
   equal to `git rev-parse HEAD`.
+
+### 2026-12-02T13:32Z | gem-implementer | T2: sm750 gallium screen and winsys inside libgallium
+
+- Action: implemented the SM750 gallium driver as an in-tree overlay for the
+  pinned Mesa 25.3.6 tree and built it reproducibly. The overlay adds
+  `mesa/driver/sm750/` (screen: SM750 KMS winsys then llvmpipe screen),
+  `mesa/winsys/sm750/drm/` (wrapper over `kms_dri_create_winsys`),
+  `mesa/patches/0001-sm750-gallium.patch` (104 lines, 7 files: meson option,
+  `with_gallium_sm750`, gallium subdirs, descriptor export and table entry,
+  drm helper real/stub blocks, dri target dependency), `mesa/build.sh`,
+  `mesa/README.md`, `tools/mesa-gallium/load-probe.py` and
+  `tests/check-mesa-gallium.sh`.
+- Build: `WORKDIR=<branch> MESA_TARBALL=/mega/tmp/sm750/review-mesa-loader/mesa-25.3.6.tar.xz ./mesa/build.sh --clean --jobs 32`
+  exited 0 in 81 s wall (1059 ninja targets, meson setup 8 s), producing
+  `libgallium-25.3.6.so` sha256
+  `50b5aa3fc4a60a17bf5951c51f414f193cdff110b2a682e3028e8b363e792785`,
+  22517808 bytes, with `-Dplatforms=x11 -Dgallium-drivers=llvmpipe,sm750`.
+  No per-driver DRI object is produced. Overlay total is 772 lines; the
+  Mesa-core change is the 104-line patch.
+- Load: stock glvnd EGL with `LD_LIBRARY_PATH` over the new build on
+  `/dev/dri/card0` (PCI 126f:0750, kernel driver `sm750hdmidrm`) reports
+  `EGL_DRIVER: sm750hdmidrm` through `EGL_MESA_query_driver`, gets display,
+  config and current context, `GL_ERROR: 0`, `GL_RENDERER: llvmpipe
+  (LLVM 21.1.8, 256 bits)`. Forced descriptor failure falls back to
+  `kms_swrast`/llvmpipe (zink is not compiled into this build and its stub
+  fails first), and `GBM_ALWAYS_SOFTWARE=1` selects `kms_swrast` directly.
+  Nothing under `/usr/lib64` was installed, replaced or written; no root
+  action, no module install or reload, no VT, seat or logind change.
+- Host condition: `/mega/tmp` is mergerfs and one branch
+  (`/mnt/Samsung_SSD_980_PRO_2TB_S69ENX0T719247B/tmp`) has zero free inodes,
+  so every create through the union failed with ENOSPC. The build root was
+  staged on a healthy branch
+  (`/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium`) and
+  read back through the union; `mesa/build.sh` takes `WORKDIR` from the
+  environment, so this is a host workaround, not a repo dependency.
+- Gates: `SM750_MESA_GALLIUM=1 ./tests/check-mesa-gallium.sh` RESULT: PASS
+  (registration, sabotage self-test, native/forced-fail/always-software
+  probes); `make check` rc 0; `./tests/audit-release.sh` rc 0.
+- Files: `mesa/` (new), `tools/mesa-gallium/load-probe.py` (new),
+  `tests/check-mesa-gallium.sh` (new), `Makefile` (opt-in target and
+  `.PHONY`), `docs/PROVENANCE.md` (Mesa overlay row and per-file table),
+  `docs/evidence/mesa-gallium/05-driver-build.txt` (new),
+  `docs/evidence/mesa-gallium/06-select-card0.txt` (new), this entry.
+- Evidence: `docs/evidence/mesa-gallium/05-driver-build.txt`,
+  `06-select-card0.txt`; build log
+  `/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/build-evidence.log`;
+  probe logs and gate logs in the same scratch root.
+- Outcome: task T2 complete; files committed and pushed with
+  `git ls-remote origin refs/heads/main` equal to `git rev-parse HEAD`.

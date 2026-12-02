@@ -1,0 +1,146 @@
+#!/bin/sh
+# Build libgallium for the SM750 from the pinned Mesa 25.3.6 tree.
+#
+# The driver lives inside libgallium: this script unpacks the pinned release,
+# copies the finite in-tree driver sources from this repository, applies the
+# registration patch, and runs a cold meson + ninja build. Everything happens
+# under $WORKDIR; nothing outside it is written.
+#
+# Usage: mesa/build.sh [--clean] [--jobs N]
+#   WORKDIR          build root                       (default /mega/tmp/sm750/mesa-gallium)
+#   MESA_TARBALL     pinned release tarball           (default $WORKDIR/mesa-25.3.6.tar.xz)
+#   MESA_TARBALL_SHA256  expected tarball digest
+#   MESA_SRPM        fallback source RPM when the tarball is absent
+
+set -eu
+
+VERSION=25.3.6
+TARBALL_SHA256=59217efeac3b64e7ced958324b9db7494f1e0741aeb22d780276514cc1b8f206
+REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+WORKDIR=${WORKDIR:-/mega/tmp/sm750/mesa-gallium}
+MESA_TARBALL=${MESA_TARBALL:-$WORKDIR/mesa-$VERSION.tar.xz}
+MESA_SRPM=${MESA_SRPM:-/mega/tmp/sm750/mesa-$VERSION-3.fc43.src.rpm}
+SRC=$WORKDIR/src/mesa-$VERSION
+BUILD=$WORKDIR/build-sm750
+JOBS=
+
+while [ $# -gt 0 ]; do
+    case $1 in
+    --clean)
+        rm -rf "$WORKDIR/src" "$WORKDIR/build-sm750"
+        ;;
+    --jobs)
+        shift
+        JOBS="-j$1"
+        ;;
+    *)
+        echo "usage: $0 [--clean] [--jobs N]" >&2
+        exit 2
+        ;;
+    esac
+    shift
+done
+
+export LC_ALL=C
+export TZ=UTC
+export CC=/usr/bin/gcc
+
+mkdir -p "$WORKDIR/src"
+
+if [ ! -f "$MESA_TARBALL" ]; then
+    if [ -f "$MESA_SRPM" ]; then
+        rpm2cpio "$MESA_SRPM" | cpio -i --quiet --to-stdout -- '*mesa-*.tar.xz' >"$WORKDIR/.tar.xz"
+        MESA_TARBALL=$WORKDIR/.tar.xz
+    else
+        echo "build.sh: no tarball at $MESA_TARBALL and no SRPM at $MESA_SRPM" >&2
+        exit 2
+    fi
+fi
+
+got=$(sha256sum "$MESA_TARBALL" | cut -d' ' -f1)
+if [ "$got" != "$TARBALL_SHA256" ]; then
+    echo "build.sh: $MESA_TARBALL has sha256 $got, expected $TARBALL_SHA256" >&2
+    exit 2
+fi
+
+# Cold source tree: unpinned leftovers must not survive into the build.
+rm -rf "$SRC"
+tar -C "$WORKDIR/src" -xf "$MESA_TARBALL"
+[ -d "$SRC" ] || { echo "build.sh: $SRC missing after unpack" >&2; exit 2; }
+
+# In-tree driver sources, then the registration edits.
+mkdir -p "$SRC/src/gallium/drivers/sm750" "$SRC/src/gallium/winsys/sm750/drm"
+cp "$REPO"/mesa/driver/sm750/* "$SRC/src/gallium/drivers/sm750/"
+cp "$REPO"/mesa/winsys/sm750/drm/* "$SRC/src/gallium/winsys/sm750/drm/"
+
+(cd "$SRC" && patch -p1 --forward --batch <"$REPO"/mesa/patches/0001-sm750-gallium.patch)
+
+# loader_dri3_helper.c needs xshmfence, whose devel package is not installed.
+PKG_CONFIG_PATH=${PKG_CONFIG_PATH:-}
+if ! pkg-config --exists xshmfence 2>/dev/null; then
+    SHIM=$WORKDIR/pkgshim
+    mkdir -p "$SHIM/include/X11" "$SHIM/lib/pkgconfig"
+    cat >"$SHIM/include/X11/xshmfence.h" <<'EOF'
+/* Minimal xshmfence interface: build shim, not a copy of the library. */
+#ifndef XSHMFENCE_H
+#define XSHMFENCE_H
+#include <stdint.h>
+struct xshmfence;
+int xshmfence_trigger(struct xshmfence *f);
+int xshmfence_await(struct xshmfence *f);
+int xshmfence_query(struct xshmfence *f);
+void xshmfence_reset(struct xshmfence *f);
+int xshmfence_alloc_shm(void);
+struct xshmfence *xshmfence_map_shm(int fd);
+void xshmfence_unmap_shm(struct xshmfence *f);
+#endif
+EOF
+    cat >"$SHIM/lib/pkgconfig/xshmfence.pc" <<EOF
+prefix=/usr
+libdir=/usr/lib64
+includedir=$SHIM/include
+
+Name: xshmfence
+Description: X shared memory fence library (build shim)
+Version: 1.3.2
+Libs: $WORKDIR/pkgshim/libxshmfence.so.1
+Cflags: -I\${includedir}
+EOF
+    PKG_CONFIG_PATH=$SHIM/lib/pkgconfig:$PKG_CONFIG_PATH
+fi
+# The shim links the host runtime by absolute path; provide it where asked.
+if [ -n "${SHIM:-}" ] && [ ! -e "$SHIM/libxshmfence.so.1" ]; then
+    ln -sf /usr/lib64/libxshmfence.so.1 "$SHIM/libxshmfence.so.1"
+fi
+export PKG_CONFIG_PATH
+
+start=$(date +%s)
+rm -rf "$BUILD"
+meson setup "$BUILD" "$SRC" \
+    --buildtype=release \
+    --prefix=/usr \
+    -Dplatforms=x11 \
+    -Dglx=disabled \
+    -Degl=enabled \
+    -Dgbm=enabled \
+    -Dgallium-drivers=llvmpipe,sm750 \
+    -Dvulkan-drivers= \
+    -Dllvm=enabled \
+    -Dshared-glapi=disabled \
+    -Dxmlconfig=disabled \
+    -Dbuild-tests=false \
+    -Dtools= \
+    -Dvideo-codecs= \
+    -Dxlib-lease=disabled \
+    -Dwrap_mode=nofallback
+ninja -C "$BUILD" $JOBS
+elapsed=$(( $(date +%s) - start ))
+
+LIB=$BUILD/src/gallium/targets/dri/libgallium-$VERSION.so
+[ -f "$LIB" ] || { echo "build.sh: $LIB was not produced" >&2; exit 2; }
+sha=$(sha256sum "$LIB" | cut -d' ' -f1)
+echo "build.sh: libgallium $sha $(stat -c %s "$LIB") bytes in ${elapsed}s"
+if [ "$elapsed" -gt 1200 ]; then
+    echo "build.sh: build took ${elapsed}s, over the 1200s budget" >&2
+    exit 3
+fi

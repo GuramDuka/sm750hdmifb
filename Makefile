@@ -2,7 +2,7 @@
 KDIR ?= /lib/modules/$(shell uname -r)/build
 CC ?= /usr/bin/gcc
 
-.PHONY: all clean check check-deps check-package check-pkg check-all-kernels module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops tools install-tools
+.PHONY: all clean check check-deps check-package check-pkg check-all-kernels mesa-gallium module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops tools install-tools
 
 all:
 	$(MAKE) -C $(KDIR) M=$(CURDIR)/src modules
@@ -52,6 +52,16 @@ check: check-deps all tests/check-vblank tests/test-bbdither-rgb565 \
 
 check-all-kernels:
 	./tests/build-all-kernels.sh
+
+# Opt-in Mesa gallium overlay: cold build of the pinned Mesa 25.3.6 tree with
+# the SM750 descriptor, then the stock-glvnd EGL load probe on card0. Not part
+# of `check`: it needs the pinned tarball, a multi-minute build and access to
+# /dev/dri/card0. WORKDIR selects the build root; the harness exits 77 (skip)
+# when SM750_MESA_GALLIUM is not set.
+mesa-gallium:
+	@./tests/check-mesa-gallium.sh; rc=$$?; \
+	if [ $$rc -eq 77 ]; then exit 0; fi; \
+	exit $$rc
 
 # Opt-in static analysis (sparse, smatch, cppcheck, coccinelle, pahole). Kept
 # out of `check` on purpose: the recipe command count of `check` is asserted by

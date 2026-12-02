@@ -1,0 +1,115 @@
+SM750 descriptor selection on /dev/dri/card0 - rootless load transcript
+Captured: 2026-12-02, UTC. Actor: implementer (agent), task T2.
+Acceptance: stock glvnd EGL with LD_LIBRARY_PATH over the new build opens
+card0, gets display, config and current context, glGetError 0, and
+EGL_MESA_query_driver reports the sm750 descriptor; no host file installed
+or replaced, nothing under /usr/lib64 touched.
+
+1. Device and build under test
+
+  /dev/dri/card0         226,0, group video
+  kernel driver          /sys/bus/pci/drivers/sm750hdmidrm
+                         (readlink /sys/class/drm/card0/device/driver)
+  PCI id                126f:0750 (printed by the loader as
+                         "pci id for fd 4: 126f:0750, driver (null)")
+  artifact               $WORKDIR/build-sm750/src/gallium/targets/dri/
+                         libgallium-25.3.6.so
+  sha256                50b5aa3fc4a60a17bf5951c51f414f193cdff110b2a682e3028e8b363e792785
+  built by              mesa/build.sh --clean --jobs 32 (see 05-driver-build.txt)
+
+card0 is held by plasmalogin; the probe only opens it read-write for EGL
+and draws to offscreen pbuffers. card1, seat, VT and logind were not
+touched.
+
+2. Selector
+
+  B=$WORKDIR/build-sm750
+  export LD_LIBRARY_PATH=$B/src/egl:$B/src/gbm:$B/src/gallium/targets/dri
+
+The client is stock glvnd: python's ctypes loads libEGL.so.1, which the
+loader resolves to /lib64/libEGL.so.1, and glvnd then loads the vendor
+library by the usual libEGL_mesa.so.0 name. With LD_LIBRARY_PATH set,
+LD_DEBUG=libs shows the vendor library and gallium coming from the new
+build:
+
+  calling init: .../build-sm750/src/egl/libEGL_mesa.so.0
+  calling init: .../build-sm750/src/gbm/libgbm.so.1
+  calling init: .../build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so
+  calling init: .../mesa-gallium/pkgshim/libxshmfence.so.1
+  calling init: /usr/lib64/gbm/dri_gbm.so
+
+The last line is expected: the GBM backend directory is a compile-time
+constant in libgbm, so the host's dri_gbm.so is the backend module while
+it links against the new libgbm.so.1 and libgallium (verified by the
+resulting driver string below). No file was copied, replaced or written
+under /usr/lib64; the only reads there are the host glvnd client, the
+host GBM backend and libxshmfence.so.1 linked by the build shim.
+
+3. Probe: native selection
+
+  python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0 \
+      --expect-driver sm750hdmidrm --expect-renderer llvmpipe
+
+  pci id for fd 4: 126f:0750, driver (null)
+  pci id for fd 5: 126f:0750, driver (null)
+  EGL_VERSION: 1.5
+  EGL_DRIVER: sm750hdmidrm
+  EGL_CONFIG: ok
+  EGL_CURRENT: ok
+  GL_ERROR: 0
+  GL_VENDOR: Mesa
+  GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+  GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+  RESULT: PASS
+
+EGL_DRIVER is eglGetDisplayDriverName(), i.e. EGL_MESA_query_driver. It
+reports the descriptor keyed by the kernel driver name, so the gallium
+sm750 descriptor was selected. The renderer stays llvmpipe because the
+SM750 has no 3D engine; that is the accepted outcome for this task.
+
+4. Fallbacks (same build, same card)
+
+Forced descriptor failure (SM750_GALLIUM_FORCE_FAIL=1 makes
+sm750_drm_winsys_create return NULL, so pipe_sm750_create_screen fails):
+
+  EGL_VERSION: 1.5
+  EGL_DRIVER: kms_swrast
+  EGL_CONFIG: ok
+  EGL_CURRENT: ok
+  GL_ERROR: 0
+  GL_VENDOR: Mesa
+  GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+  GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+  RESULT: PASS
+
+This exercises the gbm retry chain: the failed sm750 descriptor falls
+back to the zink descriptor (the zink driver is not compiled into this
+build, so its stub reports the driver missing) and then to
+kms_swrast/llvmpipe, matching docs/evidence/mesa-gallium/05-fallback.txt.
+
+GBM_ALWAYS_SOFTWARE=1 skips the hardware descriptor entirely:
+
+  EGL_VERSION: 1.5
+  EGL_DRIVER: kms_swrast
+  EGL_CONFIG: ok
+  EGL_CURRENT: ok
+  GL_ERROR: 0
+  GL_VENDOR: Mesa
+  GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+  GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+  RESULT: PASS
+
+5. Opt-in check
+
+  SM750_MESA_GALLIUM=1 WORKDIR=$WORKDIR ./tests/check-mesa-gallium.sh
+
+  PASS: registration present in the effective tree
+  PASS: self-test detects a removed registration
+  PASS: probe native (sm750hdmidrm)
+  PASS: probe forced-fail (kms_swrast)
+  PASS: probe always-software (kms_swrast)
+  RESULT: PASS
+
+The self-test copies the seven patched Mesa files, strips every sm750
+line and requires the registration check to fail, so the check cannot
+pass on an unpatched tree.
