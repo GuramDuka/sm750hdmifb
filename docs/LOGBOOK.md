@@ -7118,3 +7118,67 @@ Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, docs/LOGBOOK.md. No
 source, packaging or host change; no root action, no VT, seat or card access.
 Outcome: plan revision 7 written, validated as ASCII YAML with 8 tasks and
 resolvable depends_on, committed and pushed to origin main.
+
+### 2026-12-02T17:35:37Z | gem-planner (subagent) | plan revision 8: five critic findings on the no-env selector
+
+Revision 8 of docs/plan/20261202-sm750-mesa-gallium/plan.yaml applies the five
+blocking findings of the critic review of the revision-7 owner decision. The
+objective and the five acceptance criteria are unchanged; T1-T4 stay completed
+and the task waves are unchanged (T5 gate wave 4, T7 package wave 5, T8
+owner-gated install and measurement wave 6, T6 acceptance wave 7). No past
+decision is edited: the changes are new dated decision entries.
+
+Finding 1, vendor order: the vendor file stays
+/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json. libglvnd calls into
+each vendor until one succeeds and that vendor owns the display
+(/usr/share/doc/libglvnd/README.md:228-230); /etc/glvnd/egl_vendor.d exists and
+is empty, so the effective real set is 10_nvidia.json, 50_mesa.json and ours.
+T5 must prove the order against that real set, with a rename control that shows
+50_mesa wins when ours sorts later.
+
+Finding 2, declining and names: the private vendor refuses a display whose DRM
+device driver is not sm750hdmidrm inside the eglGetPlatformDisplay call, before
+it returns, so glvnd hands the display to the next vendor. Both the private
+libEGL and the private libgallium carry SONAMEs distinct from Fedora's, because
+the shared libEGL_mesa.so.0 reintroduces the dedupe measured in
+docs/evidence/packaging/12-armB-selector.txt. T5 and T8 run an env-free
+negative control on 0000:02:00.0 (10DE:1B81), 0000:83:00.0 and 0000:84:00.0
+(10DE:15F8) and require the stock result unchanged.
+
+Finding 3, corrected fact: the claim at plan revision 7 that two gallium copies
+already coexist in the LD_PRELOAD arm is wrong. That arm had exactly one
+libgallium image mapped, because dri_gbm.so DT_NEEDED resolved to the preloaded
+SONAME. Two-copy coexistence is new and unmeasured, so T5 and T8 must show both
+images mapped in one process, a known-color buffer allocated by stock
+dri_gbm.so read back by fd, no wrong-symbol binding under LD_DEBUG=bindings or
+a dlsym comparison, and the extra VmRSS. Failure falls back to a private gbm
+backend or route 3.
+
+Finding 4, executable no-env proof: a rootless user-namespace bind mount stages
+the vendor directory over /usr/share/glvnd/egl_vendor.d, holding copies of the
+real 10_nvidia.json and 50_mesa.json plus ours; the probe runs under env -i. An
+owner-approved temporary copy restored by checksum is the only alternative. The
+staging mechanism was verified on this host: unshare -r -m with a bind mount
+printed BIND_OK. The real directory is re-proved at T8.
+
+Finding 5, rollback and packaging lines: the rollback test is named with path
+docs/evidence/mesa-gallium/18-rollback.txt and is executed at T8. T7 updates
+packaging/sm750hdmifb-mesa.spec:88, :124, :132,
+packaging/sm750hdmifb-mesa.README:15, :18, :33 and :45-47,
+packaging/sm750-mesa.sh:145 and tests/check-mesa-rpm.sh:251 to the
+05_/absolute-path/no-env model, with a stated reason per changed check. Pass
+conditions: empty diff on the saved /usr/lib64/dri and vendor listings, an
+unchanged stock 50_mesa.json checksum, and an env-free EGL_DRIVER back on
+kms_swrast.
+
+Recorded but not blocking: route 3 replaces or overlays a Fedora file, fights
+dnf ownership and breaks on a Mesa soname bump, while the overlay costs a
+permanent second image and a vendor-order dependency; the Mesa pin is an
+operational rule with a named rebuild owner, the Mesa NEVRA change as signal, a
+host audit against the spec pins, and a deliberate delay of Mesa updates.
+
+Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, docs/LOGBOOK.md. No
+source, packaging or host change; no root action, no VT, seat or card access.
+Outcome: plan revision 8 written, validated as ASCII YAML with 8 tasks,
+earlier-wave depends_on only and a self-check pass; committed and pushed to
+origin main.

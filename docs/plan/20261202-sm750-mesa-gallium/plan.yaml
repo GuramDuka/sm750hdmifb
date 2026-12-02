@@ -22,51 +22,59 @@ risk_signals:
   - dual_libgallium_in_process
   - short_kwin_identity_evidence
   - nvidia_coexistence
+  - dual_libgallium_unmeasured
+  - wrong_symbol_binding
+  - vendor_order_dependency
+  - mesa_update_drift
+  - userns_staging
 status: "pending"
 tldr: |
-  Revision 7 replans on two 2026-12-02 owner decisions and one measurement.
+  Revision 8 applies five blocking critic findings to revision 7 without
+  changing the objective, the five acceptance criteria, T1-T4 or the task
+  waves.
 
-  Owner decision 1: the NVIDIA scheme. Ship our own Mesa stack alongside Fedora's
-  files, selected by a glvnd vendor file, replacing no Fedora file, with no
-  LD_PRELOAD and no per-session variable. Rationale in the owner's words: it is
-  more correct, because not breaking what works in the system is
-  production-ready. Mesa does not object: glvnd exists for vendor ICDs, the tree
-  stays Mesa 25.3.6 plus our patch, and the private copy ships alongside instead
-  of replacing a Fedora file.
+  (1) The vendor file stays /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+  and T5 proves its order against the real directory set (10_nvidia.json and
+  50_mesa.json copied from the host), with a rename control showing 50_mesa wins
+  when ours sorts later.
 
-  Owner decision 2: the earlier AC4 route 2 is rejected. Acceptance is that the
-  driver really works under KWin, not that a steady-state median is accepted.
+  (2) Declining is part of the mechanism: the private vendor refuses a display
+  whose DRM device driver is not sm750hdmidrm inside the eglGetPlatformDisplay
+  call, and both private libraries carry distinct SONAMEs, because the shared
+  libEGL_mesa.so.0 reintroduces the dedupe. T5 and T8 add an env-free negative
+  control on 0000:02:00.0 10DE:1B81 and 0000:83:00.0/0000:84:00.0 10DE:15F8 and
+  require the stock result unchanged.
 
-  Measured blocker (docs/evidence/packaging/12-armB-selector.txt): a private
-  libEGL with DT_NEEDED libgallium-25.3.6.so binds the Fedora libgallium that
-  dri_gbm.so already mapped, so a vendor json loses to the system descriptor and
-  EGL_DRIVER stays kms_swrast in all three selector arms. Only
-  LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so reaches
-  sm750hdmidrm (13-armB-driver-selection.txt). The soname rewrite is therefore
-  the mechanism, and wave 4 must prove it before any packaging change: T5 is the
-  D3 gate and a NO-GO stops the plan.
+  (3) Corrected fact: the LD_PRELOAD arm had exactly one libgallium image
+  mapped, because dri_gbm.so's DT_NEEDED resolved to the preloaded SONAME.
+  Two-copy coexistence is new and unmeasured. T5 and T8 must show both images
+  mapped in one process, a known-color buffer from stock dri_gbm.so read back by
+  fd, no wrong-symbol binding and the extra VmRSS; failure falls back to a
+  private gbm backend or route 3.
 
-  Current hardware baseline (docs/evidence/packaging/14-armB2-cursor-sweep.txt):
-  380 staging lines over 200 events, rows_copied max 898 median 25, 11 lines
-  above 64 rows, dma_bytes 0 everywhere, cursor_us 0 on every line and
-  PANEL_HWC_ADDRESS 0x00000000. AC4 fails today; the threshold is unchanged.
+  (4) The no-env proof is executable: a rootless user-namespace bind mount
+  (unshare -r -m, verified BIND_OK on this host) stages the vendor directory
+  from a scratch copy, with env -i at probe time; an owner-approved temporary
+  copy restored by checksum is the only alternative. The real directory is
+  re-proved at T8.
 
-  Waves: T1-T4 completed and preserved. T5 (wave 4, gem-implementer) proves the
-  no-environment selector on card0 and on the three NVIDIA cards, including the
-  decline path, with a GO or NO-GO. T7 (wave 5, gem-devops) packages the unique
-  sonames plus /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
-  reproducibly and keeps make check and the DKMS matrix green. T8 (wave 6,
-  gem-implementer, owner-gated) installs, the owner restarts plasmalogin with no
-  SM750 variable, the compositor journal must name the driver, and the
-  pointer-step A/B must satisfy AC4. T6 (wave 7, gem-reviewer) is the
-  independent acceptance review of all five criteria.
+  (5) Rollback has a named test and path,
+  docs/evidence/mesa-gallium/18-rollback.txt, and T7 moves the listed
+  spec/README/helper/check lines to the 05_/absolute-path/no-env model with a
+  stated reason per changed check, plus the saved /usr/lib64/dri diff, the
+  stock 50_mesa.json checksum and the env-free return to kms_swrast.
 
-  STOP: if T5 cannot reach sm750hdmidrm with no environment variable, the plan
-  returns NO-GO with the KWin-side options and T7 does not start.
+  Recorded but not blocking: the route-3 comparison, and the Mesa pin as an
+  operational rule (who rebuilds, on what signal, a host NEVRA audit, and the
+  deliberate delay of Mesa updates).
+
+  Waves unchanged: T5 gate (wave 4), T7 package (wave 5), T8 owner-gated
+  install and measurement (wave 6), T6 acceptance (wave 7). A T5 NO-GO still
+  stops the plan.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 7
-replan_count: 4
+revision: 8
+replan_count: 5
 planner_revision_used: true
 
 decisions:
@@ -93,12 +101,19 @@ decisions:
   - "Identity-evidence decision, 2026-12-02: KWin-side identity must come from the compositor, not from GL_RENDERER (stays llvmpipe) and not from a standalone probe alone; the private stack writes one identifying line naming sm750hdmidrm at SM750 screen creation and that line must appear in the compositor journal."
   - "AC4 decision, 2026-12-02: the threshold is unchanged - zero staging-bench lines, or rows at most 64 and dma_bytes at most 16384 per pointer step; the 2026-12-02 sweep (11 of 380 lines above 64 rows) is the failing baseline that must be re-taken after the change, and the owner rejected accepting steady-state medians."
   - "Revision-6 decisions on LD_LIBRARY_PATH and vendor-json delivery are superseded and remain in git history at revision 6; they are not edited here."
+  - "2026-12-02 (revision 8, vendor order): the shipped vendor file stays /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json, because it must sort before the stock 50_mesa.json; libglvnd calls into each vendor until one succeeds and that vendor owns the display (/usr/share/doc/libglvnd/README.md:228-230), and /etc/glvnd/egl_vendor.d is empty on this host. T5 proves the order against the real directory set, with a rename control that shows 50_mesa wins when ours sorts later."
+  - "2026-12-02 (revision 8, declining and distinct SONAMEs): declining is part of the mechanism. The private vendor refuses a display whose DRM device driver is not sm750hdmidrm inside the eglGetPlatformDisplay call, before it returns, and both the private libEGL and the private libgallium get SONAMEs distinct from Fedora's, because the shared libEGL_mesa.so.0 reintroduces the process-wide dedupe proved in docs/evidence/packaging/12-armB-selector.txt. T5 and T8 run an env-free negative control on 0000:02:00.0 (10DE:1B81), 0000:83:00.0 and 0000:84:00.0 (10DE:15F8) and require the stock result unchanged."
+  - "2026-12-02 (revision 8, corrected two-image fact): the claim that two gallium copies already coexist in the LD_PRELOAD arm is wrong; that arm had exactly one libgallium image mapped, because dri_gbm.so's DT_NEEDED resolved to the preloaded SONAME. Two-copy coexistence is new and unmeasured, so T5 and T8 must show both images mapped in one process, a known-color buffer allocated by stock dri_gbm.so read back by fd, no wrong-symbol binding under LD_DEBUG=bindings or a dlsym comparison, and the extra VmRSS; a failure falls back to a private gbm backend or route 3."
+  - "2026-12-02 (revision 8, executable no-env proof): the vendor directory is staged with a rootless user-namespace bind mount (unshare -r -m, verified with BIND_OK) over /usr/share/glvnd/egl_vendor.d, holding copies of the real 10_nvidia.json and 50_mesa.json plus ours, and the probe runs under env -i; an owner-approved temporary copy restored by checksum is the only alternative. The real directory is re-proved at T8."
+  - "2026-12-02 (revision 8, rollback and packaging lines): the rollback test is named and its evidence path is docs/evidence/mesa-gallium/18-rollback.txt, executed at T8; T7 updates packaging/sm750hdmifb-mesa.spec:88, :124, :132, packaging/sm750hdmifb-mesa.README:15, :18, :33, :45-47, packaging/sm750-mesa.sh:145 and tests/check-mesa-rpm.sh:251 to the 05_/absolute-path/no-env model with a stated reason per changed check, and the pass conditions include an empty diff on the saved /usr/lib64/dri and vendor listings, an unchanged stock 50_mesa.json checksum and an env-free EGL_DRIVER back on kms_swrast."
+  - "2026-12-02 (revision 8, route-3 note, not blocking): route 3 would replace or overlay Fedora's libgallium and libEGL outright. It is simpler and keeps one gallium, and it was rejected because it replaces a Fedora file, fights dnf ownership and breaks on a Mesa soname bump; the overlay of a second stack costs a permanent second image in the process and a dependency on vendor-file ordering."
+  - "2026-12-02 (revision 8, Mesa pin policy, not blocking): the pin is an operational rule, documented in docs/PACKAGING-RPM.md with T7: the packaging owner rebuilds the stack when the Mesa NEVRA of mesa-libEGL, mesa-dri-drivers or mesa-libgbm changes, a host audit command compares the installed NEVRA to the spec pins and exits non-zero on a mismatch, and Mesa updates are deliberately delayed until the rebuilt stack lands."
 
 assumptions:
   - "glvnd loads vendor libraries with RTLD_LOCAL, reads vendor files from /usr/share/glvnd/egl_vendor.d in filename sort order and takes the first vendor that returns a display."
   - "dlopen soname dedupe is process-wide regardless of RTLD_LOCAL, so a distinct soname is sufficient to keep the private pair bound to each other."
   - "patchelf --set-soname, --replace-needed and --set-rpath produce deterministic output, so the RPM stays reproducible and the shipped bytes equal the tested bytes."
-  - "Fedora's /usr/lib64/gbm/dri_gbm.so keeps using Fedora's libgallium; two gallium copies may coexist in one process, as they already do in the working LD_PRELOAD arm."
+  - "Correction: the LD_PRELOAD arm had exactly one libgallium image mapped, because dri_gbm.so's DT_NEEDED resolved to the preloaded SONAME; two-copy coexistence is new, unmeasured and part of the T5 gate."
   - "The private libEGL can use the system libgbm for the GBM platform, because Mesa's GBM platform only needs the gbm device fd."
   - "KWin 6.7.6 reaches EGL through gbm_create_device plus eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR), not through EGL_EXT_device_drm."
   - "An SM750 screen creation can write one identifying line to stderr once per process and that line reaches the compositor journal."
@@ -106,6 +121,10 @@ assumptions:
   - "The three NVIDIA cards (0000:02:00.0 10DE:1B81, 0000:83:00.0 and 0000:84:00.0 10DE:15F8) are not ours; the private vendor file must leave their EGL result identical to the pre-install result."
   - "The SM750 cursor plane is 64x64 ARGB (src/sm750_drm.c:5550-5583), so one cursor update is at most 64 rows and 16384 bytes."
   - "staging_timing is writable through the allowlisted /usr/local/sbin/sm750-param and the owner moves the pointer, because libinput ignores tools/sm750-mouse (docs/TEST-STRATEGY.md S37)."
+  - "glvnd reads /etc/glvnd/egl_vendor.d and /usr/share/glvnd/egl_vendor.d; the former exists and is empty here, so the effective real set is 10_nvidia.json, 50_mesa.json and the new 05_ file."
+  - "Per /usr/share/doc/libglvnd/README.md:228-230, eglGetPlatformDisplay calls into each vendor until one succeeds and that vendor owns the display, so a vendor that declines early hands the display to the next one."
+  - "Unprivileged user namespaces work on this host (unshare -r -m with a bind mount printed BIND_OK), so the real vendor directory can be staged without root and without a host write."
+  - "A wrong-symbol binding is detectable with LD_DEBUG=bindings or a dlsym comparison, and the extra image's cost is measurable as a VmRSS delta."
 
 planning_context:
   relevant_context:
@@ -114,6 +133,8 @@ planning_context:
     - "docs/evidence/packaging/14-armB2-cursor-sweep.txt: 380 lines, rows_copied max 898 median 25, 11 lines above 64 rows, dma_bytes 0, cursor_us 0, PANEL_HWC_ADDRESS 0x00000000."
     - "/usr/share/glvnd/egl_vendor.d contains 10_nvidia.json and 50_mesa.json; 50_mesa.json names libEGL_mesa.so.0 with a relative path."
     - "/sys/class/drm: card0 sm750hdmidrm 126F:0750 0000:01:00.0; card1 nvidia 10DE:1B81; card2/card3 nvidia 10DE:15F8."
+    - "libglvnd: /usr/share/doc/libglvnd/README.md:228-230 (the first vendor that succeeds owns the display); /etc/glvnd/egl_vendor.d exists and is empty; a rootless unshare -r -m bind mount was verified BIND_OK on 2026-12-02."
+
 
 baseline:
   objective: "Build a real Mesa gallium driver for the SM750 inside this project, packaged through this project's DKMS/RPM build, so KWin's standard cursor and presentation path stops costing a full staged frame per pointer step."
@@ -126,32 +147,25 @@ baseline:
   captured_at: "2026-12-02T20:30:00Z"
 
 replan:
-  reason: "Owner decision 2026-12-02 chose the NVIDIA scheme (private stack alongside Fedora files, selected by a glvnd vendor file, no Fedora file replaced, no per-session variable) and rejected the steady-state-median reading of AC4. Evidence 12 then showed why the revision-6 delivery cannot satisfy it: the private libEGL's DT_NEEDED libgallium-25.3.6.so binds the Fedora library already mapped by dri_gbm.so, so every vendor-json arm stays on kms_swrast and only LD_PRELOAD reaches sm750hdmidrm. AC3 now forbids LD_PRELOAD and per-session variables, so the selection mechanism has to be re-proven before packaging; T5 becomes the D3 gate and T7/T8 are added."
-  changed_tasks: [T5, T6]
-  added_tasks: [T7, T8]
+  reason: "Critic verdict revise on the owner NVIDIA-scheme decision: five blocking findings (real-directory vendor order; decline plus distinct SONAMEs on both libraries with NVIDIA negative controls; the corrected single-image fact and the unmeasured two-copy proof; an executable no-env staging mechanism; a named rollback test with exact packaging line updates) plus the route-3 and Mesa-pin notes."
+  changed_tasks: [T5, T6, T7, T8]
+  added_tasks: []
   removed_tasks: []
   preserved_acceptance_criteria:
     - "The driver in src/ still builds for every DKMS kernel and make check stays green."
     - "The gallium descriptor and winsys build reproducibly from the pinned Mesa 25.3.6 tree with no vendor blob and no closed library."
+    - "KWin renders through the SM750 gallium driver selected by kernel driver name, with no LD_PRELOAD and no per-session variable."
     - "Per pointer step the staged copy is at most 64 rows / 16384 bytes, or zero staging lines."
     - "Independent acceptance review of the whole tree and its evidence."
   new_risks:
-    - "Soname dedupe is process-wide: if the rewrite is incomplete or a DT_NEEDED still names the shared soname, the Fedora library wins silently and the failure is invisible except through EGL_MESA_query_driver."
-    - "Two libgallium copies in one process (private for EGL, Fedora for dri_gbm.so) may interpose symbols; glvnd loads vendors RTLD_LOCAL, but this must be measured, not assumed."
-    - "A vendor file first in sort order is offered every EGL client on the host, including the three NVIDIA cards; if the private stack claims them, software rendering replaces a working path."
-    - "If the private stack declines card0 under GBM_ALWAYS_SOFTWARE=1 or on forced screen failure, the working software renderer must come from glvnd fallthrough to 50_mesa, and that arm must be measured."
-    - "KWin identity is hard to prove because GL_RENDERER stays llvmpipe; the plan requires a driver-emitted line in the compositor journal, an instrument that must be shown to work."
-    - "AC4 may still fail after the driver is selected: the 2026-12-02 sweep had 11 of 380 lines above 64 rows with dma_bytes 0, and a correct selector does not by itself reduce staging."
-  progress_signal: "T1-T4 complete (68cdc90, 20f4749 corrected by 5f06de18, 2dc90438, f13e92ce). Packaging route (ii) installed and measured in evidence 12/13/14; no selector without LD_PRELOAD; AC4 still fails at 11 of 380 lines above 64 rows."
-  invalidated_tasks: ["T5 revision 6 (LD_LIBRARY_PATH/vendor-json delivery)", "T6 revision 6 (wave-5 dependency set)"]
+    - "Two gallium images in one process is new; a wrong-symbol binding or an RSS cost would invalidate the overlay."
+    - "Vendor order is a dependency: a future vendor file that sorts earlier, or a Mesa change to 50_mesa.json, changes the winner."
+    - "The no-env proof depends on unprivileged user namespaces, which a hardening change could remove."
+    - "Mesa update drift: a Fedora Mesa bump changes the NEEDED soname and the private stack stops loading until rebuilt."
+  progress_signal: "Revision 7 written, validated and pushed as 2281b59; T1-T4 completed at 68cdc90, 20f4749 (corrected 5f06de18), 2dc90438 and f13e92ce; no task executed since."
+  invalidated_tasks: []
   invalidated_assumptions:
-    - "A glvnd vendor json under the package prefix is enough to make the private libEGL win."
-    - "The private libEGL can keep Mesa's libgallium soname."
-    - "LD_LIBRARY_PATH or __EGL_VENDOR_LIBRARY_FILENAMES can be part of the delivered selection."
-    - "The in-process fallback chain kernel name -> kmsro -> zink -> kms_swrast is the fallback to ship."
-    - "GL_RENDERER or a standalone probe alone can prove that KWin uses the driver."
-    - "The cursor_us field isolates cursor cost."
-
+    - "The LD_PRELOAD arm proved two gallium copies coexist in one process; it did not, exactly one image was mapped."
 tasks:
   - id: T1
     title: "Prove the build, load and KWin mechanism for an out-of-tree SM750 gallium driver"
@@ -288,30 +302,34 @@ tasks:
     status: "pending"
     retries_used: 0
     acceptance_criteria:
-      - "Verify docs/evidence/mesa-gallium/15-no-env-selector.txt shows, on /dev/dri/card0 with the built private stack staged only under /mega/tmp/sm750/ and with LD_PRELOAD, LD_LIBRARY_PATH and every EGL/GLVND environment variable unset, that EGL_MESA_query_driver reports sm750hdmidrm and a config and context are created, using gbm_create_device plus eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR), the platform shape KWin uses."
-      - "Verify the same file shows the private EGL library and the private gallium library carry sonames distinct from Fedora's libEGL_mesa.so.0 and libgallium-25.3.6.so, that the private EGL's DT_NEEDED names the private gallium soname, and that the private pair resolves inside its own directory while the Fedora files are untouched."
-      - "Verify the same file contains a control arm in which the private EGL is restored to the shared libgallium soname and the resolved driver is no longer sm750hdmidrm, so the mechanism is shown to depend on the distinct soname and not on load order alone."
-      - "Verify the same file records, for 0000:02:00.0 (10DE:1B81), 0000:83:00.0 and 0000:84:00.0 (10DE:15F8), the EGL driver or the exact failure with and without the private vendor file present, and shows the private stack changes neither result; on card0 the forced-screen-failure arm resolves to a non-sm750 driver with a working display and context."
-      - "Verify the same file shows the SM750 screen-creation path writes exactly one identifying line naming sm750hdmidrm to stderr per process, captured in the probe run and greppable."
-      - "Verify two builds of the rewritten pair from the pinned Mesa 25.3.6 tree have identical sha256, the tree stays ASCII and blob-free, and tests/check-mesa-gallium.sh still exits 0."
-      - "Verify the task ends with a GO only if the criteria above pass, and otherwise a NO-GO naming the failing step; no packaging file, no Fedora-owned file and no plan file is modified; one docs/LOGBOOK.md entry is appended, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+      - "Verify docs/evidence/mesa-gallium/15-no-env-selector.txt stages the vendor directory over /usr/share/glvnd/egl_vendor.d by a rootless user-namespace bind mount (unshare -r -m, verified on this host) of a scratch directory that holds copies of the host 10_nvidia.json and 50_mesa.json plus 05_sm750hdmifb-mesa.json, lists the sha256 of all three, and runs the probe under env -i with LD_PRELOAD, LD_LIBRARY_PATH and every EGL and GLVND variable absent."
+      - "Verify the same file shows, on /dev/dri/card0, EGL_MESA_query_driver reporting sm750hdmidrm and a config and context created through gbm_create_device plus eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR), the platform shape KWin uses."
+      - "Verify an order control in the same file: with the private vendor file renamed so it sorts after 50_mesa.json the resolved driver is no longer sm750hdmidrm, and with the 05_ name restored it is, so the verdict is shown to depend on filename order against the real directory set."
+      - "Verify the private libEGL and the private libgallium both carry SONAMEs distinct from Fedora's libEGL_mesa.so.0 and libgallium-25.3.6.so, the private EGL's DT_NEEDED names the private gallium SONAME and resolves by $ORIGIN, and the Fedora files are byte-identical before and after the run."
+      - "Verify a decline control in the same file: on 0000:02:00.0 (10DE:1B81), 0000:83:00.0 and 0000:84:00.0 (10DE:15F8) an env-free EGL run with the private vendor file present returns EGL_NO_DISPLAY from the private vendor and reports the same stock driver or the same exact failure as the run without the private file, so the private vendor does not own those displays; on card0 the forced-screen-failure arm resolves to a non-sm750 driver with a working display and context."
+      - "Verify a shared-SONAME control in the same file: with the private libEGL restored to the shared libgallium SONAME the resolved driver is no longer sm750hdmidrm, so the mechanism is shown to depend on distinct SONAMEs on both libraries and not on load order alone."
+      - "Verify one process maps both gallium images at once: /proc/self/maps lists the private and the Fedora libgallium in the same run, a gbm_surface created through stock libgbm and dri_gbm.so yields a known-color buffer that is read back by fd, LD_DEBUG=bindings or a dlsym comparison shows no wrong-symbol binding, and the VmRSS delta is recorded; a failure here ends the task as NO-GO and names the private-gbm-backend and route-3 fallbacks."
+      - "Verify the private stack writes exactly one identifying line naming sm750hdmidrm to stderr per process at SM750 screen creation, captured in the probe run and greppable."
+      - "Verify two builds of the rewritten pair from the pinned Mesa 25.3.6 tree have identical sha256, the tree stays ASCII and blob-free, tests/check-mesa-gallium.sh still exits 0, and the task ends with a GO only if every criterion above passes; no packaging file, no Fedora-owned file and no plan file is modified; one docs/LOGBOOK.md entry is appended, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
     handoff:
       constraints:
         - "This is the D3 gate: no packaging change and no host install happen before the GO. A NO-GO stops the plan and returns the KWin-side options; do not edit packaging/ or the plan to make the proof pass."
-        - "The delivered selection must use no LD_PRELOAD, no LD_LIBRARY_PATH, no __EGL_VENDOR_* variable and no per-session variable; a vendor file staged in scratch may be used to stand in for /usr/share/glvnd/egl_vendor.d."
+        - "The delivered selection uses no LD_PRELOAD, no LD_LIBRARY_PATH, no __EGL_VENDOR_* variable and no per-session variable; staging is a rootless user namespace, or an owner-approved temporary copy restored by checksum, never a host write by the agent."
+        - "The private vendor must decide inside the eglGetPlatformDisplay call: it refuses a DRM device whose kernel driver is not sm750hdmidrm before the call returns, so glvnd proceeds to the next vendor."
         - "The existing libgallium-25.3.6.so artefact and every existing check stay valid: emit the rewritten pair as an additional, distinctly named output under /mega/tmp/sm750/ so tests/check-mesa-rpm.sh keeps passing until T7 switches it."
-        - "The private stack must decline a device it does not own; the software renderer on card0 comes from glvnd fallthrough to 50_mesa, not from an in-process llvmpipe claim."
+        - "Two-copy coexistence is unmeasured and must not be assumed: the private libEGL and the private libgallium both need distinct SONAMEs, and the single-process two-image proof is part of the gate."
         - "Owns mesa/build.sh, mesa/README.md, tools/mesa-gallium/probe/ and tests/check-mesa-gallium.sh; do not touch packaging/, src/, docs/PACKAGING-RPM.md or any Fedora-owned file."
         - "Rootless only: no plasmalogin stop, no VT change, no signalling another uid; scratch only under /mega/tmp/sm750/."
         - "Append the docs/LOGBOOK.md entry, commit only owned paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "docs/evidence/packaging/12-armB-selector.txt"
-        - "docs/evidence/packaging/13-armB-driver-selection.txt"
+        - "/usr/share/doc/libglvnd/README.md:228-230"
         - "mesa/build.sh"
       high_risk_signals:
         - architecture
         - cross_domain_impact
         - soname_collision
+        - dual_libgallium_unmeasured
       critic_signals:
         - architecture
         - cross_domain_impact
@@ -326,13 +344,13 @@ tasks:
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/16-package-no-env.txt records two builds of the x86_64 RPM from the same inputs with identical RPM and SRPM sha256, an identical payload path list and identical per-file sha256."
-      - "Verify the payload ships the private EGL and gallium libraries with sonames distinct from Fedora's, plus /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json whose library_path is the absolute private EGL path, and that the vendor file name sorts before 50_mesa.json and 10_nvidia.json; rpm -qp --files lists no path owned by another package."
-      - "Verify a rootless rf -e or equivalent payload-removal step removes exactly the package's files including the vendor json and restores the pre-install vendor directory listing, and docs/PACKAGING-RPM.md records the vendor-order rationale, the one-selection-no-env statement and the rollback."
-      - "Verify rpm -qpR still pins exactly mesa-libEGL, mesa-dri-drivers and mesa-libgbm 25.3.6-3.fc43, and tests/check-mesa-rpm.sh asserts the distinct sonames, the vendor file name and absolute library_path, the three Requires pins and the helper RPM_SHA256 pin, and exits 0."
-      - "Verify make check exits 0 with its 18-command recipe unchanged and tests/check-drm-module.sh passes."
-      - "Verify the DKMS flow stays kernel-only and noarch and builds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100, tests/check-rpm-dkms.sh exits 0, and ./tests/audit-release.sh exits 0."
-      - "Verify packaging/sm750hdmifb-mesa.README and packaging/sm750-mesa.sh describe one selection with no environment variable and carry the new RPM pin; the install helper row in docs/ROOT-ACTIONS.md still matches the shipped command."
-      - "Verify one docs/LOGBOOK.md entry is appended, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+      - "Verify the payload ships the private EGL and gallium libraries with SONAMEs distinct from Fedora's, plus /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json whose library_path is the absolute private EGL path, and that the file name sorts before 10_nvidia.json and 50_mesa.json; rpm -qp --files lists no path owned by another package."
+      - "Verify packaging/sm750hdmifb-mesa.spec:88, :124 and :132, packaging/sm750hdmifb-mesa.README:15, :18, :33 and :45-47, packaging/sm750-mesa.sh:145 and tests/check-mesa-rpm.sh:251 no longer name 60-sm750hdmifb-mesa.json, LD_LIBRARY_PATH or __EGL_VENDOR_LIBRARY_FILENAMES and instead describe the 05_ file, the absolute library_path and one no-env selection; the evidence file and the logbook entry state a reason for each changed check."
+      - "Verify rpm -qpR still pins exactly mesa-libEGL, mesa-dri-drivers and mesa-libgbm 25.3.6-3.fc43, and tests/check-mesa-rpm.sh asserts the distinct SONAMEs, the vendor file name and absolute library_path, the three Requires pins and the helper RPM_SHA256 pin, and exits 0."
+      - "Verify docs/PACKAGING-RPM.md specifies the named rollback test and its evidence path docs/evidence/mesa-gallium/18-rollback.txt, with the exact commands and pass conditions: payload removal or rpm -e, saved /usr/lib64/dri and vendor directory listing diffs empty, stock 50_mesa.json sha256 unchanged, and an env-free EGL_DRIVER back on kms_swrast; T8 executes it."
+      - "Verify docs/PACKAGING-RPM.md states the Mesa pin as an operational rule: who rebuilds the stack, on what signal (a Mesa NEVRA change of mesa-libEGL, mesa-dri-drivers or mesa-libgbm), a command that compares the installed NEVRA to the spec pins and exits non-zero on a mismatch (run here at the pinned NEVRA, exit 0), and the deliberate delay of Mesa updates until the rebuild lands."
+      - "Verify make check exits 0 with its 18-command recipe unchanged and tests/check-drm-module.sh passes; the DKMS flow stays kernel-only and noarch and builds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100; tests/check-rpm-dkms.sh exits 0; ./tests/audit-release.sh exits 0."
+      - "Verify packaging/sm750-mesa.sh carries the new RPM pin and its docs/ROOT-ACTIONS.md row still matches the shipped command, and one docs/LOGBOOK.md entry is appended, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
     handoff:
       constraints:
         - "Depends on T5 GO; a NO-GO means this task does not start."
@@ -340,16 +358,17 @@ tasks:
         - "Owns packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README, packaging/sm750-mesa.sh, docs/PACKAGING-RPM.md, docs/ROOT-ACTIONS.md, tests/check-mesa-rpm.sh and docs/evidence/mesa-gallium/16."
         - "No Fedora-owned file is replaced or written; the only new host path is /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json and it is owned by this package."
         - "Root install is T8, owner-gated; here only rootless rpmbuild, rpm2cpio and rpmroot inspection run."
-        - "Never weaken an existing check to make the new gate pass; a changed check needs a stated reason and an evidence path."
+        - "Never weaken an existing check to make the new gate pass; a changed check needs a stated reason and an evidence path, and the reason is named per check in the evidence file."
         - "Append the docs/LOGBOOK.md entry, commit only owned paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
-        - "packaging/sm750hdmifb-mesa.spec"
-        - "tests/check-mesa-rpm.sh:143-151"
-        - "packaging/sm750-mesa.sh"
+        - "packaging/sm750hdmifb-mesa.spec:88"
+        - "tests/check-mesa-rpm.sh:251"
+        - "packaging/sm750-mesa.sh:145"
       high_risk_signals:
         - packaging
         - cross_domain_impact
         - glvnd_vendor_order
+        - mesa_update_drift
       critic_signals:
         - packaging
         - cross_domain_impact
@@ -363,22 +382,24 @@ tasks:
     status: "pending"
     retries_used: 0
     acceptance_criteria:
-      - "Verify docs/evidence/mesa-gallium/17-pointer-step.txt saves the /usr/share/glvnd/egl_vendor.d and /usr/lib64/dri listings before the install, records the exact install command and the package version, and shows the vendor file present after install."
+      - "Verify docs/evidence/mesa-gallium/17-pointer-step.txt saves the /usr/share/glvnd/egl_vendor.d and /usr/lib64/dri listings with their sha256 before the install, records the exact install command and the package version, shows the 05_ vendor file present afterwards, and shows the sha256 of the stock 50_mesa.json unchanged."
       - "Verify the same file shows the compositor environment for the after session contains no LD_PRELOAD, no LD_LIBRARY_PATH, no __EGL_VENDOR_* and no GBM_ALWAYS_SOFTWARE, quoted from the session environment capture."
       - "Verify the after session's journal contains the driver's identifying line naming sm750hdmidrm exactly once, and shows the compositor rendering frames with no EGL or DRM failure."
       - "Verify the same file records a before arm on system Mesa with no SM750 package installed and an after arm on the installed package, each with rows, frame_bytes, dma_bytes, batches, upload_us and the cursor-plane update time, taken with the owner moving the pointer and no synthetic injection."
       - "Verify the after arm satisfies AC4 with pointer-only input: zero staging-bench lines, or every line at most 64 rows and at most 16384 dma_bytes; the before figure is re-taken because enable_dma defaults to 0 (src/sm750_drm.c:241-242)."
+      - "Verify an env-free negative control after install: on 0000:02:00.0, 0000:83:00.0 and 0000:84:00.0 the EGL driver or the exact failure is identical to the pre-install capture, so the three NVIDIA cards are not changed by the install."
+      - "Verify the compositor process is shown to map both gallium images at once (the driver's journal line, or an owner-captured /proc/kwin-pid/maps listing the private and the Fedora libgallium), the extra RSS is recorded, and a wrong-symbol binding is a FAIL; the private-gbm-backend and route-3 fallbacks are named if it fails."
+      - "Verify rollback is executed and recorded in docs/evidence/mesa-gallium/18-rollback.txt unless the owner keeps the package in writing, per the test T7 specified: rpm -e sm750hdmifb-mesa, the saved /usr/lib64/dri and vendor listing diffs empty, the stock 50_mesa.json sha256 unchanged, and an env-free EGL_DRIVER back on kms_swrast."
       - "Verify PANEL_HWC_ADDRESS is recorded as a diagnostic for both arms and not as an acceptance disjunct, and the evidence claims no acceleration."
-      - "Verify rollback is executed and recorded unless the owner keeps the package in writing: rpm -e sm750hdmifb-mesa, then the saved listings diff empty, the vendor json gone, and the renderer back on kms_swrast with no Fedora-owned file replaced."
       - "Verify one docs/LOGBOOK.md entry names each owner-gated step (plasmalogin stop, install, session restart, measurement windows, rollback) and its outcome, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
     handoff:
       constraints:
         - "Owner-gated: stopping plasmalogin, installing the RPM, restarting the session and granting both measurement windows are owner actions stated before execution; the exact commands are recorded in the evidence file and, for any root step, in docs/ROOT-ACTIONS.md with the GAP row it closes."
         - "Never switch VT, signal another uid's process, or touch seat, logind or another user's session; use only allowlisted /usr/local/sbin/sm750-* helpers for root steps."
         - "The owner moves the pointer because libinput ignores tools/sm750-mouse (docs/TEST-STRATEGY.md S37); staging_timing is written through the allowlisted sm750-param helper."
-        - "A KWin that still resolves kms_swrast, or a missing identifying line, stops the task as a FAIL with the journal excerpt; do not edit source, packaging or the plan to make the measurement pass."
+        - "A KWin that still resolves kms_swrast, a missing identifying line, or a changed NVIDIA result stops the task as a FAIL with the excerpt; do not edit source, packaging or the plan to make the measurement pass."
         - "If the after arm still exceeds 64 rows or 16384 bytes on any pointer-only line, record it as a FAIL and return the task to its wave; do not relax the threshold."
-        - "Owns docs/evidence/mesa-gallium/17-pointer-step.txt and its docs/LOGBOOK.md entry; the install command row is T7's, not this task's to author."
+        - "Owns docs/evidence/mesa-gallium/17-pointer-step.txt, docs/evidence/mesa-gallium/18-rollback.txt and its docs/LOGBOOK.md entry; the install command row is T7's, not this task's to author."
         - "Commit the evidence and logbook entries, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "src/sm750_drm.c:2960-2972"
@@ -403,8 +424,9 @@ tasks:
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/ACCEPTANCE.md gives a PASS, GAP or FAIL verdict for each of the five acceptance criteria in this revision, each citing an evidence path that exists."
       - "Verify every GAP names the missing artifact and the owner action, and every FAIL names the task and wave that must redo the work."
-      - "Verify ACCEPTANCE.md records the wave-1 finding (no per-driver dlopen, driver identity from EGL_MESA_query_driver), the revision-7 mechanism change (distinct sonames, vendor file order, decline path), the exhausted plan-review gate (two blocking attempts, no critic review of revisions 4-7) and the residual risk that follows."
-      - "Verify the review re-derives the AC3 claim independently: no LD_PRELOAD, no LD_LIBRARY_PATH and no per-session variable is part of the installed selection, and the compositor-side evidence names sm750hdmidrm."
+      - "Verify ACCEPTANCE.md records the wave-1 finding (no per-driver dlopen, driver identity from EGL_MESA_query_driver), the revision-8 mechanism (distinct SONAMEs on both private libraries, 05_ vendor order proven against 10_nvidia.json and 50_mesa.json, decline before eglGetPlatformDisplay returns), the corrected single-image fact about the LD_PRELOAD arm, the exhausted plan-review gate (two blocking attempts, no critic review of revisions 4-8) and the residual risk that follows."
+      - "Verify the review re-derives the AC3 claim independently: no LD_PRELOAD, no LD_LIBRARY_PATH and no per-session variable is part of the installed selection, the compositor-side evidence names sm750hdmidrm, and the three NVIDIA cards' env-free result is unchanged."
+      - "Verify the review checks the named control arms are present: the order rename control, the shared-SONAME control, the NVIDIA decline control, the single-process two-image proof with the read-back frame and RSS figure, and docs/evidence/mesa-gallium/18-rollback.txt."
       - "Verify make check exits 0 and src/ builds for all four DKMS kernels at the reviewed commit, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
     handoff:
       constraints:
@@ -413,9 +435,9 @@ tasks:
         - "Assess objective fit, scope adequacy and risk honesty; do not accept a claim whose evidence file is missing or is only prose."
         - "Owns docs/evidence/mesa-gallium/ACCEPTANCE.md; append the docs/LOGBOOK.md entry, commit only those paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
-        - "docs/evidence/mesa-gallium/STOP-GO.md"
+        - "docs/evidence/mesa-gallium/15-no-env-selector.txt"
         - "docs/evidence/mesa-gallium/17-pointer-step.txt"
-        - "docs/evidence/mesa-gallium/16-package-no-env.txt"
+        - "docs/evidence/mesa-gallium/18-rollback.txt"
       high_risk_signals:
         - architecture
         - packaging
