@@ -6994,3 +6994,15 @@ docs/plan/ and docs/LOGBOOK.md only.
 - Pending, owner-only: plasmalogin has not been restarted, so no client has loaded the new EGL and the T5 after arm cannot start yet. `sudo -n /usr/local/sbin/sm750-mesa remove` is the rollback. No VT, chvt, seat/logind change, module reload or service restart was made here.
 - Also edited: docs/ROOT-ACTIONS.md row 17 proposed -> done, and section 3.21 heading plus its stale source digest (07ff1888... -> 89056196...) corrected against the installed body.
 - Evidence: docs/evidence/packaging/11-t5-after.txt (replaces the NOT INSTALLED placeholder with the real after snapshot).
+
+### 2026-12-02T13:41:46Z | gem-devops (subagent) | Arm B selector: one EGL variable is not enough; LD_PRELOAD of the private libgallium is
+
+- Read /usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json: file_format_version "1.0.0", ICD.library_path /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0. Exact contents are in the evidence file.
+- Ran tools/mesa-gallium/load-probe.py on /dev/dri/card0 rootlessly, each with env -u LD_LIBRARY_PATH and exactly one variable: (a) baseline, (b) __EGL_VENDOR_LIBRARY_DIRS=/usr/lib64/sm750hdmifb-mesa/glvnd, (c) __EGL_VENDOR_LIBRARY_DIRS=/usr/share/glvnd/egl_vendor.d:/usr/lib64/sm750hdmifb-mesa/glvnd. All three exit 0 with EGL_DRIVER kms_swrast, GL_RENDERER llvmpipe (LLVM 21.1.8, 256 bits), GL_VERSION 4.5 and RESULT: PASS; no variant selects sm750hdmidrm.
+- Cause: /usr/lib64/gbm/dri_gbm.so has NEEDED libgallium-25.3.6.so and maps /lib64/libgallium-25.3.6.so (sha256 4eafb909...) at gbm_create_device time, before glvnd dlopens the private libEGL_mesa (RUNPATH $ORIGIN, NEEDED libgallium-25.3.6.so). An LD_DEBUG=files run shows one libgallium mapping; glibc binds the private libEGL to the already-loaded stock soname, so the private libgallium (sha256 a158b9d1..., 9 sm750 strings) is never mapped and nothing fails.
+- Answers: no variant reports the SM750 descriptor; the private libEGL does self-find a sibling libgallium via $ORIGIN but is shadowed by the stock soname, no missing-symbol error; variant (c) still loads a driver (kms_swrast, PASS).
+- Single sufficient variable: LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so, one variable, EGL_DRIVER sm750hdmidrm, exit 0, llvmpipe, GL 4.5; __EGL_VENDOR_LIBRARY_DIRS is not needed in this mode.
+- Fallback proven on the working path: the same variable plus SM750_GALLIUM_FORCE_FAIL=1 gives EGL_DRIVER kms_swrast, exit 0, PASS, llvmpipe, so a forced sm750 screen-creation failure still reaches a working software renderer before any plasmalogin restart.
+- Packaging consequence, not an env fix: a vendor json cannot win against the stock soname already mapped by dri_gbm.so; making the private prefix selectable needs a distinct soname or a dri_gbm outside the package layout.
+- No plasmalogin restart, no seat/VT/logind change, no chvt, no root, no signal to another uid, no sleep. Scratch in /mega/tmp/sm750/t5/.
+- Evidence: docs/evidence/packaging/12-armB-selector.txt.

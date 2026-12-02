@@ -1,0 +1,157 @@
+Evidence: Arm B EGL vendor selector - one variable is not enough; soname shadowing
+Date: 2026-12-02. Actor: gem-devops subagent, parent task Arm B after
+sm750hdmifb-mesa 25.3.6 install (HEAD a180057).
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64. Device /dev/dri/card0
+(126f:0750, group video readable to coder). Probe: tools/mesa-gallium/load-probe.py.
+No plasmalogin restart, no seat/VT/logind change, no root, no sleep.
+
+Installed prefix /usr/lib64/sm750hdmifb-mesa:
+  libgallium-25.3.6.so   22522008 B sha256 a158b9d1...
+  libEGL_mesa.so.0.0.0    462024 B
+  glvnd/60-sm750hdmifb-mesa.json 120 B
+
+1. Vendor json, exact contents
+
+  /usr/lib64/sm750hdmifb-mesa/glvnd/60-sm750hdmifb-mesa.json:
+  {
+    "file_format_version": "1.0.0",
+    "ICD": {
+      "library_path": "/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0"
+    }
+  }
+
+2. The three selectors, each with env -u LD_LIBRARY_PATH and exactly one variable
+
+  a. env -u LD_LIBRARY_PATH python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+     exit 0
+     EGL_VERSION: 1.5
+     EGL_DRIVER: kms_swrast
+     EGL_CONFIG: ok
+     EGL_CURRENT: ok
+     GL_ERROR: 0
+     GL_VENDOR: Mesa
+     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+     GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+     RESULT: PASS
+     stderr: pci id for fd N: 126f:0750, driver (null) (x5)
+
+  b. env -u LD_LIBRARY_PATH __EGL_VENDOR_LIBRARY_DIRS=/usr/lib64/sm750hdmifb-mesa/glvnd python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+     exit 0
+     EGL_DRIVER: kms_swrast
+     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+     GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+     RESULT: PASS
+     stderr identical: pci id for fd N: 126f:0750, driver (null)
+
+  c. env -u LD_LIBRARY_PATH __EGL_VENDOR_LIBRARY_DIRS=/usr/share/glvnd/egl_vendor.d:/usr/lib64/sm750hdmifb-mesa/glvnd python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+     exit 0
+     EGL_DRIVER: kms_swrast
+     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+     GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+     RESULT: PASS
+     stderr identical: pci id for fd N: 126f:0750, driver (null)
+
+  All three report kms_swrast and llvmpipe. The SM750 descriptor is selected
+  by none of them.
+
+3. Why: the private libEGL_mesa is loaded, then bound to the STOCK libgallium
+
+  LC_ALL=C readelf -d /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0.0.0:
+    NEEDED   Shared library: [libgallium-25.3.6.so]
+    SONAME   Library soname: [libEGL_mesa.so.0]
+    RUNPATH  Library runpath: [$ORIGIN]
+  LC_ALL=C readelf -d /usr/lib64/gbm/dri_gbm.so:
+    NEEDED   Shared library: [libgallium-25.3.6.so]
+
+  LD_DEBUG=files run of command (b), in order:
+    280: file=libgallium-25.3.6.so; needed by /usr/lib64/gbm/dri_gbm.so
+    286: file=libLLVM.so.21.1; needed by /lib64/libgallium-25.3.6.so
+    455: calling init: /lib64/libgallium-25.3.6.so
+    462: calling init: /usr/lib64/gbm/dri_gbm.so
+    472: file=/usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0; dynamically loaded by /lib64/libEGL.so.1
+    487: calling init: /usr/lib64/sm750hdmifb-mesa/libEGL_mesa.so.0
+
+  One libgallium mapping exists in the process, the stock one loaded by
+  dri_gbm.so at gbm_create_device time. The private libEGL_mesa's NEEDED
+  libgallium-25.3.6.so is resolved to that already-mapped soname (glibc
+  dedupes by SONAME before it consults RUNPATH $ORIGIN), so $ORIGIN never
+  takes effect and the private libgallium, which does contain the driver
+  (strings: pipe_sm750_create_screen, sm750_driver_descriptor,
+  sm750hdmidrm, SM750_GALLIUM_FORCE_FAIL), is never mapped. No error is
+  printed: the failure is silent.
+
+  Stock vs private libgallium:
+    /lib64/libgallium-25.3.6.so                         sha256 4eafb909...
+    /usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so    sha256 a158b9d1...
+    stock image: 0 occurrences of "sm750"; private image: 9.
+
+4. One variable that does work: LD_PRELOAD the private libgallium
+
+  env -u LD_LIBRARY_PATH LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+     exit 0
+     EGL_VERSION: 1.5
+     EGL_DRIVER: sm750hdmidrm
+     EGL_CONFIG: ok
+     EGL_CURRENT: ok
+     GL_ERROR: 0
+     GL_VENDOR: Mesa
+     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+     GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+     RESULT: PASS
+
+  With this one variable the stock libEGL_mesa (glvnd default vendor) also
+  links libgallium-25.3.6.so and now gets the private image, so the loader
+  PCI table contains 126f:0750 -> sm750hdmidrm. __EGL_VENDOR_LIBRARY_DIRS is
+  not needed in this mode; the private glvnd json is not consulted.
+
+5. Fallback under the working variable (break var SM750_GALLIUM_FORCE_FAIL=1,
+   documented in docs/evidence/mesa-gallium/06-select-card0.txt:72: makes
+   sm750_drm_winsys_create return NULL)
+
+  env -u LD_LIBRARY_PATH LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so SM750_GALLIUM_FORCE_FAIL=1 python3 tools/mesa-gallium/load-probe.py --card /dev/dri/card0
+     exit 0
+     EGL_VERSION: 1.5
+     EGL_DRIVER: kms_swrast
+     EGL_CONFIG: ok
+     EGL_CURRENT: ok
+     GL_ERROR: 0
+     GL_VENDOR: Mesa
+     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+     GL_VERSION: 4.5 (Compatibility Profile) Mesa 25.3.6
+     RESULT: PASS
+
+  Step 4's trigger condition (variant b or c reporting the SM750 descriptor)
+  was false, so this run was not required by the letter of the task; it was
+  run anyway on the path the owner would use, to prove that a forced primary
+  screen failure still reaches a working software renderer before any
+  plasmalogin restart.
+
+Answers
+
+  1. Does any variant report the SM750 descriptor instead of kms_swrast?
+     No. (a), (b) and (c) all report EGL_DRIVER "kms_swrast" and
+     GL_RENDERER llvmpipe. eglGetDisplayDriverName prints sm750hdmidrm only
+     when the private libgallium is actually mapped (section 4).
+
+  2. Does the private libEGL find libgallium by itself?
+     It is self-contained: NEEDED libgallium-25.3.6.so plus RUNPATH $ORIGIN,
+     so it finds a sibling libgallium without LD_LIBRARY_PATH. But in a
+     process that already mapped the stock /lib64/libgallium-25.3.6.so (this
+     one, because /usr/lib64/gbm/dri_gbm.so needs it), the SONAME match wins
+     and it binds to the stock image. It does not fail with a missing-symbol
+     or not-found error; it silently runs the stock gallium.
+
+  3. Does variant (c) still load a driver at all?
+     Yes. Driver kms_swrast, config, context and current all pass on
+     llvmpipe. Stock vendor json first in the list does not break loading.
+
+  Single sufficient variable for KWin/Arm B:
+     LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+     (one variable; EGL_DRIVER becomes sm750hdmidrm, exit 0, llvmpipe,
+     GL 4.5, and the forced-failure fallback returns to kms_swrast).
+
+  Consequence for the packaged stack: the private glvnd json directory and
+  the private libEGL_mesa are not a usable selector while the stock
+  /usr/lib64/gbm/dri_gbm.so eagerly maps the same SONAME. A layout fix would
+  need a distinct soname (or no stock libgallium dependency from dri_gbm),
+  which is packaging work, not an Arm B environment variable.
