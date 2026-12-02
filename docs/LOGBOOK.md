@@ -7182,3 +7182,46 @@ source, packaging or host change; no root action, no VT, seat or card access.
 Outcome: plan revision 8 written, validated as ASCII YAML with 8 tasks,
 earlier-wave depends_on only and a self-check pass; committed and pushed to
 origin main.
+### 2026-12-02 18:00 UTC | gem-implementer (subagent) | T5: no-env selector measured, verdict NO-GO
+
+Implemented the selector mechanism and proved it end to end. build.sh now emits a
+second, distinctly named pair under /mega/tmp/sm750/mesa-gallium/selector-05:
+lib/libEGL_sm750hdmifb.so.0 (SONAME libEGL_sm750hdmifb.so.0, DT_NEEDED
+libgallium-sm750hdmifb-25.3.6.so, RUNPATH $ORIGIN) and
+lib/libgallium-sm750hdmifb-25.3.6.so, plus 05_sm750hdmifb-mesa.json and
+SHA256SUMS; the existing build-sm750/libgallium-25.3.6.so artefact is
+unchanged. mesa/patches/0002-no-env-selector.patch makes the private vendor
+decide inside _eglGetPlatformDisplayCommon: it reads drmGetVersion on the gbm fd
+and returns EGL_NO_DISPLAY unless the kernel driver is sm750hdmidrm, so glvnd
+falls through to the next vendor. sm750_screen.c prints one identifying line
+("sm750hdmidrm: SM750 screen created") per process at screen creation.
+
+Measured under unshare -r -m with a bind mount over /usr/share/glvnd/egl_vendor.d
+and env -i (no LD_PRELOAD, LD_LIBRARY_PATH, EGL or GLVND variable). Result: the
+private vendor IS selected and both gallium images are mapped in one process, but
+card0 reports EGL_DRIVER kms_swrast in every configuration, because the system
+libgbm -> /usr/lib64/gbm/dri_gbm.so -> Fedora libgallium picks the DRI driver
+(loader.c:756 logs "pci id for fd N: 126f:0750, driver (null)"; the kernel-name
+fallback sm750hdmidrm is unknown to stock libgallium) before the private EGL runs,
+and platform_drm.c:670/:674 copy that driver_name and screen into the EGL. The
+decline arm itself works: on 0000:02:00.0 (10DE:1B81), 0000:83:00.0 and
+0000:84:00.0 (10DE:15F8) the private vendor returns EGL_NO_DISPLAY and glvnd
+falls through to 10_nvidia, unchanged from the run without the private file, and
+the private vendor alone reports EGL_ERROR 0x3000. Criterion verdicts: 1 PASS,
+2 FAIL, 3 FAIL, 4 PASS, 5 PASS, 6 FAIL (control cannot discriminate: baseline is
+already kms_swrast), 7 FAIL, 8 FAIL, 9 PASS. VERDICT: NO-GO for the shipped
+(vendor-file) design; the plan fallbacks are named, a private gbm backend or
+route 3, and no packaging file, Fedora file or plan file was touched.
+
+Files: mesa/build.sh, mesa/driver/sm750/sm750_screen.c,
+mesa/patches/0002-no-env-selector.patch, tests/check-mesa-gallium.sh,
+tools/mesa-gallium/probe/{probe_common,platform-display,two-image}.py,
+tools/mesa-gallium/no-env-selector.py, docs/evidence/mesa-gallium/15-no-env-selector.txt,
+docs/LOGBOOK.md.
+Evidence: docs/evidence/mesa-gallium/15-no-env-selector.txt (277 lines), logs
+/mega/tmp/sm750/t5-build1.log, /mega/tmp/sm750/t5-build2.log.
+Checks: two builds byte-identical (libgallium dbeea220..., pair ada76664... /
+ed0a5140... / f5b92810...); SM750_MESA_GALLIUM=1 tests/check-mesa-gallium.sh
+--no-build exit 0; owned-path ASCII scan clean.
+Outcome: NO-GO recorded, mechanism merged, KWin-side options returned to the plan
+owner; committed and pushed to origin main.

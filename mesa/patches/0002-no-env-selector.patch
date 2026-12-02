@@ -1,0 +1,47 @@
+--- a/src/egl/main/eglapi.c
++++ b/src/egl/main/eglapi.c
+@@ -83,8 +83,13 @@
+ 
+ #include <assert.h>
+ #include <stdio.h>
++#include <stdbool.h>
+ #include <stdlib.h>
+ #include <string.h>
++#ifdef HAVE_DRM_PLATFORM
++#include <gbm.h>
++#include <xf86drm.h>
++#endif
+ #include "c11/threads.h"
+ #include "mesa/glapi/glapi/glapi.h"
+ #include "util/detect_os.h"
+@@ -437,10 +442,27 @@
+       break;
+ #endif
+ #ifdef HAVE_DRM_PLATFORM
+-   case EGL_PLATFORM_GBM_MESA:
+-      disp =
+-         _eglGetGbmDisplay((struct gbm_device *)native_display, attrib_list);
++   case EGL_PLATFORM_GBM_MESA: {
++      struct gbm_device *gbm = (struct gbm_device *)native_display;
++      drmVersionPtr version;
++      bool sm750 = false;
++
++      if (gbm != NULL) {
++         version = drmGetVersion(gbm_device_get_fd(gbm));
++         if (version != NULL) {
++            sm750 = version->name_len == 12 &&
++                    memcmp(version->name, "sm750hdmidrm", 12) == 0;
++            drmFreeVersion(version);
++         }
++      }
++
++      /* Decline any other DRM device before a display is handed back, so
++       * glvnd continues scanning the remaining vendor libraries. */
++      if (!sm750)
++         return EGL_NO_DISPLAY;
++      disp = _eglGetGbmDisplay(gbm, attrib_list);
+       break;
++   }
+ #endif
+ #ifdef HAVE_WAYLAND_PLATFORM
+    case EGL_PLATFORM_WAYLAND_EXT:

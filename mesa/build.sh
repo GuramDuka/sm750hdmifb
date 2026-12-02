@@ -4,8 +4,13 @@
 #
 # The driver lives inside libgallium: this script unpacks the pinned release,
 # copies the finite in-tree driver sources from this repository, applies the
-# registration patch, and runs a cold meson + ninja build. Everything happens
-# under $WORKDIR; nothing outside it is written.
+# registration and selector patches, and runs a cold meson + ninja build.
+# Everything happens under $WORKDIR; nothing outside it is written.
+#
+# After the build it additionally stages the no-environment-variable selector
+# pair under $WORKDIR/selector-05: the same libgallium and libEGL images with
+# private SONAMEs, a $ORIGIN dependency and a glvnd vendor file. The normal
+# build artefacts are left byte-identical.
 #
 # Usage: mesa/build.sh [--clean] [--jobs N]
 #   WORKDIR          build root                       (default /mega/tmp/sm750/mesa-gallium)
@@ -75,6 +80,7 @@ cp "$REPO"/mesa/driver/sm750/* "$SRC/src/gallium/drivers/sm750/"
 cp "$REPO"/mesa/winsys/sm750/drm/* "$SRC/src/gallium/winsys/sm750/drm/"
 
 (cd "$SRC" && patch -p1 --forward --batch <"$REPO"/mesa/patches/0001-sm750-gallium.patch)
+(cd "$SRC" && patch -p1 --forward --batch <"$REPO"/mesa/patches/0002-no-env-selector.patch)
 
 # loader_dri3_helper.c needs xshmfence, whose devel package is not installed.
 PKG_CONFIG_PATH=${PKG_CONFIG_PATH:-}
@@ -141,6 +147,33 @@ LIB=$BUILD/src/gallium/targets/dri/libgallium-$VERSION.so
 [ -f "$LIB" ] || { echo "build.sh: $LIB was not produced" >&2; exit 2; }
 sha=$(sha256sum "$LIB" | cut -d' ' -f1)
 echo "build.sh: libgallium $sha $(stat -c %s "$LIB") bytes in ${elapsed}s"
+
+# Selector pair: private SONAMEs so glvnd can load both gallium images in one
+# process, a $ORIGIN dependency so the pair is relocatable, and a vendor file
+# that sorts before 50_mesa.json.
+EGL=$BUILD/src/egl/libEGL_mesa.so.0.0.0
+[ -f "$EGL" ] || { echo "build.sh: $EGL was not produced" >&2; exit 2; }
+SEL=$WORKDIR/selector-05
+GALLIUM_SEL=libgallium-sm750hdmifb-$VERSION.so
+EGL_SEL=libEGL_sm750hdmifb.so.0
+rm -rf "$SEL"
+mkdir -p "$SEL/lib"
+cp "$LIB" "$SEL/lib/$GALLIUM_SEL"
+cp "$EGL" "$SEL/lib/$EGL_SEL"
+patchelf --set-soname "$GALLIUM_SEL" "$SEL/lib/$GALLIUM_SEL"
+patchelf --set-soname "$EGL_SEL" \
+    --replace-needed "libgallium-$VERSION.so" "$GALLIUM_SEL" \
+    --set-rpath '$ORIGIN' "$SEL/lib/$EGL_SEL"
+cat >"$SEL/05_sm750hdmifb-mesa.json" <<EOF
+{
+    "file_format_version" : "1.0.0",
+    "ICD" : {
+        "library_path" : "$SEL/lib/$EGL_SEL"
+    }
+}
+EOF
+( cd "$SEL" && sha256sum lib/* 05_sm750hdmifb-mesa.json >SHA256SUMS )
+echo "build.sh: selector $SEL ($(cut -d' ' -f1 "$SEL/SHA256SUMS" | tr '\n' ' '))"
 if [ "$elapsed" -gt 1200 ]; then
     echo "build.sh: build took ${elapsed}s, over the 1200s budget" >&2
     exit 3

@@ -75,8 +75,8 @@ class drmVersion(ctypes.Structure):
     ]
 
 
-def load_egl_gl_gbm():
-    egl = ctypes.CDLL("libEGL.so.1")
+def load_egl_gl_gbm(egl_path=None):
+    egl = ctypes.CDLL(egl_path or "libEGL.so.1")
     gl = ctypes.CDLL("libGL.so.1")
     gbm = ctypes.CDLL("libgbm.so.1")
 

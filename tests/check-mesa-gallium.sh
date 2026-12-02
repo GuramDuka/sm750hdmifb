@@ -225,4 +225,72 @@ grep -q "^FORCED_FAILURE: import with fd -1 rejected" "$flog" || {
 }
 echo "PASS: forced-failure import probe exits non-zero"
 
+# The no-environment selector pair: distinct SONAMEs, private DT_NEEDED,
+# $ORIGIN resolution, and a private vendor that glvnd loads with no variables.
+SEL=$WORKDIR/selector-05
+PEGL=$SEL/lib/libEGL_sm750hdmifb.so.0
+PGAL=$SEL/lib/libgallium-sm750hdmifb-25.3.6.so
+PJSON=$SEL/05_sm750hdmifb-mesa.json
+for f in "$PEGL" "$PGAL" "$PJSON"; do
+    [ -f "$f" ] || fail "missing selector artefact $f (build mesa/build.sh)"
+done
+readelf -d "$PEGL" | grep -q "SONAME.*libEGL_sm750hdmifb.so.0" ||
+    fail "private EGL lacks its distinct SONAME"
+readelf -d "$PEGL" | grep -q "NEEDED.*libgallium-sm750hdmifb-25.3.6.so" ||
+    fail "private EGL does not name the private gallium SONAME"
+readelf -d "$PEGL" | grep -q "RUNPATH.*\$ORIGIN" ||
+    fail "private EGL lacks the \$ORIGIN runpath"
+readelf -d "$PGAL" | grep -q "SONAME.*libgallium-sm750hdmifb-25.3.6.so" ||
+    fail "private gallium lacks its distinct SONAME"
+readelf -d "$PGAL" | grep -q "NEEDED.*libgallium-25.3.6.so" &&
+    fail "private gallium still depends on the Fedora SONAME"
+python3 - "$PJSON" "$PEGL" <<'EOF' || fail "private vendor json is wrong"
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="ascii"))
+lib = doc["ICD"]["library_path"]
+if lib != sys.argv[2]:
+    raise SystemExit("library_path %r != %r" % (lib, sys.argv[2]))
+EOF
+grep -q "sm750hdmidrm" <(strings "$PGAL") ||
+    fail "private gallium does not carry the sm750hdmidrm descriptor"
+echo "PASS: selector pair SONAMEs, DT_NEEDED, runpath and json"
+
+stage=$(mktemp -d "${TMPDIR}/check-vendor.XXXXXX") || fail "cannot stage a vendor dir"
+trap 'rm -rf "$stage"' EXIT
+for f in /usr/share/glvnd/egl_vendor.d/*.json; do
+    [ -f "$f" ] && cp "$f" "$stage/"
+done
+cp "$PJSON" "$stage/"
+nselog=$WORKDIR/probe-no-env-selector.log
+if ! unshare -r -m sh -c "mount --bind '$stage' /usr/share/glvnd/egl_vendor.d && \
+        env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 python3 \
+        '$P/platform-display.py' --card '$CARD'" >"$nselog" 2>&1; then
+    cat "$nselog" >&2
+    fail "no-env selector probe failed (log $nselog)"
+fi
+grep -q "^DISPLAY: created" "$nselog" ||
+    { cat "$nselog" >&2; fail "no-env selector did not create a display"; }
+grep -q "^LIBGALLIUM: $SEL/lib/libgallium-sm750hdmifb-25.3.6.so" "$nselog" ||
+    { cat "$nselog" >&2; fail "glvnd did not load the private vendor from the staged dir"; }
+grep -q "^EGL_CONTEXT:" "$nselog" || fail "no-env selector did not make a context current"
+grep -q "^GL_ERROR: 0" "$nselog" || fail "no-env selector saw a GL error"
+echo "PASS: glvnd selects the private vendor with no environment variable"
+
+twolog=$WORKDIR/probe-no-env-two-image.log
+if ! unshare -r -m sh -c "mount --bind '$stage' /usr/share/glvnd/egl_vendor.d && \
+        env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 python3 \
+        '$P/two-image.py' --card '$CARD'" >"$twolog" 2>&1; then
+    cat "$twolog" >&2
+    fail "no-env two-image probe failed (log $twolog)"
+fi
+for pat in "^READBACK: PASS" "^SCREEN_IS_PRIVATE: " "^VM_RSS_DELTA_KB: " \
+           "^LIBGALLIUM: $SEL/lib/libgallium-sm750hdmifb-25.3.6.so" \
+           "^LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so"; do
+    grep -q "$pat" "$twolog" || {
+        cat "$twolog" >&2
+        fail "no-env two-image log lacks $pat"
+    }
+done
+echo "PASS: both gallium images in one process, frame read back by fd"
+
 echo "RESULT: PASS"

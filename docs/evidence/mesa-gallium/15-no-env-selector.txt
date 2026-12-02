@@ -1,0 +1,277 @@
+T5 no-environment-variable selector proof
+host: 7.3.5-100.fc43.x86_64
+private pair: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libEGL_sm750hdmifb.so.0 / /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so
+glvnd vendor dirs: /etc/glvnd/egl_vendor.d (empty on this host), /usr/share/glvnd/egl_vendor.d
+
+== criterion 1: scratch vendor dir, sha256, clean env ==
+SHA256 9e6f14afaa7523370ad96e6675d3357441ee3985e60405cb3e0ced30b2ddaf76 10_nvidia.json
+SHA256 cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369 50_mesa.json
+SHA256 f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797 05_sm750hdmifb-mesa.json
+private EGL     ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
+private gallium ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+ENV_CLEAN: yes (2 variables)
+
+== arm: no-env card0, 05 + host vendors ==
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: 0x555555950a40
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== arm: no-env card0, 05 only ==
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: 0x555555879780
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== arm: no-env card0, host vendors only (control) ==
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: 0x555555965b80
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== arm: order control, 60_ private json ==
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: 0x5555559674b0
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== arm: decline, /dev/dri/card1 (nvidia), 05 first ==
+CARD: /dev/dri/card1
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x1b81
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: 
+EGL_CONTEXT: 0x55555593c551
+GL_RENDERER: NVIDIA GeForce GTX 1070/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+EXIT: 0
+
+== arm: decline, /dev/dri/card2 (nvidia), 05 first ==
+CARD: /dev/dri/card2
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x15f8
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: 
+EGL_CONTEXT: 0x55555593c551
+GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+EXIT: 0
+
+== arm: decline, /dev/dri/card3 (nvidia), 05 first ==
+CARD: /dev/dri/card3
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x15f8
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: 
+EGL_CONTEXT: 0x55555593c551
+GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+EXIT: 0
+
+== arm: forced screen failure on card0 ==
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: 0x555555950a70
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== arm: shared-SONAME control on card0 ==
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: 0x55555594e2b0
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== arm: two images + fd readback on card0 ==
+GBM_BACKEND: drm
+VM_RSS_BEFORE_KB: 21184
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_CONTEXT: current (surfaceless)
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+SCREEN: the display above owns the gbm device
+GBM_BO: 64x64 ARGB8888 stride=256
+GBM_BO_FD: 12 dup=13
+READBACK: PASS (6 samples)
+SCREEN_IS_PRIVATE: no
+VM_RSS_AFTER_KB: 131596
+VM_RSS_DELTA_KB: 110412
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+RESULT: PASS
+GL_ERROR: 0
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+EXIT: 0
+
+== wrong-binding counts (LD_DEBUG=bindings, 21918 lines) ==
+COUNT dri_gbm -> private gallium: 0
+COUNT private EGL -> private gallium: 11
+COUNT private EGL -> stock gallium: 0
+COUNT stock vendor EGL -> private gallium: 0
+LOG: /mega/tmp/sm750/t5test/selector-run/lddebug.out
+
+== criterion 4: pair structure ==
+STRUCT private EGL SONAME yes: libEGL_sm750hdmifb.so.0
+STRUCT private EGL NEEDED yes: libgallium-sm750hdmifb-25.3.6.so
+STRUCT private EGL RUNPATH yes: $ORIGIN
+STRUCT private gallium SONAME yes: libgallium-sm750hdmifb-25.3.6.so
+STRUCT private EGL needs Fedora gallium: no
+
+== criterion 8: identifying stderr line ==
+LINE 'sm750hdmidrm: SM750 screen created' occurrences in no-env card0 arms: 0
+
+== criterion 9: determinism and tree hygiene ==
+DETERMINISM lib/libEGL_sm750hdmifb.so.0: identical
+DETERMINISM lib/libgallium-sm750hdmifb-25.3.6.so: identical
+DETERMINISM 05_sm750hdmifb-mesa.json: identical
+ASCII_TREE: yes
+
+== T5 acceptance criteria ==
+CRITERION 1: PASS - private vendor staged and selected under env -i
+CRITERION 2: FAIL - EGL_MESA_query_driver reports sm750hdmidrm on card0
+CRITERION 3: FAIL - same verdict with the private json sorted after 50_
+CRITERION 4: PASS - distinct SONAMEs, private DT_NEEDED, $ORIGIN
+CRITERION 5: PASS - decline on foreign DRM devices, forced screen failure
+CRITERION 6: FAIL - shared-SONAME control reverts from sm750hdmidrm to kms_swrast
+CRITERION 7: FAIL - both images, fd frame through the private screen, no wrong binding
+CRITERION 8: FAIL - one sm750hdmidrm line per process at screen creation
+CRITERION 9: PASS - two builds identical, ASCII tree
+
+VERDICT: NO-GO
+NO-GO reason: the DRI driver and screen are chosen by the system
+libgbm -> /usr/lib64/gbm/dri_gbm.so -> Fedora libgallium before the
+private EGL vendor runs, so the private screen is never created and
+card0 reports kms_swrast with no environment variable. The shipped
+design cannot satisfy criteria 2, 3, 6, 7 and 8 in this configuration.
+Criterion 6's control arm does revert to kms_swrast, but the baseline is
+already kms_swrast, so the control cannot discriminate and the
+criterion cannot be satisfied as written.
+Fallbacks named by the plan: a private gbm backend, or route 3
+(replace/overlay Fedora's libgallium and libEGL; rejected because it
+replaces a Fedora file, fights dnf ownership and breaks on a Mesa
+soname bump).
+

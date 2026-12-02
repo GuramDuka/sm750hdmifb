@@ -10,6 +10,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #include "sm750_public.h"
 
@@ -29,6 +30,7 @@ struct sm750_screen {
 
 static simple_mtx_t screens_lock = SIMPLE_MTX_INITIALIZER;
 static struct sm750_screen *screens;
+static bool screen_announced;
 
 static void
 sm750_screen_destroy(struct pipe_screen *screen)
@@ -86,6 +88,10 @@ sm750_screen_create(int fd, const struct pipe_screen_config *config)
    entry->inner_destroy = screen->destroy;
 
    simple_mtx_lock(&screens_lock);
+   if (!screen_announced) {
+      fprintf(stderr, "sm750hdmidrm: SM750 screen created\n");
+      screen_announced = true;
+   }
    entry->next = screens;
    screens = entry;
    simple_mtx_unlock(&screens_lock);
