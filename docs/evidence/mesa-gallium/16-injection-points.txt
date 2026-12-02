@@ -1,0 +1,273 @@
+16-injection-points.txt
+
+Evidence 16 - remaining injection points for the private SM750 Mesa stack
+Date:      2026-12-02 (UTC)
+Actor:     research session, deep mode, read-only
+Repo:      /home/coder/sm750hdmifb, HEAD 95d9381, work tree clean at start
+Scope:     question of the parent session in plan 20261202-sm750-mesa-gallium
+           No host file was created, moved or modified by this measurement; all
+           scratch output is under /mega/tmp/sm750/gallium-inject/.
+
+0. Question and acceptance criteria
+
+Which injection points remain for the private stack (libEGL + libgallium with
+the SM750 screen descriptor, built by mesa/build.sh with patches 0001 and
+0002) that keep Fedora's own files byte-identical? A route counts as viable
+only if all four hold:
+
+  C1  the stock KWin 6.7.6 binaries are used unmodified;
+  C2  no environment variable is needed (neither in the owner's session nor in
+      a systemd unit);
+  C3  every file owned by a Fedora package is byte-identical afterwards;
+  C4  the SM750 screen is selected before the first buffer is allocated, and
+      EGL_MESA_query_driver reports sm750hdmidrm.
+
+1. Measured ground truth carried into this evidence
+
+- /dev/dri/card0 is 126f:0750 under sm750hdmidrm, no render node; the kernel
+  exposes plane 39 as DRM_PLANE_TYPE_CURSOR, AR24, no IN_FORMATS (modetest -M
+  sm750hdmidrm -p; src/sm750_drm.c:5736-5741 registers it when
+  sdev->hardware_cursor is set).
+- Fedora Mesa 25.3.6. /usr/lib64/libgbm.so.1 is the backend loader: NEEDED
+  libdrm, libexpat, libm, libc only; strings "GBM_BACKEND", "GBM_BACKENDS_PATH",
+  "/usr/lib64/gbm", "%.*s/%s%s.so". /usr/lib64/gbm/dri_gbm.so NEEDs
+  libgallium-25.3.6.so and builds the DRI screen inside gbm_create_device.
+- With no environment variable the kernel name is unknown to
+  loader_get_driver_for_fd, so dri_screen_create falls through to kms_swrast
+  (src/loader/loader.c:762-788, src/gbm/backends/dri/gbm_dri.c:1229-1248).
+  This is why evidence 15 is NO-GO (criteria 2,3,6,7,8 FAIL,
+  docs/evidence/mesa-gallium/15-no-env-selector.txt).
+- LD_PRELOAD of a libgallium carrying SONAME libgallium-25.3.6.so selects
+  sm750hdmidrm. Distinct SONAMEs reach the private EGL vendor, but the gbm
+  device it is handed already has the Fedora kms_swrast screen.
+- tools/mesa-gallium/probe/two-image.py faults at platform_drm.c:51-52:
+  `struct dri2_egl_surface *dri2_surf = surf->dri_private;` is NULL for a
+  gbm_surface the application created with gbm_surface_create (gbm_dri.c:
+  1101-1160 never sets it).
+
+2. Route table
+
+| # | Route | Mechanism | Works, stock KWin, no env | Fedora files | Status | Blocking file:line |
+|---|-------|-----------|---------------------------|--------------|--------|--------------------|
+| R1 | glvnd vendor json only | glvnd loads the private libEGL; patch 0002 declines non-sm750 devices | no | none (one new json) | measured NO-GO | platform_drm.c:663,672-675; gbm_dri.c:1229-1248 |
+| R2 | kernel-name gbm backend | stock libgbm dlopens /usr/lib64/gbm/sm750hdmidrm_gbm.so by DRM name; that backend creates the SM750 screen inside the gbm device | yes (inferred) | none (one new file) | inferred, untested | backend.c:148-163,97-128; gbm_backend_abi.h:75; gbm_driint.h |
+| R3 | kernel-name DRI driver | dri_gbm.so asks loader_get_driver_for_fd; a sm750hdmidrm entry resolves /usr/lib64/dri/sm750hdmidrm_dri.so | yes (inferred) | none (one new file) | inferred, untested | loader.c:762-788,826-838,849-879; gbm_dri.c:289 |
+| R4 | private EGL over Fedora's gbm device | own screen from gbm_device_get_fd, public gbm_bo_* import, own surface bookkeeping | yes (inferred) | none (new json + private libs) | inferred, needs Mesa patch | platform_drm.c:51-52,248-300,337-341,663,672-675,684-686; egl_dri2.c:750 |
+| R5 | replace /usr/lib64/libgallium-25.3.6.so | drop-in file or Obsoletes/Provides | until the next Mesa update | file replaced | rejected, documented | docs/PACKAGING-RPM.md:688; spec:44-45,76-78 |
+| R6 | soname shadow of libgbm.so.1 | /etc/ld.so.conf.d entry + private /usr/local/lib64/libgbm.so.1, ldconfig | yes | none (two new files) | inferred, untested | ld.so cache is global; affects every libgbm consumer |
+| R7 | /etc/ld.so.preload | preload a private libgbm/gallium into every process | yes | none (one new file) | inferred, heavy | absent today; preloads into all processes |
+| R8 | KWin cursor-plane patch | map the Cursor plane to CursorOnly so the driver programs the hardware cursor | yes (needs a KWin build) | kwin binary rebuilt unless upstream | source read, effect inferred | drm_layer.cpp:41-46 (v6.7.6) |
+| R9 | session environment | KWIN_DRM_DEVICES in /etc/environment, plasmalogin override.conf, LD_PRELOAD/GBM_BACKEND | stock KWin, but env required | none (owner config) | excluded by C2 | drm_backend.cpp:77 |
+
+3. Sub-questions
+
+3.1 Linkage (Q1)
+
+/usr/bin/kwin_wayland has no NEEDED entry for libgbm.so.1 or libEGL.so.1.
+/usr/lib64/libkwin.so.6.7.6 (SONAME libkwin.so.6) NEEDs libgbm.so.1 and
+libepoxy.so.0 directly. Its imported gbm symbols are gbm_create_device,
+gbm_device_get_fd, gbm_device_destroy, gbm_bo_create, gbm_bo_create_with_modifiers,
+gbm_bo_destroy, gbm_bo_map, gbm_bo_unmap, gbm_bo_get_fd_for_plane,
+gbm_bo_get_stride_for_plane, gbm_bo_get_offset,
+gbm_bo_get_modifier, gbm_format_get_name. EGL is reached only through
+epoxy wrappers (epoxy_eglGetPlatformDisplayEXT, epoxy_eglInitialize,
+epoxy_eglCreateContext, epoxy_eglQueryString, epoxy_eglQueryDeviceStringEXT,
+epoxy_eglQueryDisplayAttribEXT, epoxy_eglCreateImage, ...).
+
+libepoxy.so.0 has only libc as NEEDED and dlopens the bare strings
+"libEGL.so.1", "libGL.so.1", "libGLESv1_CM.so.1", "libGLESv2.so.2".
+libkwin's only "libgbm.so.1" string is its NEEDED soname; /usr/bin/kwin_wayland
+contains neither string. So KWin does not dlopen either library by name: the
+gbm binding is a direct NEEDED resolved by ld.so once at process start, and the
+EGL binding is epoxy's dlopen of the bare soname. libQt6Gui.so.6 also NEEDs
+libEGL.so.1. Neither libkwin nor kwin_wayland has RPATH/RUNPATH (readelf -d).
+
+3.2 Screen takeover (Q2)
+
+A private EGL cannot take over a gbm device created by Fedora's libgbm without
+being patched, and the blocker is threefold:
+
+- screen alias: platform_drm.c:663 `dri2_dpy->gbm_dri = gbm_dri_device(gbm);`
+  and :672-675 copy driver_name, dri_screen_render_gpu and driver_configs
+  straight out of the Fedora-built gbm device. dri2_create_screen
+  (egl_dri2.c:750, driCreateNewScreen3 at :780, own_dri_screen=true) exists but
+  platform_drm never calls it.
+- buffer allocation: get_back_bo (platform_drm.c:248-300) calls
+  gbm_bo_create_with_modifiers2 / gbm_bo_create on
+  `&dri2_dpy->gbm_dri->base`, i.e. Fedora's device, so the buffer belongs to
+  Fedora's dri_gbm.
+- buffer identity: dri2_drm_image_get_buffers (platform_drm.c:337-341) returns
+  `gbm_dri_bo(bo)->image`, a pointer into Fedora's struct gbm_dri_bo; that
+  struct and gbm_dri_device/gbm_dri_surface are plain casts declared in
+  src/gbm/backends/dri/gbm_driint.h.
+
+The dri_private contract (platform_drm.c:51-52, also :69-90) is satisfiable
+without replacing Fedora's libgbm: our EGL can keep its own map from
+gbm_surface to its dri2_egl_surface instead of reading surf->dri_private, and
+it can allocate with the public gbm_bo_create on the passed device and import
+the result through public accessors - gbm_bo_get_fd_for_plane (gbm.c:387),
+gbm_bo_get_stride_for_plane, gbm_bo_get_offset, gbm_bo_get_modifier
+(gbm.c:406), gbm_bo_map (gbm.c:625) - then resource_create_from_fd on its own
+screen. Overwriting the device's v0 vtbl from our EGL is possible (the table is
+writable: platform_drm.c:684-686 already replaces surface_lock_front_buffer,
+surface_release_buffer and surface_has_free_buffers) but it would also capture
+KWin's cursor BOs and require matching struct layouts; the public-accessor
+rewrite avoids that. Remaining requirement: the SM750 screen must accept the
+XR24/AR24 buffers Fedora's gbm allocates, i.e. dmabuf import in the SM750
+winsys must work for those formats (import/export evidence:
+docs/evidence/mesa-gallium/08-dmabuf-import.txt, 09-dmabuf-export.txt).
+Note the two-image.py fault is an application-surface case; for EGL window
+surfaces dri_private is set at platform_drm.c:173-174 and KWin's path does not
+dereference NULL.
+
+3.3 Private gbm backend (Q3)
+
+libgbm has no glvnd analogue; its only indirection is the backend loader.
+src/gbm/main/backend.c:148-163: GBM_BACKEND first, else drmGetVersion(fd) and
+load_backend_by_name(v->name, fd, false), else "dri". load_backend_by_name
+(:97-128) opens "<name>_gbm" (suffix at :49) in DEFAULT_BACKENDS_PATH
+("/usr/lib64/gbm", backend.c:52-55 and the installed string), dlsyms the
+backend entry point, calls create_device(fd, abi_ver) and checks
+v0.backend_version. So a private /usr/lib64/gbm/sm750hdmidrm_gbm.so is selected
+by kernel name with no environment variable, and NVIDIA already uses exactly
+this mechanism on this host: /usr/lib64/gbm/nvidia-drm_gbm.so ->
+../libnvidia-allocator.so.580.196.07 (directory owned by
+nvidia-driver-libs-580.196.07-1.fc42). The backend must implement
+GBM_BACKEND_ABI_VERSION 1 (src/gbm/main/gbm_backend_abi.h:75) and the
+gbm_device_v0 surface/bo table; the SM750 screen is then created inside the
+device (gbm_dri.c:1229-1248 path, with our descriptor in our libgallium), so
+Fedora's libEGL_mesa, which casts the device to gbm_dri_device, finds an SM750
+screen. Substituting the whole libgbm.so.1 (soname is fixed) needs a global
+loader mechanism: /etc/ld.so.conf.d plus ldconfig, /etc/ld.so.preload, or
+LD_LIBRARY_PATH/LD_AUDIT, the last two being environment variables. RPATH is
+not available (no RPATH/RUNPATH in kwin_wayland, libkwin, libgbm). systemd
+Environment= is also a session environment, so it fails C2.
+
+3.4 Cost of replacing Fedora's libgallium (Q4, enumerated, not recommended)
+
+What is pinned today: packaging/sm750hdmifb-mesa.spec:44-45 pins the two
+prebuilt library sha256 values (libgallium dc72cc91..., libEGL 0ef9cfbd...);
+:76-78 pins Requires mesa-libEGL, mesa-dri-drivers and mesa-libgbm to
+%{version}-3.fc43; docs/PACKAGING-RPM.md:688 (section 11) records the
+rebuild-per-Mesa-update policy D2 and tests/check-mesa-rpm.sh enforces the
+exact pins. The package deliberately ships under /usr/lib64/sm750hdmifb-mesa
+and touches no Fedora-owned file (spec:12-20).
+
+Failure modes if the project instead shipped /usr/lib64/libgallium-25.3.6.so:
+
+1. The soname contains the version. A Fedora update to 25.3.7 installs
+   libgallium-25.3.7.so; our file stays as an orphan while every consumer
+   loads the new soname, so the SM750 screen silently disappears (kms_swrast
+   again) until a rebuild.
+2. The path is owned by mesa-dri-drivers-25.3.6-3.fc43. rpm refuses a second
+   owner without --replacefiles; with it the database holds two owners, rpm -V
+   reports the modified file, and a dnf upgrade restores Fedora's bytes.
+3. The loader checks the driver's version string against its own
+   MESA_INTERFACE_VERSION_STRING (loader.c:826-838, PACKAGE_VERSION plus
+   MESA_GIT_SHA1, mesa_interface.h:951) and logs "libgallium not from this
+   Mesa build". A partial update (new libgbm/EGL with our old gallium) fails at
+   load.
+4. Every Mesa consumer (dri_gbm.so, the _dri.so shims, libEGL_mesa, Vulkan)
+   is linked to that SONAME, so the replacement must cover the whole set or
+   leave a mixed, unsupported combination; a defect in our image becomes a
+   system-wide GL defect.
+5. The Requires pins hold Mesa at 25.3.6-3.fc43; dnf either keeps an old Mesa
+   (blocking security updates) or removes our package (no Obsoletes today),
+   and rollback means reinstalling mesa-dri-drivers.
+6. Any integrity check (rpm -Va, packagekit, ostree-style verification) flags
+   the host even while the screen works.
+
+3.5 KWin cursor path (Q5)
+
+KWin 6.7.6, src/backends/drm/drm_layer.cpp (tag v6.7.6, 160 lines fetched to
+/mega/tmp/sm750/gallium-inject/drm_layer.cpp): planeToLayerType() at :34-49,
+Cursor case at :41-46:
+
+    case DrmPlane::TypeIndex::Cursor:
+        if (!plane || plane->gpu()->drmDevice()->isVirtualMachine()) {
+            return OutputLayerType::CursorOnly;
+        } else {
+            return OutputLayerType::EfficientOverlay;
+        }
+
+A one-line patch at :41-46 replaces the condition with an unconditional
+CursorOnly for the Cursor plane (or extends it with the sm750hdmidrm kernel
+name). KWin then treats plane 39 as a cursor-only layer and the driver's
+sm750_cursor_atomic_check (src/sm750_drm.c:3526) accepts it; the enable path
+writes SM750_DRM_HWC_ADDRESS with the cursor offset (src/sm750_drm.c:
+3665-3667, register 0x0800F0 in src/ddk750_reg.h:852-855). That the register
+has never been written is measured: PANEL_HWC_ADDRESS is 0x00000000 in every
+recorded run, e.g. docs/evidence/packaging/14-armB2-cursor-sweep.txt and
+plan.yaml:133; the effect of the patch itself is inferred, not measured.
+Release line: the 6.7 stable branch as of v6.7.6; the patch would ship in the
+next 6.7.x point release if backported, otherwise in 6.8. It requires a KWin
+rebuild, so it does not keep Fedora's kwin binary byte-identical unless it
+lands upstream first.
+
+KWIN_DRM_DEVICES is stock KWin code: src/backends/drm/drm_backend.cpp:77
+`m_explicitGpus = GpuManager::splitPathList(qEnvironmentVariable("KWIN_DRM_DEVICES"))`
+(with :169 noting the device seat is ignored when the variable is set). It is
+stock machinery, but it is read from the owner's session environment
+(/etc/environment, or /etc/systemd/system/plasmalogin.service.d/override.conf,
+275 bytes, 2026-11-17), so it fails C2 and is not a library injection point.
+It also only chooses the card, not the Mesa driver.
+
+3.6 Host inventory, things not tried (Q6)
+
+- /etc/ld.so.preload does not exist. Creating it is a new file and a global
+  no-env hook, but it preloads into every process on the host.
+- /etc/ld.so.conf.d holds 000_cuda, 988_cuda-12, dyninst-x86_64, fdk-aac-lib64,
+  ffmpeg-lib64, gds-12-2/6/8, libiscsi-x86_64, llvm20-x86_64,
+  pipewire-jack, postgresql-pgdg-libs. No sm750 entry. /etc/ld.so.conf only
+  includes ld.so.conf.d/*.conf.
+- /usr/local/lib64 is not in the ldconfig search path (ldconfig -p output) and
+  contains only bpf/ (empty); a libgbm.so.1 dropped there is not found.
+- glvnd consults only /etc/glvnd/egl_vendor.d (empty) and
+  /usr/share/glvnd/egl_vendor.d (10_nvidia.json 107 B, 50_mesa.json 105 B),
+  plus the __EGL_VENDOR_LIBRARY_DIRS/FILENAMES variables. It never consults
+  /usr/local. No sm750 vendor json is currently staged.
+- /usr/lib64/dri has no sm750 file; /usr/lib64/gbm has no sm750 file. Both
+  directories already take vendor files (libdril_dri.so shims; NVIDIA's
+  nvidia-drm_gbm.so), so new filenames there are the natural carriers.
+- /etc/drirc does not exist (rpm -qf: no file). Mesa's loader has USE_DRICONF
+  compiled in (src/loader/loader.c:61,327,476,777), so a new /etc/drirc with a
+  per-application driver entry could select "sm750hdmidrm" without an
+  environment variable, but it is only a selector: it needs the
+  sm750hdmidrm _dri.so (R3) and creates nothing by itself.
+- /dev/dri has card0 (SM750) and card1-3 (other GPUs) with renderD128-131;
+  KWIN_DRM_DEVICES in /etc/environment currently picks the SM750 card for the
+  owner's session.
+
+4. Assessment
+
+Only one route has been measured, and it is the one that fails: an EGL-only
+vendor json (R1) cannot work because Fedora's dri_gbm.so creates the DRI screen
+inside gbm_create_device, before any EGL vendor runs, and the unknown kernel
+name resolves to kms_swrast (loader.c:762-788, gbm_dri.c:1229-1248). Every
+remaining no-env candidate therefore has to act at gbm_create_device or below:
+a kernel-name gbm backend (R2), a kernel-name DRI driver (R3), or a global
+loader shadow of libgbm.so.1 (R6/R7). R2 and R3 are the only ones that keep
+every Fedora-owned byte untouched and add only new filenames in directories
+that already carry vendor files, and both rely on dispatch code that Fedora's
+own 25.3.6 libgbm already contains and that the NVIDIA driver already exercises
+on this host (backend.c:148-163, nvidia-drm_gbm.so). R3 is the smaller
+artifact: one new file in /usr/lib64/dri plus the SM750 gallium image, with the
+loader's exact version_string equality (loader.c:826-838) and the
+__driDriverGetExtensions_sm750hdmidrm export as its two risks. R2 needs a
+second .so implementing GBM_BACKEND_ABI_VERSION 1 and the gbm_dri_device
+layout that Fedora's libEGL_mesa casts, which is a larger surface but removes
+the version-string coupling. Neither has been run; both are inferred.
+
+The routes with larger, named costs are the fallbacks. R4 patches our own
+libEGL so it builds its own screen and imports Fedora's buffers through the
+public gbm_bo_* accessors instead of gbm_dri_bo->image; it avoids touching
+Fedora's libgbm and still needs a glvnd json plus two gallium images in one
+process. R5 replaces a version-named Fedora file and breaks on the next Mesa
+update through the soname, the rpm ownership and the loader version check,
+while the spec pins (spec:44-45, :76-78) turn every update into a rebuild.
+R6/R7 shadow libgbm for every process, including the NVIDIA session, and R7
+preloads into unrelated processes as well. R8 is orthogonal to driver
+selection: it can make the SM750 hardware cursor plane program, but it needs a
+KWin rebuild or an upstream release. No route in this evidence is measured to
+work with stock KWin and no environment variable; R1 remains the only measured
+answer, and it is NO-GO.
