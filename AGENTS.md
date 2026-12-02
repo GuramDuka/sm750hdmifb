@@ -56,36 +56,36 @@ Repository: Linux DRM/KMS driver for the Silicon Motion SM750 (module
 
 ## Session and context budget
 
-The window is fixed, the transcript only grows: compression rebuilds each
-request from a sent view plus summaries, so per-request input stays flat while
-the stored transcript grows, and a transcript larger than the window cannot be
-sent at all. Sessions end by rotation, never by compression.
+The window is fixed and the transcript only grows; compression re-sends a sent
+view, so input stays flat. Sessions end by rotation, never by compression.
 
-- Report `acp_status` before any task and after every 200 KB of tool output,
-  saying both figures as "limit X, stored Y, Z percent". The sent figure is the
-  last request; the stored figure (the `Context` line, "includes compressed
-  originals") is what a raw fallback would send, and only that one is a budget.
+- Report `acp_status` before any task and after every 200 KB of tool output as
+  "limit X, stored Y, Z percent": the sent figure is the last request, the
+  stored figure (`Context`, "includes compressed originals") is the budget.
 - Compact at 40 percent of the limit: `compress` explicit `mNNNNN-mNNNNN`
   ranges, confirm the `Blocks:` total grew, re-issue a failed call at once.
 - Rotate at 60 percent of the stored figure and before any turn above 20
-  percent of the limit: rewrite `/mega/tmp/sm750/ROTATION.md` with pids or task
-  ids, the last commit and `git status --short`, the next step and the files
-  touched; commit, push, then open a fresh session reading that file first.
-  Never append to it; `docs/LOGBOOK.md` stays the append-only record.
+  percent of the limit: rewrite `/mega/tmp/sm750/ROTATION.md` with pids, last
+  commit, `git status --short`, next step and files; commit, push, open a fresh
+  session reading it first. Never append to it; `docs/LOGBOOK.md` is the record.
 - Stop at 75 percent even mid-task: write the artifact, tell the user, start
-  nothing new. `142k / 200k` was 71 percent.
-- Rotate at the end of a work arm and after one working day in the session when
-  `acp_status` prints no limit or `unknown`.
+  nothing new (`142k / 200k` was 71 percent). Rotate at the end of a work arm
+  and after one working day when `acp_status` prints no limit or `unknown`.
 - Delegate one session per task, a fresh one per round; prompt with files,
   criteria and output paths, never a transcript or this summary; reply: verdict
   lines only, under 4 KB, in `/mega/tmp/sm750/<work-item>/`. A child that died on
   a proxy or window error restarts from its files, not in place: no usage report,
   so no limit and no ledger; a dead child shows the parent error and the parent pays.
-- Send tool output above 200 KB to `/mega/tmp/sm750/<work-item>/` and read it
-  back with `head -c 4000` or `grep -n`; read any file above 200 KB after
-  `wc -l` and `grep -n`. That directory belongs to the work item that made it.
-- Never open a `session-*.json` export (41591062, 59423079, 70773307 bytes
-  here); digest with `jq` counts only.
+- Never wait on a delegated session: no sleep, no poll, no timed status check;
+  each poll re-sends the history for one line. Start it, say in one line what
+  runs, then do other work or end the turn.
+- Handle an error in the turn it lands, never queued: read the exact line, log
+  it verbatim, classify it, then fix and re-issue, restart from files or
+  escalate now. A proxy or window death is not transient, so `retry shortly`
+  is not an action, and an error is never a status line.
+- Send output above 200 KB to `/mega/tmp/sm750/<work-item>/`, read it back
+  with `head -c 4000`; files above 200 KB after `wc -l`. It is that item's dir.
+- Never open a `session-*.json` export (59423079 bytes); `jq` counts only.
 - Keep one turn of prose under 2 percent of the limit, off the `Text` figure;
   reasoning is stored and re-sent every turn.
 - Recover in order, bounded at each step: the artifact, `git log --oneline -5`,

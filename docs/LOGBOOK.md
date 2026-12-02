@@ -6826,3 +6826,11 @@ with this retraction in hand.
 - Files: `docs/evidence/packaging/07-check-rpm-dkms.log`, `docs/evidence/packaging/08-audit-release.log`, `docs/evidence/packaging/08-audit-release-report.txt`, `docs/LOGBOOK.md`.
 - Outcome: evidence committed at 0.6.20 and pushed; wave-3 findings 1-7 closed. No root action, no install, no card1, plasmalogin, VT or seat state touched.
 
+
+## 2026-12-02T12:27:58Z AGENTS.md session-budget rules (gem-documentation-writer subagent)
+
+- Added two bullets after the delegated-session bullet, grouped as one block: AGENTS.md:79-81 "Never wait on a delegated session: no sleep, no poll, no timed status check; each poll re-sends the history for one line. Start it, say in one line what runs, then do other work or end the turn." and AGENTS.md:82-85 "Handle an error in the turn it lands, never queued: read the exact line, log it verbatim, classify it, then fix and re-issue, restart from files or escalate now. A proxy or window death is not transient, so retry shortly is not an action, and an error is never a status line."
+- Kept the body at 40 lines (AGENTS.md:59-98) by tightening the intro to 2 lines and folding the stop-at-75 and end-of-arm rotation bullets into one, plus shorter acp_status, rotation, large-output and export wording; no rule dropped, no new section.
+- Checks: grep -cP on non-ASCII printed 0 for AGENTS.md; awk printed body lines 59-98 (40); ./tests/check-scratch-policy.sh exit 0 with "Scratch policy checks passed (37 scripts, resolver before first mktemp, census pinned)".
+- Files: AGENTS.md, docs/LOGBOOK.md. No code and no other file touched; the concurrent docs/evidence/mesa-gallium/10-rpmbuild.txt modification was left uncommitted.
+- Outcome: committed and pushed to origin main.
