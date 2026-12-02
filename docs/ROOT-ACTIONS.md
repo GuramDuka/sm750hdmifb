@@ -58,6 +58,7 @@ is fixed and measured; its installed copy needs one refresh after the A67 fix
 | 15 | done; refresh outstanding | install the pm_probe helper with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-pm-probe` (section 3.17), then run `sudo -n /usr/local/sbin/sm750-pm-probe cycle` once the 0.6.9 module is loaded | A66 is fixed and measured on the host. The installed copy was put in place on 2026-11-27T14:14Z (5390 bytes, sha256 `ca5b5981...`) and is stale after the A67 fix: the repository file `tools/sm750-pm-probe.sh` is 167 lines, sha256 `986a441cf4977d2753711254e983c98bc63b6076a7f6cc54fe6b17a210d87048`, so refresh it from the repository root with `sudo install -m 0755 -o root -g root tools/sm750-pm-probe.sh /usr/local/sbin/sm750-pm-probe`. A pass through `pm_probe` is not a system sleep |
 | 16 | installed; `show` not run | the parameter helper is installed at `/usr/local/sbin/sm750-param` (5179 B, root:root, 0755, sha256 `d0f01b4a3b597741c3c4fcef11fe04cc17b9a85282f86639276cd95bc0f09c20`, byte-identical to `tools/sm750-param.sh`, 188 lines) and `sudo -n -l` lists its grant; read-only check 2026-12-02T12:14:15Z, transcript `/mega/tmp/sm750/w3-pack/allowlist-verify.txt`. The installer and its date are not recorded here. `sudo -n /usr/local/sbin/sm750-param show` has not been run by an agent. Install command if the copy must be refreshed: `sudo install -m 0755 -o root -g root tools/sm750-param.sh /usr/local/sbin/sm750-param`; allowlist line `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-param` (section 3.19) | unblocks two measurements that no other allowlisted path can make: `staging_timing=1` for a per-frame `dma_bytes`/`batches` reading after the A73 batching fix, and a live `scanout_format` switch without a module reload (no GAP; both are 0.6.15 verification) |
 | 17 | proposed | install the Mesa package helper with `sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa`, add `coder ALL=(root) NOPASSWD: /usr/local/sbin/sm750-mesa` (section 3.21), then run `sudo -n /usr/local/sbin/sm750-mesa install` | T5 prerequisite: makes the rebuilt Mesa stack (`sm750hdmifb-mesa` 25.3.6) installable from the one pinned reproducible RPM through a single allowlisted helper; no GAP |
+| 18 | 2026-12-02T13:25Z | run `sudo -n /usr/local/sbin/sm750-param show` and `sudo -n /usr/local/sbin/sm750-param set staging_timing 1` as coder (first agent use of the helper; supersedes the "`show` not run" and "has not been run by an agent" clauses of row 16) | done: `show` printed the twelve names, `set` printed `staging_timing: N -> Y` with exit 0 and the read-back file holds `Y`; the `/sys/module/sm750hdmidrm` directory mtime (2026-12-02 10:46:03), refcnt 6 and the lsmod line are identical before and after, so no reload happened and card0 ownership is untouched; transcript `/mega/tmp/sm750/t5/param-enable-staging_timing.txt`; the enabled counter prints one `staging-bench` line per frame, with `dma_bytes=0 batches=0` and `rows_copied` between 0 and 84 on the sampled frames; the capture window must therefore be bounded; no GAP |
 
 Sections below are ordered by subject, not by date: allowlist, recovery recipe,
 helpers, udev rule, installed state and re-verification, gap map.
@@ -2577,7 +2578,43 @@ The gate `tests/check-param-helper.sh` pins the root check before the first
 write, the whitelist without a wildcard, the per-name value validation, the
 read-back inside the writing function, and six planted controls.
 
-### 3.20 `/usr/local/sbin/sm750-mouse` (synthetic pointer motion, proposed)
+First agent run (2026-12-02T13:25Z): `show` listed the twelve names with
+`staging_timing N`, `scanout_format rgb565-bbdither`, `dma_batch_rows 16`;
+`set staging_timing 1` printed `staging_timing: N -> Y`, exit 0, so the driver
+normalises the boolean to `Y` and a value check must accept `Y`, not the
+literal `1`. The write changed only the parameter file: the module directory
+mtime (2026-12-02 10:46:03) and refcnt 6 were identical before and after, so
+nothing reloaded and the card's ownership was not disturbed. The enabled
+counter is not free: the driver then prints one
+`staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=...
+flip_us=... ok=1 rows_total=1080 rows_copied=...` line per frame; three
+consecutive lines in an active window sat 0.5 s apart, and dmesg already held
+1258 such lines at uptime 32421 s, the earliest at uptime 7469 s, so the
+counter had been enabled earlier in this boot as well and has already consumed
+part of the ring buffer. Capture the buffer bounded around the measured window
+and turn the counter off with `set staging_timing 0` afterwards. Transcript
+`/mega/tmp/sm750/t5/param-enable-staging_timing.txt`.
+
+### 3.20 `/usr/local/sbin/sm750-mouse` (synthetic pointer motion, installed)
+
+Installed state (verified 2026-12-02T13:26Z): `/usr/local/sbin/sm750-mouse` and
+`/usr/local/lib/sm750hdmifb/sm750-mouse` are byte-identical to the
+`tools/sm750-mouse` build (14008 B, sha256 `ebbe7c557f8524f1a0e3f94c00ebfeb098e321bda037acc8ec307f3488c22b9d`),
+`sudo -n -l` lists the grant, and the udev rule in the "If libinput ignores the
+device" block below is present at
+`/etc/udev/rules.d/99-sm750-probe-pointer.rules`, so libinput accepts the node
+and the motion reaches the compositor. A one-step smoke run,
+`sudo -n /usr/local/sbin/sm750-mouse --seconds 1 --rate 1 --pattern sweep`,
+printed `virtual pointer: /dev/input/event13` and `virtual pointer removed
+after 1 events`, exit 0, with kernel line
+`input: sm750 probe pointer as /devices/virtual/input/input20`, and the node
+was gone afterwards (transcript `/mega/tmp/sm750/t5/uinput-smoke.txt`). The
+three built-in patterns step by 3 px or 6 px, so the T5 A/B needs its own
+mover with 1 px steps: `/mega/tmp/sm750/t5/pointer-mover.c` (scratch, not
+committed) builds clean and declares the same device name so the udev rule
+applies, but `/dev/uinput` is `0600 root:root` and no allowlisted path can run
+a scratch binary, so a measurement run needs either a new grant for that binary
+or the step schedule added to `tools/sm750-mouse.c` with the helper refreshed.
 
 The per-frame cost of the SM750 driver is measured under pointer motion, and
 a human at a real mouse cannot hold a known rate or a repeatable path. This

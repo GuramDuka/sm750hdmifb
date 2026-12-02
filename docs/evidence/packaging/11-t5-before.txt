@@ -1,0 +1,110 @@
+T5 arm A (before) host snapshot
+captured: 2026-12-02T13:26:51Z by coder (uid 1005) on deneb, HEAD 6e013bd9b4ca283068239b12338c8fd51dda0d0d
+purpose: pre-install baseline for the sm750hdmifb-mesa A/B (packaging/11-t5-before.txt)
+
+== uname -r ==
+7.3.5-100.fc43.x86_64
+
+== ls -l /usr/lib64/dri (entries 63) ==
+total 19548
+lrwxrwxrwx 1 root root       14 Mar 24  2026 apple_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 armada-drm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 asahi_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 crocus_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 d3d12_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 etnaviv_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 exynos_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 gm12u320_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 hdlcd_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 hx8357d_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 i915_dri.so -> libdril_dri.so
+-rwxr-xr-x 1 root root  8277576 Jul 27  2025 i965_drv_video.so
+-rwxr-xr-x 1 root root 11641656 Aug  2 03:00 iHD_drv_video.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 ili9163_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 ili9225_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 ili9341_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 ili9486_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 imx-dcss_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 imx-drm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 imx-lcdif_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 ingenic-drm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 iris_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 kgsl_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 kirin_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 kms_swrast_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 komeda_dri.so -> libdril_dri.so
+-rwxr-xr-x 1 root root    93736 Mar 24  2026 libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 lima_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 mali-dp_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 mcde_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 mediatek_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 meson_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 mi0283qt_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 msm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 mxsfb-drm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 nouveau_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 panel-mipi-dbi_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 panfrost_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 panthor_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 pl111_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 r300_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 r600_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 radeonsi_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 rcar-du_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 repaper_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 rockchip_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 rzg2l-du_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 ssd130x_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 st7586_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 st7735r_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 sti_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 stm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 sun4i-drm_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 swrast_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 tegra_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 udl_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 v3d_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 vc4_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 virtio_gpu_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 vkms_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 vmwgfx_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 zink_dri.so -> libdril_dri.so
+lrwxrwxrwx 1 root root       14 Mar 24  2026 zynqmp-dpsub_dri.so -> libdril_dri.so
+
+== ls -l /usr/lib64/sm750hdmifb-mesa ==
+ls: cannot access '/usr/lib64/sm750hdmifb-mesa': No such file or directory
+(exit 2)
+
+== rpm -q sm750hdmifb-mesa mesa-libgallium mesa-dri-drivers mesa-libEGL ==
+package sm750hdmifb-mesa is not installed
+package mesa-libgallium is not installed
+mesa-dri-drivers-25.3.6-3.fc43.x86_64
+mesa-libEGL-25.3.6-3.fc43.x86_64
+(exit 2)
+
+== rpm -qf /usr/lib64/libgallium-25.3.6.so ==
+mesa-dri-drivers-25.3.6-3.fc43.x86_64
+
+== modinfo -F version sm750hdmidrm ==
+0.6.20
+
+== /sys/module/sm750hdmidrm/parameters/{staging_timing,enable_dma} ==
+Y
+N
+
+== sha256 /usr/lib64/libgallium-25.3.6.so ==
+4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730  /usr/lib64/libgallium-25.3.6.so
+-rwxr-xr-x 1 root root 50951456 Mar 24  2026 /usr/lib64/libgallium-25.3.6.so
+
+== sha256 /usr/lib64/libEGL_mesa.so.0.0.0 ==
+c05437b317a175650f09a92f657849d46b56b5bc1b315f4db58293d3e7c66868  /usr/lib64/libEGL_mesa.so.0.0.0
+
+== /dev/uinput ==
+crw------- 1 root root 10, 223 Dec  2 07:26 /dev/uinput
+writable by coder: no
+
+== lsmod sm750hdmidrm ==
+sm750hdmidrm          233472  6
+
+== staging_timing state at capture ==
+N (this file is the pre-enable, pre-install baseline; the before arm enables Y afterwards, docs/ROOT-ACTIONS.md row 18)
