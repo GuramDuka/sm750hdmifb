@@ -6416,3 +6416,42 @@ with this retraction in hand.
   G6 not run. `/usr/lib64/dri` mtime unchanged (2026-11-15 10:14:27), no Fedora
   file replaced. STOP-GO.md records four reasons the plan needs a revision
   before T2, with three options; the graph is unblocked once that revision lands.
+
+### ${TS} | gem-planner | revision 4 of the SM750 Mesa gallium plan
+
+- Action: rewrote `docs/plan/20261202-sm750-mesa-gallium/plan.yaml` as
+  revision 4 after wave 1 (T1, commit 68cdc90) falsified the per-driver selection
+  model. Plan status approved, replan_count 3, baseline revision 3 (cdfba0d).
+- Owner decision, 2026-12-02: route A confirmed ("A: descriptor inside
+  libgallium"). The SM750 screen and winsys descriptor lives inside libgallium;
+  no per-driver `<name>_dri.so` is built or opened. Options B (standalone
+  DRI-interface module) and C (kernel-side hardware cursor only) stay recorded
+  in `docs/evidence/mesa-gallium/STOP-GO.md`.
+- Wave-1 outcome carried into the plan: Mesa 25.3.6 EGL/GBM never dlopens a
+  per-driver file (`loader.c:777-785`, `pipe_loader_drm.c:95-101`,
+  `LIBGL_DRIVERS_PATH` read only by `loader.c:849+` via
+  `src/gbm/main/backend.c:111`); the working rootless selector is
+  `LD_LIBRARY_PATH` over the rebuilt libgallium-25.3.6.so (22517560 bytes,
+  sha256 d5bfbfc3..., built in 35.11 s with `-Dplatforms=x11`); load on card0
+  passes with driver kms_swrast and GL_RENDERER llvmpipe; the fallback chain is
+  kernel name -> kmsro -> zink -> kms_swrast.
+- Rewritten: G2 (library selector, no per-driver file, no host file replaced),
+  G3 (descriptor identity once T2 adds it), G5 (zink in the chain), G6 (env
+  delivery to KWin named, binding verdict at T5), acceptance criteria 1 and 4,
+  T2 (descriptor plus winsys inside the Mesa tree, `tests/check-mesa-gallium.sh`),
+  T5 (install order, LD_LIBRARY_PATH arm, rollback).
+- Open decision, not settled by this revision: packaging route (i) replaces
+  Fedora's libgallium-25.3.6.so and conflicts with mesa-libgallium versus route
+  (ii) full stack plus glvnd vendor json under the package's own prefix. Route
+  (ii) is what T4 builds; the owner confirms before T5. D2's exact Mesa pin and
+  rebuild-per-Mesa-update policy stay.
+- Review gate: still exhausted (two blocking attempts, no third critic);
+  residual risk recorded in decisions, review_findings and T6.
+- Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`,
+  `docs/LOGBOOK.md`.
+- Evidence: `docs/evidence/mesa-gallium/STOP-GO.md` and the wave-1 files
+  01-build-model.txt, 02-loader-selection.txt, 03-load-probe.txt. No hardware
+  run, no root action, no module install or reload, no VT, seat or logind change
+  in this step. Wave 2 was not started.
+- Outcome: revision 4 committed and pushed with
+  `git ls-remote origin refs/heads/main` equal to `git rev-parse HEAD`.
