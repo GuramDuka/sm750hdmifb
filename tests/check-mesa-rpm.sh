@@ -140,6 +140,16 @@ printf 'build 1 srpm sha256: %s\nbuild 2 srpm sha256: %s\n' \
 [ "$srpm_sha_a" = "$srpm_sha_b" ] ||
 	fail "the two source packages differ: $srpm_sha_a != $srpm_sha_b"
 
+# The installer helper pins these bytes and installs the rt-a path built here.
+# A stale pin made it refuse a correct build and would have installed
+# pre-repair bytes; assert the two values here so they cannot drift again.
+helper=$project_dir/packaging/sm750-mesa.sh
+pinned=$(sed -n 's/^RPM_SHA256=//p' "$helper" | head -n 1)
+[ -n "$pinned" ] || fail "no RPM_SHA256 pin in $helper"
+[ "$pinned" = "$sha_a" ] ||
+	fail "$helper pins '$pinned', the rebuild is $sha_a; update RPM_SHA256"
+printf 'installer pin matches the rebuilt RPM: %s\n' "$pinned"
+
 # Package identity.
 [ "$(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' "$rpm_a")" = \
 	"sm750hdmifb-mesa $version-1.fc43 x86_64" ] ||

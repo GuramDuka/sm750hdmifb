@@ -2671,8 +2671,9 @@ artifact, the RPM that `tests/check-mesa-rpm.sh` builds reproducibly at
 ```
 
 and only when its sha256 matches the value pinned inside the helper,
-`560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705` (two
-independent builds produced the same RPM; `docs/PACKAGING-RPM.md` section 11).
+`df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a` (4899299
+bytes; two independent builds produced the same RPM; `docs/PACKAGING-RPM.md`
+section 11).
 A Mesa update changes that pin and the NEVRA together, as a reviewed edit to
 the helper, not as a run-time argument.
 

@@ -791,7 +791,10 @@ source-file macro. `tests/check-mesa-rpm.sh` builds twice in fresh topdirs and
 requires identical RPM and SRPM sha256, an identical payload file list and
 identical payload sha256; the transcript is
 `docs/evidence/mesa-gallium/10-rpmbuild.txt` (rpm sha256
-`560f1c48...`, libgallium `a158b9d1...`, libEGL_mesa `94a5fe1a...`).
+`df623438...`, 4899299 bytes; libgallium `a158b9d1...`, libEGL_mesa
+`94a5fe1a...`, packaged README `c483215d...`). The same digest is pinned in
+`packaging/sm750-mesa.sh`, and `tests/check-mesa-rpm.sh` fails when the two
+differ, so a stale pin cannot survive a rebuild.
 
 ### Rollback
 

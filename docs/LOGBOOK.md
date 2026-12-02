@@ -6852,3 +6852,16 @@ with this retraction in hand.
 - Files: tests/test-staging-results.py, tests/check-identical-frame.sh, docs/LOGBOOK.md.
 - Checks: python3 -m unittest tests/test-staging-results.py exit 0 (6 tests); ./tests/check-identical-frame.sh exit 0 (8 assertions, 12 planted controls; cursor-time-removed rejected: FAIL: h: staging-bench must pass the cursor-plane time, not drop the argument); make check exit 0.
 - Outcome: committed and pushed to origin main.
+
+## 2026-12-02T12:44Z W3 gate blocker: mesa RPM pin repaired (gem-devops subagent)
+
+- Amends the W3-repair-packaging entries of 2026-12-02T12:22:25Z and 2026-12-02T12:30:10Z: their pin `560f1c480f14b84bba961239b14fc7b820df414389e96d95c15c3337ecabc705` and packaged README `2c57949e...` describe the pre-repair RPM; they are superseded, not rewritten.
+- Cause: the helper pinned the artifact built before repair commit 635d96f (packaged README 2c57949e), while the current tree README is c483215d. tests/check-mesa-rpm.sh and the helper share work dir /mega/tmp/sm750/check-mesa-rpm, so the next run replaces the pinned artifact and the helper then refused a correct build or would install pre-repair bytes.
+- Action: rebuilt twice at HEAD 5ff36e15 with tests/check-mesa-rpm.sh; both builds produced `df623438ba80ca8faa53a2ec7e54c93e6f51909937bcace21addce0a79d2c73a`, 4899299 bytes, SRPM `dc8e3928...`, packaged README `c483215d`, libgallium `a158b9d1...`, libEGL_mesa `94a5fe1a...`.
+- Pin: `packaging/sm750-mesa.sh` RPM_SHA256 is now `df623438...`; the helper carries no size field, so no size edit. Added a guard in tests/check-mesa-rpm.sh after the SRPM comparison that parses the helper pin and fails when it differs from the rebuilt RPM.
+- Prose: docs/PACKAGING-RPM.md reproducibility paragraph cites `df623438`, 4899299 bytes, packaged README `c483215d`, and the guard; docs/ROOT-ACTIONS.md section 3.21 cites `df623438`, 4899299 bytes. packaging/sm750hdmifb-mesa.README cited no digest, no edit.
+- Evidence: docs/evidence/mesa-gallium/10-rpmbuild.txt is the 2026-12-02T12:39:35Z first build and 12:39:45Z second build on this exact tree, with `installer pin matches the rebuilt RPM`; rootless check_artifact exercise and helper status are in /mega/tmp/sm750/w3b-pack/check-artifact.txt (`artifact ok: ... sha256 df623438...`).
+- Remaining stale digest: docs/LOGBOOK.md:6682 and docs/LOGBOOK.md:6813 keep `560f1c48` as history; this entry supersedes them.
+- Checks: tests/check-mesa-rpm.sh exit 0 (PASS line); packaging/sm750-mesa.sh status exit 0 with artifact sha256 equal to pinned sha256; make check exit 0 (/mega/tmp/sm750/w3b-pack/make-check.log); ./tests/audit-release.sh exit 0 (/mega/tmp/sm750/w3b-pack/audit.log). No root, no host install, no VT or seat action; the concurrent agent files tests/test-staging-results.py and tests/check-identical-frame.sh were not touched.
+- Files: packaging/sm750-mesa.sh, tests/check-mesa-rpm.sh, docs/PACKAGING-RPM.md, docs/ROOT-ACTIONS.md, docs/evidence/mesa-gallium/10-rpmbuild.txt, docs/LOGBOOK.md.
+- Outcome: committed and pushed to origin main.
