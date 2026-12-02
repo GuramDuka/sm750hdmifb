@@ -190,9 +190,15 @@ if git -C "${project_dir}" rev-parse --git-dir >/dev/null 2>&1; then
 		--transform="s|^|${package}-${version}/|" --null \
 		-T "$tracked_list"
 else
+	# A directory entry is dropped with its whole subtree; a file entry has to
+	# be named exactly, because "docs/LOGBOOK.md/*" matches nothing.
 	tar_excludes=()
 	for dev_only in "${sm750_dev_only[@]}"; do
-		tar_excludes+=("--exclude=${dev_only}/*")
+		if [ -d "${project_dir}/${dev_only}" ]; then
+			tar_excludes+=("--exclude=${dev_only}/*")
+		else
+			tar_excludes+=("--exclude=${dev_only}")
+		fi
 	done
 	tar -C "${project_dir}" -czf "${source_archive}" \
 		--transform="s|^|${package}-${version}/|" \

@@ -83,12 +83,17 @@ built by a second `rpmbuild -ba` over the same `Source0` (section 10); the gate
 runs both invocations and captures them in the same transcript.
 
 Archive-content rule: the source tarball is exactly the tracked tree minus the
-development-only directories declared once in `packaging/source-excludes.sh`
-(`docs/plan`, `docs/evidence`, `docs/images`, `docs/notes`), which is the same
-list `build-package.sh` and `tests/audit-release.sh` read, so the packager and
-the gate cannot drift apart. `docs/notes/` holds research that quotes vendor
-documents whose redistribution terms are unknown, so it is tracked but never
-shipped.
+development-only paths declared once in `packaging/source-excludes.sh`
+(`docs/plan`, `docs/evidence`, `docs/images`, `docs/notes`, `docs/LOGBOOK.md`),
+which is the same list `build-package.sh` and `tests/audit-release.sh` read, so
+the packager and the gate cannot drift apart. `docs/notes/` holds research that
+quotes vendor documents whose redistribution terms are unknown, so it is tracked
+but never shipped. `docs/LOGBOOK.md` is the append-only development record: the
+owner decided on 2026-12-02 that it stays in git and is never redacted, but it
+is not needed to build the module, so it does not ship. The archive carries 185
+members; a directory entry is dropped with its subtree, a file entry by its
+exact path (the fallback path in `build-package.sh` tests `-d` and uses
+`--exclude=<entry>/*` or `--exclude=<entry>` accordingly).
 
 ## 4. Install, upgrade, erase
 

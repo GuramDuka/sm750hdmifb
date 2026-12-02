@@ -6883,3 +6883,36 @@ with this retraction in hand.
 - Files: docs/evidence/mesa-gallium/08-dmabuf-import.txt, docs/evidence/packaging/08a-audit-release-blocker.txt, docs/LOGBOOK.md.
 - Checks: make check exit 0 (27 fields, 12 fixtures, 7 planted controls); tests/check-mesa-rpm.sh exit 0 (PASS: reproducible x86_64 RPM, prefix-only payload, exact Mesa pins); ./tests/audit-release.sh exit 1 (blocker above, not a regression from this session).
 - Outcome: committed and pushed to origin main; Gap 2 closed, Gap 1 open pending the decision.
+
+### 2026-12-02 13:13 UTC | gem-devops (subagent) | packaging: keep docs/LOGBOOK.md out of the source archive
+
+Owner decision (2026-12-02): docs/LOGBOOK.md is a development-only record and
+must not ship in the released source archive; option (1), exclusion, not
+redaction. The append-only rule therefore stands unchanged: the file stays in
+git, keeps every earlier entry, and only stops being packaged.
+
+Files touched:
+- packaging/source-excludes.sh: added docs/LOGBOOK.md to sm750_dev_only, with
+  the reason, and corrected the header note to say a directory entry is
+  dropped with its subtree while a file entry is dropped by exact path.
+- build-package.sh:198: the non-git fallback still uses
+  --exclude=<entry>/* for directories, and build-package.sh:200 now uses
+  --exclude=<entry> exactly when the entry is a file (tests -d on
+  ${project_dir}/${dev_only}), so a file entry can actually be excluded.
+- docs/PACKAGING-RPM.md section 3: archive-content rule lists the exclusion,
+  the owner decision, and the member count 185.
+- tests/audit-release.sh unchanged: its loop and tracked-tree diff already
+  read the same list, so the gate keeps its meaning for everything that
+  ships and was not narrowed.
+
+Evidence (/mega/tmp/sm750/pkgcheck/): before.tar.gz and before.list (186
+members, docs/LOGBOOK.md present), after.tar.gz and after.list (185 members,
+docs/LOGBOOK.md absent, diff is exactly that one line); a scratch copy of the
+tree without .git built with HEAD build-package.sh gives 180 members and with
+the new one 179, the only difference being docs/LOGBOOK.md, so every existing
+directory entry behaves identically.
+
+Checks: make check exit 0; ./tests/audit-release.sh exit 0, "Release audit
+passed", and the content scan at tests/audit-release.sh:167-170 no longer
+matches (/home/coder/... was only in the logbook); tests/check-mesa-rpm.sh
+exit 0. No root action, no host install, no VT/seat/card access.

@@ -8,8 +8,8 @@
 # (defect A29: the packager and the release audit each carried their own copy
 # of the rule and drifted apart).
 #
-# Entries are directories relative to the repository root; each is excluded
-# with its whole subtree.
+# Entries are paths relative to the repository root; a directory entry is
+# excluded with its whole subtree, a file entry by its exact path.
 
 sm750_dev_only=(
 	docs/plan
@@ -18,6 +18,9 @@ sm750_dev_only=(
 	# Research notes quote vendor documents whose redistribution terms are
 	# unknown, so they are tracked but never shipped.
 	docs/notes
+	# The append-only development record is not needed to build, so it does not
+	# ship (owner decision, 2026-12-02); it stays in git and is never redacted.
+	docs/LOGBOOK.md
 )
 
 # The git pathspecs that drop every entry above, one per line, for
