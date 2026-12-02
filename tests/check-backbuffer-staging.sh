@@ -22,7 +22,15 @@ for requirement in \
 	'poke32(SM750_DRM_FB_ADDRESS, SM750_DRM_FB_ADDRESS_STATUS |' \
 	'readl_poll_timeout(sdev->regs + SM750_DRM_FB_ADDRESS, address,' \
 	'sdev->scanout_offset = sdev->backbuffer_offset;' \
-	'sdev->backbuffer_offset = old_scanout;'; do
+	'sdev->backbuffer_offset = old_scanout;' \
+	'u16 *backbuffer_shadow[2];' \
+	'bool backbuffer_shadow_valid[2];' \
+	'u64 rows_total;' \
+	'u64 rows_copied;' \
+	'sm750_backbuffer_shadow_row(sdev, y, dst_x1, dst_x2);' \
+	'sdev->rows_copied++;' \
+	'rows_total=%llu rows_copied=%llu' \
+	'sm750_invalidate_backbuffer_shadows(sdev);'; do
 	grep -F "$requirement" "$source_file" >/dev/null || {
 		echo "Missing backbuffer staging requirement: $requirement" >&2
 		exit 1
@@ -51,6 +59,61 @@ grep -F 'staged && !sm750_present_staged_frame(sdev)' \
 }
 test "$(grep -Fc 'sm750_shadow_finish_uploads(sdev);' <<<"$async_body")" -ge 2 || {
 	echo "Asynchronous flip timeout recovery is not drained" >&2
+	exit 1
+}
+
+# Two distinct per-buffer copies, allocated only with the staged path and
+# released through the same devm action as the other shadow buffers.
+for requirement in \
+	'sdev->backbuffer_shadow[0] = kvcalloc(' \
+	'sdev->backbuffer_shadow[1] = kvcalloc(' \
+	'ARRAY_SIZE(sdev->backbuffer_shadow)' \
+	'sm750_free_shadow_buffer,'; do
+	grep -F "$requirement" "$source_file" >/dev/null || {
+		echo "Per-buffer shadow copy is not allocated or released: $requirement" >&2
+		exit 1
+	}
+done
+
+upload_body=$(sed -n '/static void sm750_upload_rgb565_span(/,/^}/p' \
+	"$source_file")
+for requirement in \
+	'sm750_backbuffer_shadow_row(sdev, y, dst_x1, dst_x2);' \
+	'!memcmp(source, row, count * sizeof(*source))' \
+	'memcpy(row, source, count * sizeof(*source));' \
+	'sdev->rows_total++;' \
+	'sdev->rows_copied++;'; do
+	grep -F "$requirement" <<<"$upload_body" >/dev/null || {
+		echo "RGB565 span does not compare before it copies: $requirement" >&2
+		exit 1
+	}
+done
+compare_line=$(grep -nF '!memcmp(source, row, count * sizeof(*source))' \
+	<<<"$upload_body" | cut -d: -f1)
+copy_line=$(grep -nF 'memcpy(row, source, count * sizeof(*source));' \
+	<<<"$upload_body" | cut -d: -f1)
+if [ -z "$compare_line" ] || [ -z "$copy_line" ] ||
+   [ "$compare_line" -ge "$copy_line" ]; then
+	echo "A row is copied into its shadow before it is compared" >&2
+	exit 1
+fi
+
+shadow_body=$(sed -n '/static void sm750_invalidate_backbuffer_shadows(/,/^}/p' \
+	"$source_file")
+for requirement in \
+	'backbuffer_shadow_valid[0], false' \
+	'backbuffer_shadow_valid[1], false' \
+	'sdev->rows_total = 0;' \
+	'sdev->rows_copied = 0;'; do
+	grep -F "$requirement" <<<"$shadow_body" >/dev/null || {
+		echo "Per-buffer invalidation is incomplete: $requirement" >&2
+		exit 1
+	}
+done
+invalidate_count=$(grep -Fc 'sm750_invalidate_backbuffer_shadows(sdev);' \
+	"$source_file")
+test "$invalidate_count" -ge 6 || {
+	echo "Per-buffer shadows are not invalidated on every geometry change" >&2
 	exit 1
 }
 

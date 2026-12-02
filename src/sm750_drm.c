@@ -78,12 +78,12 @@ typedef struct drm_atomic_state sm750_atomic_commit;
 #define SM750_DRM_NAME "sm750hdmidrm"
 /* Keep in step with the package version in build-package.sh and dkms.conf;
  * tests/check-release-version.sh fails when the three disagree. */
-#define SM750_DRM_VERSION "0.6.18"
+#define SM750_DRM_VERSION "0.6.19"
 /* modetest reports these as the driver version, so they must track the release
  * number above; tests/check-release-version.sh fails when they drift. */
 #define DRIVER_MAJOR 0
 #define DRIVER_MINOR 6
-#define DRIVER_PATCHLEVEL 18
+#define DRIVER_PATCHLEVEL 19
 #define SM750_DRM_MAX_WIDTH 2560
 #define SM750_DRM_PHYSICAL_MAX_WIDTH 2048
 #define SM750_DRM_PLL PRIMARY_PLL
@@ -656,6 +656,12 @@ struct sm750_drm_device {
 	 */
 	u32 *client_frame_snapshot;
 	u16 *rgb565_scanout_snapshot;
+	/*
+	 * What this driver last wrote into each frame buffer, indexed like the
+	 * pair of offsets below. A client that submits a row the target buffer
+	 * already holds costs no VRAM write for it.
+	 */
+	u16 *backbuffer_shadow[2];
 	u32 *softscale_output_line;
 	u32 *xrgb_output_line;
 	u32 *cursor_source;
@@ -688,6 +694,8 @@ struct sm750_drm_device {
 	u64 staging_started_ns;
 	u32 staging_batches;
 	u64 staging_bytes;
+	u64 rows_total;
+	u64 rows_copied;
 	unsigned int staging_rows;
 	bool staging_measure;
 	u32 shadow_upload_offset;
@@ -737,6 +745,7 @@ struct sm750_drm_device {
 	bool softscale_active;
 	bool shadow_source_snapshot_valid;
 	bool rgb565_scanout_snapshot_valid;
+	bool backbuffer_shadow_valid[2];
 	bool test_pattern_active;
 	enum sm750_test_pattern_mode test_pattern_mode;
 	bool hardware_cursor;
@@ -2301,12 +2310,54 @@ static bool sm750_next_changed_u16_run(const u16 *source, const u16 *snapshot,
 	return true;
 }
 
+/* The pair of frame buffer offsets is { 0, aligned frame size } while
+ * backbuffer_ready, so an offset names its copy without tracking swaps. */
+static unsigned int sm750_backbuffer_shadow_index(u32 offset)
+{
+	return offset ? 1 : 0;
+}
+
+static void sm750_invalidate_backbuffer_shadow(struct sm750_drm_device *sdev,
+					       u32 offset)
+{
+	WRITE_ONCE(sdev->backbuffer_shadow_valid[
+		sm750_backbuffer_shadow_index(offset)], false);
+}
+
+static void sm750_invalidate_backbuffer_shadows(struct sm750_drm_device *sdev)
+{
+	WRITE_ONCE(sdev->backbuffer_shadow_valid[0], false);
+	WRITE_ONCE(sdev->backbuffer_shadow_valid[1], false);
+	sdev->rows_total = 0;
+	sdev->rows_copied = 0;
+}
+
+/* Full-width rows are the only ones a per-buffer copy can describe: a partial
+ * span leaves the rest of the row unknown. */
+static u16 *sm750_backbuffer_shadow_row(struct sm750_drm_device *sdev,
+					unsigned int y,
+					unsigned int dst_x1,
+					unsigned int dst_x2)
+{
+	unsigned int index;
+
+	if (!sdev->backbuffer_ready || dst_x1 ||
+	    dst_x2 != sdev->shadow_source_width)
+		return NULL;
+	index = sm750_backbuffer_shadow_index(sdev->shadow_upload_offset);
+	if (!sdev->backbuffer_shadow[index])
+		return NULL;
+	return sdev->backbuffer_shadow[index] +
+		(size_t)y * SM750_DRM_PHYSICAL_MAX_WIDTH;
+}
+
 static void sm750_upload_rgb565_span(struct sm750_drm_device *sdev,
 				     const u16 *source, unsigned int y,
 				     unsigned int dst_x1,
 				     unsigned int dst_x2)
 {
 	u16 *snapshot;
+	u16 *row;
 	unsigned int count = dst_x2 - dst_x1;
 	unsigned int cursor = 0;
 	unsigned int run_x1;
@@ -2317,6 +2368,29 @@ static void sm750_upload_rgb565_span(struct sm750_drm_device *sdev,
 	snapshot = sdev->rgb565_scanout_snapshot ?
 		sdev->rgb565_scanout_snapshot +
 		(size_t)y * SM750_DRM_PHYSICAL_MAX_WIDTH + dst_x1 : NULL;
+	row = sm750_backbuffer_shadow_row(sdev, y, dst_x1, dst_x2);
+	if (row) {
+		unsigned int index =
+			sm750_backbuffer_shadow_index(sdev->shadow_upload_offset);
+
+		sdev->rows_total++;
+		if (snapshot)
+			memcpy(snapshot, source, count * sizeof(*source));
+		if (READ_ONCE(sdev->backbuffer_shadow_valid[index]) &&
+		    !memcmp(source, row, count * sizeof(*source)))
+			return;
+		memcpy(row, source, count * sizeof(*source));
+		sdev->rows_copied++;
+		sm750_shadow_upload(sdev,
+			(size_t)y * sdev->scanout_pitch + dst_x1 * sizeof(u16),
+			source, count * sizeof(*source));
+		return;
+	}
+	/* A partial span makes the rest of this buffer's copy unknown. */
+	if (sdev->backbuffer_ready &&
+	    (dst_x1 || dst_x2 != sdev->shadow_source_width))
+		sm750_invalidate_backbuffer_shadow(sdev,
+						   sdev->shadow_upload_offset);
 	if (!snapshot || !sdev->rgb565_scanout_snapshot_valid) {
 		if (snapshot)
 			memcpy(snapshot, source, count * sizeof(*source));
@@ -2708,6 +2782,15 @@ static void sm750_shadow_source_rect_locked(struct sm750_drm_device *sdev,
 	    rect->x2 >= sdev->shadow_source_width &&
 	    rect->y2 >= sdev->shadow_source_height)
 		sdev->rgb565_scanout_snapshot_valid = true;
+	/* A full-frame rect records every row of the target buffer; softscale
+	 * uploads are narrower than the source, so they leave the copy stale. */
+	if (sdev->rgb565 && !sdev->softscale_active && sdev->backbuffer_ready &&
+	    rect->x1 <= 0 && rect->y1 <= 0 &&
+	    rect->x2 >= sdev->shadow_source_width &&
+	    rect->y2 >= sdev->shadow_source_height)
+		WRITE_ONCE(sdev->backbuffer_shadow_valid[
+			sm750_backbuffer_shadow_index(
+				sdev->shadow_upload_offset)], true);
 }
 
 static void sm750_shadow_rect_locked(struct sm750_drm_device *sdev,
@@ -2848,6 +2931,8 @@ static bool sm750_begin_staged_frame(struct sm750_drm_device *sdev,
 	sdev->staging_measure = READ_ONCE(staging_timing);
 	sdev->staging_batches = 0;
 	sdev->staging_bytes = 0;
+	sdev->rows_total = 0;
+	sdev->rows_copied = 0;
 	sdev->staging_started_ns = ktime_get_ns();
 	return true;
 }
@@ -2868,11 +2953,12 @@ static bool sm750_present_staged_frame(struct sm750_drm_device *sdev)
 	mutex_unlock(&sdev->mode_lock);
 	if (sdev->staging_measure)
 		drm_info(&sdev->drm,
-			 "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u upload_us=%llu flip_us=%llu ok=%u\n",
+			 "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu\n",
 			 sdev->staging_rows, sdev->scanout_frame_size,
 			 sdev->staging_bytes, sdev->staging_batches,
 			 div_u64(uploaded_ns - sdev->staging_started_ns, 1000),
-			 div_u64(ktime_get_ns() - uploaded_ns, 1000), !ret);
+			 div_u64(ktime_get_ns() - uploaded_ns, 1000), !ret,
+			 sdev->rows_total, sdev->rows_copied);
 	if (ret) {
 		drm_err_ratelimited(&sdev->drm,
 			"full-frame backbuffer flip timed out; disabling flips and mirroring updates\n");
@@ -4168,6 +4254,7 @@ static void sm750_test_pattern_rect(struct sm750_drm_device *sdev,
 	 * stale: a later client commit must re-upload every span. */
 	sdev->shadow_source_snapshot_valid = false;
 	sdev->rgb565_scanout_snapshot_valid = false;
+	sm750_invalidate_backbuffer_shadows(sdev);
 	/* The card wrote VRAM behind the client's back. */
 	sm750_invalidate_client_frame_snapshot(sdev);
 }
@@ -4616,6 +4703,7 @@ static void sm750_pipe_enable(struct drm_simple_display_pipe *pipe,
 			plane_state->fb->pitches[0] : 0;
 		sdev->shadow_source_snapshot_valid = false;
 		sdev->rgb565_scanout_snapshot_valid = false;
+		sm750_invalidate_backbuffer_shadows(sdev);
 		/* New geometry and a full upload: nothing on the old panel
 		 * can describe what this pipe will show. */
 		sm750_invalidate_client_frame_snapshot(sdev);
@@ -4754,6 +4842,7 @@ fail:
 	sdev->shadow_source_pitch = 0;
 	sdev->shadow_source_snapshot_valid = false;
 	sdev->rgb565_scanout_snapshot_valid = false;
+	sm750_invalidate_backbuffer_shadows(sdev);
 	sdev->backbuffer_available = false;
 	sdev->backbuffer_ready = false;
 	sdev->backbuffer_mirror = false;
@@ -4916,6 +5005,7 @@ panel_done:
 	sdev->shadow_source_pitch = 0;
 	sdev->shadow_source_snapshot_valid = false;
 	sdev->rgb565_scanout_snapshot_valid = false;
+	sm750_invalidate_backbuffer_shadows(sdev);
 	sdev->backbuffer_available = false;
 	sdev->backbuffer_ready = false;
 	sdev->backbuffer_mirror = false;
@@ -6269,6 +6359,7 @@ static int sm750_scanout_format_set(const char *val,
 	sdev->bbdither = bbdither;
 	strscpy(ctx->name, name, sizeof(ctx->name));
 	sdev->rgb565_scanout_snapshot_valid = false;
+	sm750_invalidate_backbuffer_shadows(sdev);
 	sm750_invalidate_client_frame_snapshot(sdev);
 	sdev->shadow_source_snapshot_valid = false;
 	mutex_unlock(&sdev->mode_lock);
@@ -6310,6 +6401,7 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 	bool use_shadow;
 	bool use_rgb565;
 	bool use_bbdither;
+	unsigned int i;
 	int ret;
 
 	/*
@@ -6447,6 +6539,17 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 				(size_t)SM750_DRM_MAX_WIDTH * SM750_DRM_MAX_HEIGHT,
 				sizeof(*sdev->client_frame_snapshot),
 				GFP_KERNEL);
+		/* Two copies, indexed like the pair of frame offsets. */
+		if (backbuffer_staging && sdev->rgb565) {
+			sdev->backbuffer_shadow[0] = kvcalloc(
+				(size_t)SM750_DRM_PHYSICAL_MAX_WIDTH *
+				SM750_DRM_MAX_HEIGHT,
+				sizeof(*sdev->backbuffer_shadow[0]), GFP_KERNEL);
+			sdev->backbuffer_shadow[1] = kvcalloc(
+				(size_t)SM750_DRM_PHYSICAL_MAX_WIDTH *
+				SM750_DRM_MAX_HEIGHT,
+				sizeof(*sdev->backbuffer_shadow[1]), GFP_KERNEL);
+		}
 		sdev->softscale_output_line = devm_kmalloc_array(&pdev->dev,
 			SM750_DITHER_SCALE_MAX_SAMPLES,
 			sizeof(*sdev->softscale_output_line), GFP_KERNEL);
@@ -6467,6 +6570,9 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 		     !sdev->rgb565_scanout_snapshot) ||
 		    (async_updates && !sdev->async_source) ||
 		    (async_updates && !sdev->client_frame_snapshot) ||
+		    (backbuffer_staging && sdev->rgb565 &&
+		     (!sdev->backbuffer_shadow[0] ||
+		      !sdev->backbuffer_shadow[1])) ||
 		    !sdev->softscale_output_line || !sdev->xrgb_output_line ||
 		    (sdev->hardware_cursor &&
 		     (!sdev->cursor_source || !sdev->cursor_image)))
@@ -6496,6 +6602,15 @@ static int sm750_pci_probe(struct pci_dev *pdev,
 			ret = devm_add_action_or_reset(&pdev->dev,
 					sm750_free_shadow_buffer,
 					sdev->client_frame_snapshot);
+			if (ret)
+				return ret;
+		}
+		for (i = 0; i < ARRAY_SIZE(sdev->backbuffer_shadow); i++) {
+			if (!sdev->backbuffer_shadow[i])
+				continue;
+			ret = devm_add_action_or_reset(&pdev->dev,
+					sm750_free_shadow_buffer,
+					sdev->backbuffer_shadow[i]);
 			if (ret)
 				return ret;
 		}
@@ -6798,6 +6913,7 @@ static int sm750_pm_resume(struct device *dev)
 		return ret;
 	}
 	/* VRAM came back unknown: no previous frame can describe the panel. */
+	sm750_invalidate_backbuffer_shadows(sdev);
 	sm750_invalidate_client_frame_snapshot(sdev);
 	ret = drm_mode_config_helper_resume(&sdev->drm);
 	if (ret) {

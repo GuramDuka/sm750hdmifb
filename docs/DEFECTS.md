@@ -160,6 +160,7 @@ after (working tree) form of every fixed item. All logs were produced unprivileg
 | A75 | S3 | The standalone host model `tools/bbdither-rgb565.c` stopped describing the kernel once the colour stage landed: it folded `green_gain_percent` into the 6-bit quantiser (`divisor6 = 255 * 100; scaled6 = value * 63 * green_gain_percent;`), while `src/sm750_color.h` applies the gain to the 8-bit value before quantisation. Both were self-consistent, so `tests/test-bbdither-rgb565` kept passing while benchmarking arithmetic the driver no longer ran, and it had no blue table at all although `src/` had split blue onto its own 5-bit quantiser. Found while preparing 0.6.16, before release. Fixed by mirroring the kernel: gain now applied to the value first (`green = (value * green_gain_percent + 50) / 100;`) and then quantised, with `tools/bbdither-rgb565.h:14` rewritten to say so; at gain 100 the two forms agree for every value 0..255, so the existing test expectations still hold. Verified: clean rebuild under `-O3 -Wall -Wextra -Werror` and `bbdither RGB565 checks passed`. Guard against recurrence: the kernel side is pinned by the SHA-256 baselines in `tests/check-color-correction.sh` |
 | A76 | S2 | The 0.6.16 release shipped without `src/sm750_color.h`, so every DKMS build failed: `sm750_dither.h:8:10: error: sm750_color.h: No such file or directory` (`# exit code: 2`), four times, ending `warning: no kernel received the module`. The source tarball was complete - it comes from `git ls-files` - but three packaging layers each carried a hand-maintained list of sources and none of them had been told about the new header: the deb builder in `build-package.sh`, the `%install` copy list in `packaging/sm750hdmifb.spec`, and its `%files` list. The gates passed because nothing compared the automatic list with the manual ones, and the failure only appeared when the package was actually installed and DKMS compiled it | fixed; 0.6.16, proven by a full four-kernel install | the header added to all three lists (`build-package.sh`, spec `%install`, spec `%files`), and `tests/check-drm-packaging.sh` now iterates `git ls-files 'src/*.c' 'src/*.h'` and requires each name in the spec `%install` (`%install does not ship <path>`), the spec `%files` (`%files does not list <path>`) and the deb builder, with a hand-verified negative control: removing the `%install` line makes the gate fail with exactly that message. Rebuilt RPM payload extracted and confirmed to contain `src/sm750_color.h`; DKMS then built for all four kernels and the module loaded as 0.6.16, `srcversion 76134A3D6BCE813400768D8`, exposing all seven colour parameters at mode 0644 | `docs/evidence/runtime/64-colour-stage-hardware.txt` |
 | A77 | S3 | DMA1 was the default shadow-upload path although it is slower than CPU copies and could permanently disable itself. Measured on 2026-12-01 on kernel 7.3.5-100: a full 1920x1080 RGB565 frame (4147200 B) took 24.2 ms through `memcpy_toio` (171 MB/s) and about 70 ms through DMA1 (59 MB/s), in 68 batches of 61440 B at about 1.03 ms each waited synchronously. Worse, with `dma_batch_rows=128` one batch is 491520 B, which at 59 MB/s needs 8331 us and exceeded `SM750_DRM_DMA_TIMEOUT_US` (5000): the driver logged `DMA1 shadow upload timed out; using CPU copies from now on` and set `shadow_dma_enabled = false` for the rest of that load, so the default configuration could not survive its own maximum batch | fixed; 0.6.18 | the default is off at `src/sm750_drm.c:242` and in the build fallback at `src/Makefile:17`, so a DKMS build no longer overrides the header; the `enable_dma` description at `src/sm750_drm.c:403` names both measured throughputs and calls the engine opt-in, while `disable_dma` still vetoes it; `SM750_DRM_DMA_TIMEOUT_US` is 30000 us at `src/sm750_drm.c:128`, and the largest staging buffer is 524288 B (128 rows x 4096 B), which at 59 MB/s is 8887 us, leaving a 3.4x margin. The batching machinery stays until the pitch/row-size question is revisited; with the engine off the CPU path never submits, so it costs nothing | guards: `tests/check-shadow-dma.sh` (65 assertions, 7 planted controls: default restored to 1, the 59 MB/s figure deleted, timeout restored to 5000 us, plus the four A73/A74 controls) | measured 2026-12-01 on kernel 7.3.5-100; no transcript captured in this change (gap) |
+| A78 | S3 | A pointer-driven frame paid the full upload: 981 `staging-bench` lines from a moving cursor showed `upload_us` mean 26358 plus `flip_us` mean 6778, 33.1 ms per frame, and the CPU path rewrote all 4147200 B of RGB565 at about 160 MB/s even though only the rows under the pointer change. `dma_bytes=0` because 0.6.18 made the engine opt-in, and the A72 whole-frame skip cannot fire while the cursor makes each frame differ by a few rows | fixed; 0.6.19 | `src/sm750_drm.c:664` and `:748` add `backbuffer_shadow[2]` and `backbuffer_shadow_valid[2]`, indexed by `sm750_backbuffer_shadow_index()` (`:2315`) the same way the upload offset selects one of the two buffers, so each buffer keeps the bytes last written into it; `sm750_backbuffer_shadow_row()` (`:2337`) returns the row only for a full-width span of a ready buffer, and `sm750_upload_rgb565_span()` (`:2354`) compares the dithered row at `:2379-2380`, returns without a copy when it matches, and otherwise copies and counts at `:2383-2384`. `sm750_invalidate_backbuffer_shadows()` (`:2327`) clears both flags and both counters and is called from the test painter (`:4256`), both pipe-enable outcomes (`:4705`, `:4844`), `sm750_pipe_disable()` (`:5007`), `sm750_scanout_format_set()` (`:6361`) and `sm750_pm_resume()` (`:6915`), which are the paths that reprogram the panel or write VRAM directly; a partial span invalidates its buffer at `:2392` because the rest of the row is undefined | guards: `tests/check-identical-frame.sh` section h (8 assertions, 11 planted controls; the four new controls delete the second copy, the row comparison, every invalidation call and both counters) and `tests/check-backbuffer-staging.sh` (row compare before copy in source order, two allocations, one free, both counter resets) | evidence: the 981-frame sample is the measurement in the task handoff; this change captured no `staging-bench` transcript, so `rows_copied` per frame is not yet measured - a gap |
 
 ## Deferred and accepted items in detail
 
@@ -2393,3 +2394,57 @@ computed from the source constants at 59 MB/s, not from a hardcoded ratio.
 
 Evidence: the figures were measured on 2026-12-01 on kernel 7.3.5-100; no
 transcript was captured in this change, which is a gap.
+
+### A78 - every row was rewritten although the panel already showed most of them (fixed)
+
+A pointer-driven frame cost 33.1 ms in 0.6.18: 981 `staging-bench` lines from
+a moving cursor averaged `upload_us` 26358 and `flip_us` 6778. The upload is
+`memcpy_toio` of the whole 4147200-byte RGB565 frame at about 160 MB/s, and
+`dma_bytes=0` because 0.6.18 made the engine opt-in. The A72 fast path skips a
+frame that is byte-identical to the previous one, which a moving cursor
+prevents by changing a few rows, so every frame paid for all 1080 rows.
+
+0.6.19 keeps one copy of the bytes last written into each backbuffer.
+`backbuffer_shadow[2]` and `backbuffer_shadow_valid[2]` (`src/sm750_drm.c:664`,
+`:748`) are indexed by `sm750_backbuffer_shadow_index()` (`:2315`), which maps
+the upload offset the same way the buffer pair is chosen, so the copy names the
+physical buffer and follows it across the swap. The pair is allocated only when
+the staging path is active and the scanout format is RGB565
+(`src/sm750_drm.c:6543-6550`), freed through `devm_add_action_or_reset()` over
+`ARRAY_SIZE()` (`:6607-6612`), and a failed allocation fails probe
+(`:6573-6574`).
+
+`sm750_backbuffer_shadow_row()` (`:2337`) hands out a row only for a full-width
+span of a ready buffer; `sm750_upload_rgb565_span()` (`:2354`) counts the row,
+compares it 64 bits at a time against the copy (`:2379-2380`), returns without
+touching VRAM when the bytes match, and otherwise copies and counts it
+(`:2383-2384`). A partial span invalidates that buffer's copy (`:2392`)
+because it leaves the rest of the row undefined, and a full-frame rect marks
+the target copy valid only after its spans have been uploaded
+(`:2781-2793`). The whole-frame skip stays where A72 put it; this change only
+removes the per-row copies it cannot reach.
+
+The copy is invalidated by `sm750_invalidate_backbuffer_shadows()` (`:2327`),
+which clears both flags and both counters, from the test painter (`:4256`),
+both pipe-enable outcomes (`:4705`, `:4844`), `sm750_pipe_disable()`
+(`:5007`), `sm750_scanout_format_set()` (`:6361`) and `sm750_pm_resume()`
+(`:6915`). Those are the paths that reprogram the panel, write VRAM directly
+or change the format, so a stale copy cannot survive them. `staging-bench`
+keeps its fields and order and appends `rows_total=%llu rows_copied=%llu`
+(`:2955`, args `:2960`).
+
+Gate: `tests/check-identical-frame.sh` runs 8 assertions and 11 planted
+controls; its new section h pins the two copies, the per-copy validity, both
+allocations, the single free, the full-width row rule, the compare before the
+copy in source order, both counters, the staging-bench fields and the
+invalidation at the six sites. The four new controls delete the property, not
+one line carrying it: `one-row-copy` removes the whole second allocation,
+`row-compare-removed` removes the comparison and its early return,
+`row-invalidation-removed` removes every invalidation call, and
+`row-counters-removed` removes both counters from the report and the
+arguments. `tests/check-backbuffer-staging.sh` additionally pins the same
+literals and the line order in the row loop.
+
+Evidence: the 981-frame sample is the measurement in the task handoff; no
+`staging-bench` transcript was captured with this change, so `rows_copied` per
+frame is still unmeasured, which is a gap.

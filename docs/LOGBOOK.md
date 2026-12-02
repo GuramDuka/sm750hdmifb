@@ -6158,3 +6158,34 @@ proof that the card is idle - `refcnt` is.
 
 Counts: 42 gate scripts, 164 payload files. No version bump: tool, gate and
 documentation only, the driver payload is byte-identical to 0.6.18.
+
+### 2026-12-02T09:05Z | orchestrator | A78: the row copies were never skipped, only rewritten
+
+Measured first, fixed second. Under synthetic pointer motion at 120 Hz the
+shipped 0.6.18 spent 26358 us in upload and 6778 us in the flip per presented
+frame, 33.1 ms in total, which caps a pointer at 30 fps while the compositor asks
+for 120. The upload moves a whole 1920x1080 RGB565 frame, 4147200 bytes, so the
+driver rewrites every row on every pointer step.
+
+The reason is structural, not a missing comparison: `sm750_begin_staged_frame()`
+cleared `rgb565_scanout_snapshot_valid` on every staged frame with the comment
+that the inactive buffer may be stale, so `sm750_upload_rgb565_span()` always
+took its full-copy branch. The single snapshot cannot describe two alternating
+buffers, so the diff never ran on the staged path.
+
+0.6.19 keeps one RGB565 copy per backbuffer, indexed by frame-buffer offset rather
+than by swap order, because the pair is always {0, ALIGN(frame)} and a swap only
+exchanges them. A row is compared against its own buffer's copy and skipped when
+equal; `rows_total` and `rows_copied` now appear on the `staging-bench` line, so
+the gain is measurable rather than argued. Every path that writes VRAM behind the
+copies invalidates them, and a partial-width span invalidates the whole copy
+because the rest of the row becomes unknown.
+
+Gates extended in place: 52 assertions for full-frame staging, and eight
+assertions with eleven planted controls for the identical-frame logic, including
+four controls that delete a property - one copy instead of two, comparison
+removed, invalidation removed from the test-card path, counters removed. All
+eleven rejected.
+
+Open at this point: the hardware gain. `rows_copied` needs the panel under a real
+client, so it is recorded as an evidence gap until the injection window.

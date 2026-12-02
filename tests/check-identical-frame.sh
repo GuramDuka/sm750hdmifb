@@ -137,6 +137,16 @@ pipe_enable_body=$(body_of "$source_file" \
 resume_body=$(body_of "$source_file" "static int sm750_pm_resume(struct device *dev)")
 counter_show=$(body_of "$source_file" \
 	"static ssize_t frames_skipped_show(struct device *dev,")
+upload_body=$(body_of "$source_file" \
+	"static void sm750_upload_rgb565_span(struct sm750_drm_device *sdev,")
+shadow_row_body=$(body_of "$source_file" \
+	"static u16 *sm750_backbuffer_shadow_row(struct sm750_drm_device *sdev,")
+shadow_invalidate_body=$(body_of "$source_file" \
+	"static void sm750_invalidate_backbuffer_shadows(struct sm750_drm_device *sdev)")
+pipe_disable_body=$(body_of "$source_file" \
+	"static void sm750_pipe_disable(struct drm_simple_display_pipe *pipe)")
+format_body=$(body_of "$source_file" \
+	"static int sm750_scanout_format_set(const char *val,")
 
 [ -n "$worker_body" ] || bad "a: sm750_async_shadow_work() is missing"
 [ -n "$identical_body" ] || bad "a: sm750_client_frame_identical() is missing"
@@ -371,6 +381,84 @@ if [ "$fail_count" -eq "$sec_fails" ]; then
 	ok "g. frames_skipped is exposed like the b8 counters"
 fi
 
+# --- h. each frame buffer keeps its own row shadow ------------------------
+# Two staging buffers alternate, so one copy per buffer is what makes a row
+# comparison meaningful: comparing a row against the other buffer's contents
+# would skip a write that the target buffer still needs.
+sec_fails=$fail_count
+has "$src" 'u16 *backbuffer_shadow[2];' \
+	"h: the staging pair needs two row copies"
+has "$src" 'bool backbuffer_shadow_valid[2];' \
+	"h: each row copy needs its own validity"
+has "$src" 'u64 rows_total;' "h: rows_total counter is missing"
+has "$src" 'u64 rows_copied;' "h: rows_copied counter is missing"
+has "$src" 'sdev->backbuffer_shadow[0] = kvcalloc(' \
+	"h: the first buffer's row copy must be allocated"
+has "$src" 'sdev->backbuffer_shadow[1] = kvcalloc(' \
+	"h: the second buffer's row copy must be allocated"
+has "$src" 'ARRAY_SIZE(sdev->backbuffer_shadow)' \
+	"h: both row copies must be freed"
+if [ -z "$shadow_row_body" ]; then
+	bad "h: sm750_backbuffer_shadow_row() is missing"
+else
+	has "$shadow_row_body" 'dst_x2 != sdev->shadow_source_width' \
+		"h: a partial row has no defined shadow"
+	has "$shadow_row_body" 'sdev->backbuffer_shadow[index]' \
+		"h: a row must be looked up in the buffer it targets"
+fi
+if [ -z "$upload_body" ]; then
+	bad "h: sm750_upload_rgb565_span() is missing"
+else
+	has "$upload_body" 'sm750_backbuffer_shadow_row(sdev, y, dst_x1, dst_x2);' \
+		"h: the row loop must ask for the target buffer's copy"
+	has "$upload_body" '!memcmp(source, row, count * sizeof(*source))' \
+		"h: an unchanged row must be recognised before copying"
+	has "$upload_body" 'memcpy(row, source, count * sizeof(*source));' \
+		"h: a changed row must update the copy"
+	has "$upload_body" 'sdev->rows_total++;' \
+		"h: every compared row counts as total"
+	has "$upload_body" 'sdev->rows_copied++;' \
+		"h: every copied row counts as copied"
+	lt "$(lineno "$upload_body" '!memcmp(source, row')" \
+		"$(lineno "$upload_body" 'memcpy(row, source')" \
+		"h: the compare must come before the copy is updated"
+fi
+if [ -z "$shadow_invalidate_body" ]; then
+	bad "h: sm750_invalidate_backbuffer_shadows() is missing"
+else
+	has "$shadow_invalidate_body" 'backbuffer_shadow_valid[0], false' \
+		"h: invalidation must cover the first buffer"
+	has "$shadow_invalidate_body" 'backbuffer_shadow_valid[1], false' \
+		"h: invalidation must cover the second buffer"
+	has "$shadow_invalidate_body" 'sdev->rows_total = 0;' \
+		"h: invalidation must reset rows_total"
+	has "$shadow_invalidate_body" 'sdev->rows_copied = 0;' \
+		"h: invalidation must reset rows_copied"
+fi
+has "$present_body" 'rows_total=%llu rows_copied=%llu' \
+	"h: staging-bench must report both row counters"
+has "$painter_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
+	"h: the test card writes VRAM behind the row copies"
+has "$pipe_enable_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
+	"h: enabling the pipe must invalidate the row copies"
+has "$pipe_disable_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
+	"h: disabling the pipe must invalidate the row copies"
+has "$format_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
+	"h: a format switch must invalidate the row copies"
+has "$resume_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
+	"h: resume must invalidate the row copies"
+shadow_sites=$(count_of "$src" 'sm750_invalidate_backbuffer_shadows(sdev);')
+if [ "$shadow_sites" -lt 6 ]; then
+	bad "h: only $shadow_sites invalidation sites, expected at least 6"
+fi
+row_resets=$(count_of "$src" 'sdev->rows_total = 0;')
+if [ "$row_resets" -lt 2 ]; then
+	bad "h: rows_total is reset in $row_resets places, expected the helper and the frame start"
+fi
+if [ "$fail_count" -eq "$sec_fails" ]; then
+	ok "h. each frame buffer keeps its own invalidated row shadow"
+fi
+
 [ "$fail" -eq 0 ] || exit 1
 
 if [ "$single" -eq 1 ]; then
@@ -459,6 +547,54 @@ assert s.count(old) == 2, s.count(old)
 open(p, 'w').write(s.replace(old, '', 1))
 MUT
 }
+plant_one_row_copy() { # both buffers share the first buffer's only copy
+	python3 - "$1" <<'MUT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = ('\t\t\tsdev->backbuffer_shadow[1] = kvcalloc(\n'
+       '\t\t\t\t(size_t)SM750_DRM_PHYSICAL_MAX_WIDTH *\n'
+       '\t\t\t\tSM750_DRM_MAX_HEIGHT,\n'
+       '\t\t\t\tsizeof(*sdev->backbuffer_shadow[1]), GFP_KERNEL);\n')
+assert s.count(old) == 1, s.count(old)
+open(p, 'w').write(s.replace(old, ''))
+MUT
+}
+plant_row_compare_removed() { # every row is copied without looking first
+	python3 - "$1" <<'MUT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = ('\t\tif (READ_ONCE(sdev->backbuffer_shadow_valid[index]) &&\n'
+       '\t\t    !memcmp(source, row, count * sizeof(*source)))\n'
+       '\t\t\treturn;\n')
+assert s.count(old) == 1, s.count(old)
+open(p, 'w').write(s.replace(old, ''))
+MUT
+}
+plant_row_invalidation_removed() { # a stale copy survives a direct write
+	python3 - "$1" <<'MUT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = '\tsm750_invalidate_backbuffer_shadows(sdev);\n'
+assert s.count(old) == 6, s.count(old)
+open(p, 'w').write(s.replace(old, ''))
+MUT
+}
+plant_row_counters_removed() { # the saving is not measurable
+	python3 - "$1" <<'MUT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old_field = ' ok=%u rows_total=%llu rows_copied=%llu\\n",\n'
+assert s.count(old_field) == 1, s.count(old_field)
+s = s.replace(old_field, ' ok=%u\\n",\n')
+old_args = '!ret,\n\t\t\t sdev->rows_total, sdev->rows_copied);\n'
+assert s.count(old_args) == 1, s.count(old_args)
+open(p, 'w').write(s.replace(old_args, '!ret);\n'))
+MUT
+}
 
 control() {
 	name=$1
@@ -486,6 +622,10 @@ control testcard-invalidation-removed plant_testcard_invalidation_removed
 control wrong-buffer-compare plant_wrong_buffer_compare
 control skip-when-different plant_skip_when_different
 control partial-frame-skip plant_partial_frame_skip
+control one-row-copy plant_one_row_copy
+control row-compare-removed plant_row_compare_removed
+control row-invalidation-removed plant_row_invalidation_removed
+control row-counters-removed plant_row_counters_removed
 
 # The pristine copy must still pass, otherwise the controls prove nothing.
 cp "$source_file" "$scratch/pristine.c"

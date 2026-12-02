@@ -19,11 +19,11 @@
 #   tests/check-rpm-dkms.sh
 
 %global dkms_name     sm750hdmifb
-%global dkms_version  0.6.18
+%global dkms_version  0.6.19
 %global module_name   sm750hdmidrm
 
 Name:           sm750hdmifb
-Version:        0.6.18
+Version:        0.6.19
 Release:        1%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
@@ -359,6 +359,11 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Wed Dec 02 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.19-1
+- Release 0.6.19: the CPU shadow path keeps one RGB565 copy per backbuffer
+  and compares each dithered row before copying it, so a row the target
+  buffer already holds is skipped. staging-bench reports rows_total and
+  rows_copied next to the existing upload and flip timings.
 * Tue Dec 01 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.18-1
 - Release 0.6.18: CPU shadow copies are the default again. On a full
   1920x1080 RGB565 frame memcpy_toio measured 171 MB/s against 59 MB/s for
