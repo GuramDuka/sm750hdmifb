@@ -7544,3 +7544,36 @@ owner; committed and pushed to origin main.
   until that round commits its code.
 - No text of the 19:41Z entry is altered; this entry is the correction the
   logbook rule requires.
+
+## 2026-12-02T19:51Z Plan revision 10: wave-5 gate repair, $ORIGIN and T7 in repair
+
+- Actor: gem-planner (planning only; no code, spec, test or evidence file touched).
+- Action: wrote revision 10 of `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`
+  on top of revision 9 at `d13598b`, prompted by the wave-5 review gate where
+  both reviewers blocked.
+- Kept byte-identical: the objective, the five acceptance criteria, the
+  `baseline` block, and the T1-T5 task blocks (T5 stays completed with its
+  NO-GO at `95d9381`).
+- Recorded: the RUNPATH injection finding (selector-05-gbm
+  `libgallium-sm750hdmifb-25.3.6.so` carried RUNPATH
+  `/mega/tmp/sm750/mesa-gallium/pkgshim`, a 0777 non-sticky directory) and its
+  `94139e6` fix (`patchelf --set-rpath '$ORIGIN'` at `mesa/build.sh:167` and
+  `:195`), with the gallium digest moving from `ed0a5140` to `769eb87b`.
+- Recorded: the two dated decisions - T7's owned-path set extends to the four
+  whitespace-only files because `make check` runs `tests/check-whitespace.sh`
+  and they were red at `d13598b`; T7 criterion 4 is re-anchored by content,
+  not by line number.
+- Recorded: T7 is in repair, not complete (`76867d0` delivery, `94139e6`
+  RUNPATH fix, repair commit and re-pinned RPM still uncommitted at
+  `b0f4997`), and the four reviewer findings F1-F4, each to be closed with a
+  named evidence path in `docs/evidence/mesa-gallium/19-package-gbm.txt`.
+- Amended: T8 gains the installed-image `readelf -d` assertion (exactly
+  `[$ORIGIN]`, no `/mega/tmp` path, installed sha256 equal to the pins) and
+  the rollback proof through `tools/mesa-gallium/probe/gbm-display.py`; T6
+  gains the two verification criteria (both dated decisions recorded and
+  closed; F1-F4 closed with evidence).
+- Evidence: the plan file itself, `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`,
+  validated with `python3 yaml.safe_load` (revision 10, replan_count 7, wave
+  order T7 5 / T8 6 / T6 7) and an ASCII scan that found no non-ASCII byte.
+- Outcome: plan revision 10 committed and pushed; the seven in-flight repair
+  files are deliberately left uncommitted for the packaging round.
