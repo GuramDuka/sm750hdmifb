@@ -118,7 +118,7 @@ run_probe_script() {
     script=$2
     shift 2
     log=$WORKDIR/probe-$label.log
-    envs=("LD_LIBRARY_PATH=$LIBPATH")
+    envs=(-u SM750_PROBE_IMPORT_BREAK "LD_LIBRARY_PATH=$LIBPATH")
     while [ $# -gt 0 ] && [ "$1" != "--" ]; do
         envs+=("$1")
         shift

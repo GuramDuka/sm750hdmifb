@@ -7,7 +7,8 @@ import sys
 
 pattern = re.compile(r'staging-bench rows=(\d+) frame_bytes=(\d+) '
                      r'dma_bytes=(\d+) batches=(\d+) upload_us=(\d+) '
-                     r'flip_us=(\d+) ok=(\d+)')
+                     r'flip_us=(\d+) ok=(\d+) rows_total=(\d+) '
+                     r'rows_copied=(\d+) cursor_us=(\d+)')
 directory = pathlib.Path(sys.argv[1])
 groups = {}
 invalid = False
@@ -25,11 +26,12 @@ for log in sorted(directory.glob('phase-*.log')):
         groups.setdefault(rows, []).extend(valid[4:])
 if invalid or set(groups) != {4, 8, 16, 32, 64, 96, 128} or len(list(directory.glob('phase-*.log'))) != 14:
     sys.exit('No batch-size recommendation: incomplete or invalid capture.')
-print('rows  frames  median upload ms  p95 upload ms  median flip ms  batches/frame')
+print('rows  frames  median upload ms  p95 upload ms  median flip ms  cursor us  batches/frame')
 for rows, samples in sorted(groups.items()):
     times = sorted(s[4] / 1000 for s in samples)
     p95 = times[min(len(times) - 1, int((len(times) - 1) * .95))]
     print(f'{rows:4} {len(samples):7} {statistics.median(times):17.3f} '
           f'{p95:14.3f} {statistics.median(s[5] for s in samples)/1000:15.3f} '
+          f'{statistics.median(s[9] for s in samples):10.0f} '
           f'{statistics.median(s[3] for s in samples):14.0f}')
 print('Upload excludes vblank wait; defaults have been restored to sixteen rows.')

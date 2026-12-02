@@ -702,6 +702,8 @@ struct sm750_drm_device {
 	u64 rows_copied;
 	unsigned int staging_rows;
 	bool staging_measure;
+	/* Elapsed time of the last cursor-plane register write, in ns. */
+	u64 cursor_write_ns;
 	u32 shadow_upload_offset;
 	u32 scanout_offset;
 	u32 backbuffer_offset;
@@ -2957,12 +2959,13 @@ static bool sm750_present_staged_frame(struct sm750_drm_device *sdev)
 	mutex_unlock(&sdev->mode_lock);
 	if (sdev->staging_measure)
 		drm_info(&sdev->drm,
-			 "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu\n",
+			 "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu cursor_us=%llu\n",
 			 sdev->staging_rows, sdev->scanout_frame_size,
 			 sdev->staging_bytes, sdev->staging_batches,
 			 div_u64(uploaded_ns - sdev->staging_started_ns, 1000),
 			 div_u64(ktime_get_ns() - uploaded_ns, 1000), !ret,
-			 sdev->rows_total, sdev->rows_copied);
+			 sdev->rows_total, sdev->rows_copied,
+			 div_u64(READ_ONCE(sdev->cursor_write_ns), 1000));
 	if (ret) {
 		drm_err_ratelimited(&sdev->drm,
 			"full-frame backbuffer flip timed out; disabling flips and mirroring updates\n");
@@ -3564,6 +3567,7 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	bool rebuild_image;
 	int physical_x;
 	int physical_y;
+	u64 cursor_start_ns;
 	u32 location = 0;
 
 	mutex_lock(&sdev->cursor_lock);
@@ -3645,11 +3649,13 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 		(physical_x & SM750_DRM_HWC_LOCATION_X_MASK);
 	sm750_cursor_debug_update(source_width, source_height,
 				  physical_x, physical_y, location, false);
+	cursor_start_ns = ktime_get_ns();
 	poke32(SM750_DRM_HWC_LOCATION, location);
 	wmb();
 	poke32(SM750_DRM_HWC_ADDRESS,
 		SM750_DRM_HWC_ADDRESS_ENABLE |
 		(sdev->cursor_offset & SM750_DRM_HWC_ADDRESS_MASK));
+	WRITE_ONCE(sdev->cursor_write_ns, ktime_get_ns() - cursor_start_ns);
 unlock:
 	mutex_unlock(&sdev->cursor_lock);
 }

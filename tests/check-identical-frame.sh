@@ -587,12 +587,12 @@ plant_row_counters_removed() { # the saving is not measurable
 import sys
 p = sys.argv[1]
 s = open(p).read()
-old_field = ' ok=%u rows_total=%llu rows_copied=%llu\\n",\n'
+old_field = ' ok=%u rows_total=%llu rows_copied=%llu cursor_us=%llu\\n",\n'
 assert s.count(old_field) == 1, s.count(old_field)
-s = s.replace(old_field, ' ok=%u\\n",\n')
-old_args = '!ret,\n\t\t\t sdev->rows_total, sdev->rows_copied);\n'
+s = s.replace(old_field, ' ok=%u cursor_us=%llu\\n",\n')
+old_args = '!ret,\n\t\t\t sdev->rows_total, sdev->rows_copied,\n'
 assert s.count(old_args) == 1, s.count(old_args)
-open(p, 'w').write(s.replace(old_args, '!ret);\n'))
+open(p, 'w').write(s.replace(old_args, '!ret,\n'))
 MUT
 }
 

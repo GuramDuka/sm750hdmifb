@@ -45,9 +45,9 @@ Output:
 
 Scope note:
   The 320x200 minimum and the XRGB8888-only primary plane come from
-  src/sm750_drm.c:5510 (plane formats) and src/sm750_drm.c:5516 (mode_config
+  src/sm750_drm.c:5516 (plane formats) and src/sm750_drm.c:5528-5529 (mode_config
   min_width/min_height); a 64x64 or ARGB8888 framebuffer is rejected by the kernel.
-  fb_modifiers_not_supported is set (src/sm750_drm.c:5519), which drmGetCap confirms,
+  fb_modifiers_not_supported is set (src/sm750_drm.c:5527), which drmGetCap confirms,
   so DRM_FORMAT_MOD_LINEAR (0x0) is the only modifier and the export reports it.
   Registering the framebuffer needs no master and changes no CRTC; the framebuffer is
   removed again with drmModeRmFB.  The re-import proves the exported fd is consumable

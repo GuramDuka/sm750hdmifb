@@ -48,7 +48,7 @@ def main():
                 % (renderer, args.expect_renderer))
 
     # The primary plane advertises XRGB8888 only and the mode config rejects
-    # framebuffers below 320x200 (src/sm750_drm.c:5510,5516).
+    # framebuffers below 320x200 (src/sm750_drm.c:5516,5528-5529).
     width = 320
     height = 200
     handle, pitch, size = pc.dumb_buffer(drm, fd, width, height)

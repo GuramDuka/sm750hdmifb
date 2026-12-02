@@ -19,7 +19,8 @@ class ResultsTest(unittest.TestCase):
                     batches = (4423680 + rows * 4096 - 1) // (rows * 4096)
                     lines.append(f'staging-bench rows={rows} frame_bytes=4423680 '
                                  f'dma_bytes={size} batches={batches} upload_us=20000 '
-                                 f'flip_us=1000 ok={ok}\n')
+                                 f'flip_us=1000 ok={ok} rows_total=0 rows_copied=0 '
+                                 f'cursor_us=2\n')
                 pathlib.Path(folder, f'phase-{phase}-{rows}.log').write_text(''.join(lines))
             return subprocess.run(['python3', str(analyser), folder],
                                   capture_output=True, text=True)
@@ -28,6 +29,7 @@ class ResultsTest(unittest.TestCase):
         result = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('20.000', result.stdout)
+        self.assertIn('cursor us', result.stdout)
 
     def test_insufficient_frames(self):
         self.assertNotEqual(self.run_fixture(frames=29).returncode, 0)

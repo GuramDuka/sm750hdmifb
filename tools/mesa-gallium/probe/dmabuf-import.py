@@ -71,6 +71,19 @@ def main():
     dmabuf_fd = pc.prime_export(drm, fd, handle)
     mapping = pc.map_dmabuf(dmabuf_fd, size)
 
+    # A dumb buffer is linear.  Confirm the kernel advertises no modifier
+    # support (linear only) and then import with the explicit linear modifier.
+    cap = ctypes.c_uint64(0)
+    if drm.drmGetCap(fd, pc.DRM_CAP_ADDFB2_MODIFIERS, ctypes.byref(cap)):
+        pc.fail(4, "drmGetCap(DRM_CAP_ADDFB2_MODIFIERS) failed")
+    if cap.value != 0:
+        pc.fail(4, "kernel reports modifier support %d; expected linear only"
+                % cap.value)
+    modifier = pc.DRM_FORMAT_MOD_LINEAR
+    if modifier != 0x0:
+        pc.fail(4, "import modifier 0x%x is not DRM_FORMAT_MOD_LINEAR"
+                % modifier)
+
     row = bytearray(pitch * height)
     for y in range(height):
         for x in range(width):
@@ -86,14 +99,17 @@ def main():
                pc.EGL_DMA_BUF_PLANE0_FD_EXT, dmabuf_fd,
                pc.EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
                pc.EGL_DMA_BUF_PLANE0_PITCH_EXT, pitch,
+               pc.EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, modifier & 0xffffffff,
+               pc.EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, modifier >> 32,
                pc.EGL_WIDTH, width, pc.EGL_HEIGHT, height,
                pc.EGL_NONE]
     image = pc.create_egl_image(egl, dpy, attribs)
     if not image:
         pc.fail(3, "eglCreateImageKHR(ARGB8888) failed, EGL error 0x%04x"
                 % egl.eglGetError())
-    print("IMPORT: fourcc=ARGB8888 fd=%d %dx%d pitch=%d offset=0"
-          % (dmabuf_fd, width, height, pitch))
+    print("IMPORT: fourcc=ARGB8888 fd=%d %dx%d pitch=%d offset=0 "
+          "modifier=0x%x (DRM_FORMAT_MOD_LINEAR)"
+          % (dmabuf_fd, width, height, pitch, modifier))
 
     tex = pc.import_texture(egl, gl, dpy, image)
     buf = pc.read_texture_rgba(gl, tex, width, height)

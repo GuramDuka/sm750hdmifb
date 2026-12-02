@@ -3,15 +3,17 @@ Date: 2026-12-02. Actor: gem-implementer subagent, plan 20261202-sm750-mesa-gall
 Probe: tools/mesa-gallium/probe/dmabuf-import.py (python 3, ctypes, no gbm headers)
   libdrm drmModeCreateDumbBuffer(64x64, bpp 32) -> drmPrimeHandleToFD(DRM_CLOEXEC|DRM_RDWR)
   -> mmap the exported fd -> fill a B=(x*3) G=(y*5) R=0x40 A=0xff pattern ->
-  eglCreateImageKHR(EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, fd/pitch/offset/format)
-  -> glEGLImageTargetTexture2DOES -> FBO attach -> glReadPixels RGBA.  Six samples
-  across the image are compared with the fill; any mismatch exits 7.
-Library: /mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so
+  eglCreateImageKHR(EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT,
+  fd/pitch/offset/format/modifier) -> glEGLImageTargetTexture2DOES -> FBO attach ->
+  glReadPixels RGBA.  Six samples across the image are compared with the fill; any
+  mismatch exits 7.  drmGetCap(DRM_CAP_ADDFB2_MODIFIERS) must report 0 and the
+  plane modifier must be DRM_FORMAT_MOD_LINEAR (0x0), else the probe exits 4.
+Library: /mega/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri/libgallium-25.3.6.so
   sha256 dc72cc9197ad4ce23ec7464f511f144108c2e4884bad9a09761d4f54fd9162b8
 Device: /dev/dri/card0, PCI 126f:0750, kernel 7.3.5-100.fc43.x86_64
 
 Run 1:
-  LD_LIBRARY_PATH=/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/egl:/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gbm:/mnt/INTEL_SSDSC2KB038T8_PHYF320200Y73P8EGN/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri \
+  LD_LIBRARY_PATH=/mega/tmp/sm750/mesa-gallium/build-sm750/src/egl:/mega/tmp/sm750/mesa-gallium/build-sm750/src/gbm:/mega/tmp/sm750/mesa-gallium/build-sm750/src/gallium/targets/dri \
     python3 tools/mesa-gallium/probe/dmabuf-import.py --card /dev/dri/card0 \
       --expect-driver sm750hdmidrm --expect-renderer llvmpipe
   Output:
@@ -26,7 +28,7 @@ Run 1:
     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
     DUMB: 64x64 bpp=32 handle=1 pitch=256 size=16384
     DMABUF_FD: 12 (DRM_CLOEXEC|DRM_RDWR)
-    IMPORT: fourcc=ARGB8888 fd=12 64x64 pitch=256 offset=0
+    IMPORT: fourcc=ARGB8888 fd=12 64x64 pitch=256 offset=0 modifier=0x0 (DRM_FORMAT_MOD_LINEAR)
     SAMPLE: (0,0) got=(64, 0, 0, 255) want=(64, 0, 0, 255)
     SAMPLE: (63,0) got=(64, 0, 189, 255) want=(64, 0, 189, 255)
     SAMPLE: (0,63) got=(64, 59, 0, 255) want=(64, 59, 0, 255)
@@ -53,7 +55,7 @@ Run 2 (repeat, same command and environment):
     GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
     DUMB: 64x64 bpp=32 handle=1 pitch=256 size=16384
     DMABUF_FD: 12 (DRM_CLOEXEC|DRM_RDWR)
-    IMPORT: fourcc=ARGB8888 fd=12 64x64 pitch=256 offset=0
+    IMPORT: fourcc=ARGB8888 fd=12 64x64 pitch=256 offset=0 modifier=0x0 (DRM_FORMAT_MOD_LINEAR)
     SAMPLE: (0,0) got=(64, 0, 0, 255) want=(64, 0, 0, 255)
     SAMPLE: (63,0) got=(64, 0, 189, 255) want=(64, 0, 189, 255)
     SAMPLE: (0,63) got=(64, 59, 0, 255) want=(64, 59, 0, 255)
@@ -71,5 +73,8 @@ Scope note:
   The dmabuf is produced without gbm: libdrm dumb buffer plus PRIME export.  The
   import is identified by the driver through the rebuilt libgallium screen
   (EGL_DRIVER sm750hdmidrm, llvmpipe renderer); the imported pixels are readable,
-  so this is an import, not just an accepted handle.  Two runs in fresh processes
-  reproduce the same result.  The probe never takes DRM master (drmIsMaster 0).
+  so this is an import, not just an accepted handle.  The IMPORT line records the
+  plane modifier, and the probe asserts DRM_FORMAT_MOD_LINEAR (0x0) after
+  confirming that DRM_CAP_ADDFB2_MODIFIERS is 0, so linear is checked rather than
+  assumed.  Two runs in fresh processes reproduce the same result.  The probe
+  never takes DRM master (drmIsMaster 0).
