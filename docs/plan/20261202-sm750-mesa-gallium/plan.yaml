@@ -152,7 +152,7 @@ decisions:
   - "G6 is evaluated at T5, not in wave 1: it needs the T2 descriptor and an owner-present KWin session; wave 1 proves the harness and records the before baseline."
   - "The plan review gate is exhausted after two blocking attempts; revision 4 is not reviewed by a critic. Residual risk is recorded and T6 independent acceptance still applies."
   - "The DKMS package stays noarch and kernel-only; the DRI library stack ships in one architecture-specific RPM and is not built per kernel."
-  - "make check has 18 recipe commands (Makefile:32-51, docs/AUDIT.md:23, docs/TEST-STRATEGY.md:85), not 17; the count is frozen and the new gate is opt-in."
+  - "make check has 18 recipe commands - Makefile:32-51 holds exactly 18 recipe commands (docs/AUDIT.md:23, docs/TEST-STRATEGY.md:85) - not 17; the count is now asserted by tests/check-drm-module.sh (added in commit 5f06de185dc9cd2b61c82675b10734145e83cdb1), and the new gate is opt-in."
   - "Hardware install, session restart and measurement are owner-gated; plasmalogin owns card0, so the owner stops it and no agent touches seat, VT or another uid."
   - "Every task appends one docs/LOGBOOK.md entry, commits only owned paths, pushes origin main and verifies git ls-remote origin refs/heads/main equals git rev-parse HEAD."
 

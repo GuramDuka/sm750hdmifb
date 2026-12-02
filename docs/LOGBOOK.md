@@ -6633,3 +6633,29 @@ with this retraction in hand.
   `docs/evidence/mesa-gallium/09-dmabuf-export.txt`, this entry.
 - Outcome: task T3 complete; committed and pushed, and
   `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD`.
+### 2026-12-02T11:30Z | gem-planner | correction to plan.yaml:155 - the 18-command claim names its real asserter
+
+- Corrects: the 18-command decision line at
+  `docs/plan/20261202-sm750-mesa-gallium/plan.yaml:155`, carried in through
+  the revision 2 entry ("### 2026-12-02T09:20Z | gem-planner | plan revision
+  2 for the SM750 Mesa gallium driver") and the revision 4 entry ("###
+  2026-12-02T10:05Z | gem-planner | revision 4 of the SM750 Mesa gallium
+  plan"). The line stated that the check-recipe command count "is frozen"
+  with no asserter; the wave-2 integration review flagged that the plan
+  justified the freeze by a check that asserted nothing.
+- Change: the line now states that `Makefile:32-51` holds exactly 18 recipe
+  commands and that the count is now asserted by
+  `tests/check-drm-module.sh` (added in commit
+  `5f06de185dc9cd2b61c82675b10734145e83cdb1`, which compares
+  `$check_commands` against 18 at `tests/check-drm-module.sh:415`). No other
+  plan text changed: objective, status, revision 4, replan_count 3, waves,
+  tasks, acceptance criteria and the exhausted-gate record are byte-identical
+  apart from this one line.
+- Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`,
+  `docs/LOGBOOK.md`, this entry.
+- Verification: `git diff --stat` shows 1 insertion and 1 deletion in
+  `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`; PyYAML parses it
+  (revision 4, 6 tasks, 14 decisions); 0 non-ASCII bytes in both files.
+- Outcome: text correction inside revision 4, gate stays exhausted; committed
+  and pushed, `git ls-remote origin refs/heads/main` equals `git rev-parse
+  HEAD`.
