@@ -293,4 +293,161 @@ for pat in "^READBACK: PASS" "^SCREEN_IS_PRIVATE: " "^VM_RSS_DELTA_KB: " \
 done
 echo "PASS: both gallium images in one process, frame read back by fd"
 
+# Kernel-name-selected gbm backend: the private vendor json lives beside the
+# private EGL in /usr/lib64/gbm, stock libgbm resolves the backend from
+# drmGetVersion(fd)->name, and the backend creates the screen from the private
+# libgallium. Nothing here sets GBM_BACKEND or MESA_LOADER_DRIVER_OVERRIDE.
+SELGBM=$WORKDIR/selector-05-gbm
+GBACK=$SELGBM/lib/sm750hdmidrm_gbm.so
+GEGL=$SELGBM/lib/libEGL_sm750hdmifb.so.0
+GGAL=$SELGBM/lib/libgallium-sm750hdmifb-25.3.6.so
+GJSON=$SELGBM/05_sm750hdmifb-mesa.json
+GMAN=$SELGBM/MANIFEST
+GSUMS=$SELGBM/SHA256SUMS
+for f in "$GBACK" "$GEGL" "$GGAL" "$GJSON" "$GMAN" "$GSUMS"; do
+    [ -f "$f" ] || fail "missing gbm selector artefact $f (build mesa/build.sh)"
+done
+belf=$(LC_ALL=C readelf -d "$GBACK")
+printf '%s\n' "$belf" | grep -q "SONAME.*sm750hdmidrm_gbm.so" ||
+    fail "private gbm backend lacks its SONAME"
+printf '%s\n' "$belf" | grep -q "NEEDED.*libgallium-sm750hdmifb-25.3.6.so" ||
+    fail "private gbm backend does not name the private gallium SONAME"
+printf '%s\n' "$belf" | grep -q "RUNPATH.*\$ORIGIN" ||
+    fail "private gbm backend lacks the \$ORIGIN runpath"
+LC_ALL=C nm -D --defined-only "$GBACK" | grep -q "gbmint_get_backend" ||
+    fail "private gbm backend does not export gbmint_get_backend"
+python3 - "$GJSON" <<'EOF' || fail "private gbm vendor json is wrong"
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="ascii"))
+lib = doc["ICD"]["library_path"]
+if lib != "/usr/lib64/gbm/libEGL_sm750hdmifb.so.0":
+    raise SystemExit("library_path %r" % lib)
+EOF
+grep -qx "lib/sm750hdmidrm_gbm.so /usr/lib64/gbm/sm750hdmidrm_gbm.so" "$GMAN" ||
+    fail "MANIFEST lacks the gbm backend install path"
+grep -qx "lib/libgallium-sm750hdmifb-25.3.6.so /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so" "$GMAN" ||
+    fail "MANIFEST lacks the private gallium install path"
+grep -qx "lib/libEGL_sm750hdmifb.so.0 /usr/lib64/gbm/libEGL_sm750hdmifb.so.0" "$GMAN" ||
+    fail "MANIFEST lacks the private EGL install path"
+grep -qx "05_sm750hdmifb-mesa.json /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json" "$GMAN" ||
+    fail "MANIFEST lacks the vendor json install path"
+[ "$(wc -l <"$GMAN")" -eq 4 ] || fail "MANIFEST does not have four rows"
+( cd "$SELGBM" && sha256sum -c --quiet SHA256SUMS ) ||
+    fail "selector-05-gbm SHA256SUMS does not verify"
+echo "PASS: gbm selector MANIFEST, json, SONAME, NEEDED, runpath, SHA256SUMS"
+
+gbms=$(mktemp -d "${TMPDIR}/check-gbm.XXXXXX") || fail "cannot stage a gbm dir"
+trap 'rm -rf "$stage" "$gbms"' EXIT
+mkdir "$gbms/gbm" "$gbms/nogbm" "$gbms/vendor" || fail "cannot populate $gbms"
+copy_host_gbm() {
+    dest=$1
+    for f in /usr/lib64/gbm/*; do
+        n=${f##*/}
+        if [ -L "$f" ]; then
+            ln -s "$(readlink -f "$f")" "$dest/$n"
+        else
+            cp "$f" "$dest/$n"
+        fi
+    done
+}
+copy_host_gbm "$gbms/gbm"
+copy_host_gbm "$gbms/nogbm"
+cp "$SELGBM"/lib/* "$gbms/gbm/" || fail "cannot stage the private gbm selector"
+for f in /usr/share/glvnd/egl_vendor.d/*.json; do
+    [ -f "$f" ] && cp "$f" "$gbms/vendor/"
+done
+cp "$GJSON" "$gbms/vendor/" || fail "cannot stage the gbm vendor json"
+
+gbm_probe_ns() {
+    log=$1
+    card=$2
+    gbm_dir=$3
+    unshare -r -m sh -c "mount --bind '$gbm_dir' /usr/lib64/gbm && \
+            mount --bind '$gbms/vendor' /usr/share/glvnd/egl_vendor.d && \
+            env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C \
+            python3 '$P/gbm-display.py' --card '$card'" >"$log" 2>&1
+}
+
+gbmlog=$WORKDIR/probe-gbm-backend.log
+gbm_probe_ns "$gbmlog" "$CARD" "$gbms/gbm" || {
+    cat "$gbmlog" >&2
+    fail "kernel-name gbm backend probe failed (log $gbmlog)"
+}
+grep -qx "GBM_BACKEND_OBJECTS: /usr/lib64/gbm/sm750hdmidrm_gbm.so" "$gbmlog" || {
+    cat "$gbmlog" >&2
+    fail "libgbm did not load the kernel-name-selected backend"
+}
+for pat in "^GBM_BACKEND: drm" "^DISPLAY: created" "^EGL_DRIVER: sm750hdmidrm" \
+           "^EGL_MESA_query_driver: sm750hdmidrm" "^EGL_CONTEXT: 0x" \
+           "^GL_ERROR: 0"; do
+    grep -q "$pat" "$gbmlog" || {
+        cat "$gbmlog" >&2
+        fail "kernel-name gbm backend log lacks $pat"
+    }
+done
+[ "$(grep -c 'sm750hdmidrm: SM750 screen created' "$gbmlog")" -eq 1 ] || {
+    cat "$gbmlog" >&2
+    fail "the SM750 screen line is not printed exactly once"
+}
+echo "PASS: kernel-name gbm backend creates the private SM750 screen, no env var"
+
+declined=0
+for card in /dev/dri/card*; do
+    name=${card##*/}
+    dev=/sys/class/drm/$name/device
+    [ -r "$dev/vendor" ] || continue
+    case $(cat "$dev/vendor") in
+        0x10de|0x10DE) ;;
+        *) continue ;;
+    esac
+    declined=$((declined + 1))
+    dlog=$WORKDIR/probe-gbm-decline-$name.log
+    gbm_probe_ns "$dlog" "$card" "$gbms/gbm" || {
+        cat "$dlog" >&2
+        fail "decline arm $name failed (log $dlog)"
+    }
+    for pat in "^GBM_BACKEND: nvidia" "^DISPLAY: created" "^GL_VENDOR: NVIDIA" \
+               "^GL_ERROR: 0"; do
+        grep -q "$pat" "$dlog" || {
+            cat "$dlog" >&2
+            fail "decline arm $name log lacks $pat"
+        }
+    done
+    grep -q "^EGL_DRIVER: *$" "$dlog" &&
+        grep -q "^EGL_MESA_query_driver: *$" "$dlog" || {
+            cat "$dlog" >&2
+            fail "decline arm $name reported a Mesa driver"
+        }
+    grep -q "llvmpipe" "$dlog" && {
+        cat "$dlog" >&2
+        fail "decline arm $name substituted llvmpipe"
+    }
+    [ "$(grep -c 'sm750hdmidrm: SM750 screen created' "$dlog")" -eq 0 ] || {
+        cat "$dlog" >&2
+        fail "decline arm $name printed the SM750 screen line"
+    }
+done
+[ "$declined" -gt 0 ] || fail "no NVIDIA card found for the decline arm"
+echo "PASS: $declined NVIDIA card(s) keep the stock backend and driver"
+
+nblog=$WORKDIR/probe-gbm-nobackend.log
+gbm_probe_ns "$nblog" "$CARD" "$gbms/nogbm" || {
+    cat "$nblog" >&2
+    fail "negative control probe failed (log $nblog)"
+}
+for pat in "^GBM_BACKEND: drm" "^EGL_DRIVER: kms_swrast" \
+           "^EGL_MESA_query_driver: kms_swrast" "^GL_ERROR: 0"; do
+    grep -q "$pat" "$nblog" || {
+        cat "$nblog" >&2
+        fail "negative control log lacks $pat"
+    }
+done
+grep -q "sm750hdmidrm_gbm.so" "$nblog" && {
+    cat "$nblog" >&2
+    fail "negative control still loaded the private backend"
+}
+[ "$(grep -c 'sm750hdmidrm: SM750 screen created' "$nblog")" -eq 0 ] ||
+    fail "negative control printed the SM750 screen line"
+echo "PASS: with the private backend removed selection reverts to kms_swrast"
+
 echo "RESULT: PASS"

@@ -1,0 +1,56 @@
+--- a/src/gbm/backends/dri/gbm_dri.c
++++ b/src/gbm/backends/dri/gbm_dri.c
+@@ -286,7 +286,11 @@
+    char *driver_name;
+    int ret;
+ 
++#ifdef SM750_GBM_BACKEND
++   driver_name = strdup("sm750hdmidrm");
++#else
+    driver_name = loader_get_driver_for_fd(dri->base.v0.fd);
++#endif
+    if (!driver_name)
+       return -1;
+ 
+@@ -1193,6 +1197,19 @@
+    int ret;
+    bool force_sw;
+ 
++#ifdef SM750_GBM_BACKEND
++   drmVersionPtr version = drmGetVersion(fd);
++   bool is_sm750 = version && version->name &&
++                   strcmp(version->name, "sm750hdmidrm") == 0;
++
++   if (version)
++      drmFreeVersion(version);
++   if (!is_sm750) {
++      fprintf(stderr, "sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm\n");
++      return NULL;
++   }
++#endif
++
+    dri = calloc(1, sizeof *dri);
+    if (!dri)
+       return NULL;
+--- a/src/gbm/backends/dri/meson.build
++++ b/src/gbm/backends/dri/meson.build
+@@ -26,4 +26,19 @@
+   name_prefix : '',
+ )
+ 
++# libgbm picks a backend by the kernel driver name, so this image is only
++# dlopen()ed for an fd whose drmGetVersion() name is sm750hdmidrm.
++shared_library(
++  'sm750hdmidrm_gbm',
++  files('gbm_dri.c', 'gbm_driint.h'),
++  include_directories : [inc_gallium, incs_gbm_dri, inc_loader, inc_st_dri, inc_gallium_aux],
++  c_args : [flags_gbm_dri, '-DSM750_GBM_BACKEND'],
++  link_args : [ld_args_gc_sections],
++  link_with : [libloader, libgallium_dri],
++  dependencies : [deps_gbm_dri, dep_dl, dep_gbm, dep_libdrm, idep_mesautil, idep_xmlconfig],
++  gnu_symbol_visibility : 'hidden',
++  install : false,
++  name_prefix : '',
++)
++
+ devenv.set('GBM_BACKENDS_PATH', meson.current_build_dir())

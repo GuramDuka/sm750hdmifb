@@ -81,6 +81,7 @@ cp "$REPO"/mesa/winsys/sm750/drm/* "$SRC/src/gallium/winsys/sm750/drm/"
 
 (cd "$SRC" && patch -p1 --forward --batch <"$REPO"/mesa/patches/0001-sm750-gallium.patch)
 (cd "$SRC" && patch -p1 --forward --batch <"$REPO"/mesa/patches/0002-no-env-selector.patch)
+(cd "$SRC" && patch -p1 --forward --batch <"$REPO"/mesa/patches/0003-sm750-gbm-backend.patch)
 
 # loader_dri3_helper.c needs xshmfence, whose devel package is not installed.
 PKG_CONFIG_PATH=${PKG_CONFIG_PATH:-}
@@ -174,6 +175,41 @@ cat >"$SEL/05_sm750hdmifb-mesa.json" <<EOF
 EOF
 ( cd "$SEL" && sha256sum lib/* 05_sm750hdmifb-mesa.json >SHA256SUMS )
 echo "build.sh: selector $SEL ($(cut -d' ' -f1 "$SEL/SHA256SUMS" | tr '\n' ' '))"
+
+# Kernel-name gbm backend: libgbm resolves "<drmGetVersion name>_gbm.so" under
+# /usr/lib64/gbm, so this build provides the SM750 screen before EGL runs and
+# the private EGL keeps its vendor file next to it for the stock backend case.
+BACKEND=$BUILD/src/gbm/backends/dri/sm750hdmidrm_gbm.so
+[ -f "$BACKEND" ] || { echo "build.sh: $BACKEND was not produced" >&2; exit 2; }
+SEL_GBM=$WORKDIR/selector-05-gbm
+BACKEND_SEL=sm750hdmidrm_gbm.so
+rm -rf "$SEL_GBM"
+mkdir -p "$SEL_GBM/lib"
+cp "$LIB" "$SEL_GBM/lib/$GALLIUM_SEL"
+cp "$EGL" "$SEL_GBM/lib/$EGL_SEL"
+cp "$BACKEND" "$SEL_GBM/lib/$BACKEND_SEL"
+patchelf --set-soname "$GALLIUM_SEL" "$SEL_GBM/lib/$GALLIUM_SEL"
+patchelf --set-soname "$EGL_SEL" \
+    --replace-needed "libgallium-$VERSION.so" "$GALLIUM_SEL" \
+    --set-rpath '$ORIGIN' "$SEL_GBM/lib/$EGL_SEL"
+patchelf --replace-needed "libgallium-$VERSION.so" "$GALLIUM_SEL" \
+    --set-rpath '$ORIGIN' "$SEL_GBM/lib/$BACKEND_SEL"
+cat >"$SEL_GBM/05_sm750hdmifb-mesa.json" <<EOF
+{
+    "file_format_version" : "1.0.0",
+    "ICD" : {
+        "library_path" : "/usr/lib64/gbm/$EGL_SEL"
+    }
+}
+EOF
+cat >"$SEL_GBM/MANIFEST" <<EOF
+lib/$BACKEND_SEL /usr/lib64/gbm/$BACKEND_SEL
+lib/$GALLIUM_SEL /usr/lib64/gbm/$GALLIUM_SEL
+lib/$EGL_SEL /usr/lib64/gbm/$EGL_SEL
+05_sm750hdmifb-mesa.json /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+EOF
+( cd "$SEL_GBM" && sha256sum lib/* 05_sm750hdmifb-mesa.json >SHA256SUMS )
+echo "build.sh: selector-gbm $SEL_GBM ($(cut -d' ' -f1 "$SEL_GBM/SHA256SUMS" | tr '\n' ' '))"
 if [ "$elapsed" -gt 1200 ]; then
     echo "build.sh: build took ${elapsed}s, over the 1200s budget" >&2
     exit 3
