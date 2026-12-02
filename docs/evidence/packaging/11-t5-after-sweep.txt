@@ -1,324 +1,345 @@
-T5 wave 4 arm B - after sweep on module 0.6.20 with staging_timing=Y and the staged Mesa gallium preloaded into plasmalogin
+T5 wave 4 arm B (rerun) - after sweep on module 0.6.20 with staging_timing=Y and the SM750 libgallium preloaded into the user session through ~/.config/environment.d/90-sm750-mesa.conf
 captured by: gem-devops subagent, 2026-12-02
-scope: one bounded pointer sweep; no RPM install, no plasmalogin restart, no VT/seat/logind change
+scope: one bounded pointer sweep, same shape as arm A; no RPM install, no service restart by this agent, no VT/seat/logind change, no root beyond the allowlisted helpers
+
+WHY THIS RERUN
+  The first after-sweep capture is void and is kept as docs/evidence/packaging/11-t5-after-sweep-invalid-env.txt: its LD_PRELOAD came from the service-level drop-in /etc/systemd/system/plasmalogin.service.d/10-sm750-mesa.conf, which never reached the user session (the owner's environ check of the running compositor showed no LD_PRELOAD). This file is the rerun after the owner wrote ~/.config/environment.d/90-sm750-mesa.conf and restarted plasmalogin.
 
 ENVIRONMENT EVIDENCE
-proven (read-only):
-  drop-in: /etc/systemd/system/plasmalogin.service.d/10-sm750-mesa.conf, 82 bytes, sha256 1a5aa42c9b968eb2159a94fefb506182f8e3d365f46b72277630f896acd1c771
-  drop-in contents: [Service] / Environment=LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
-  systemctl show plasmalogin -p Environment -> Environment=LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so SDDM_SEATS=seat0
-  systemctl show plasmalogin -p ExecStart -> /usr/bin/plasmalogin, pid=2250349, start_time=Wed 2026-12-02 16:46:13 MSK (13:46:13 UTC)
-  library present: -rwxr-xr-x root root 22522008 2025-12-01 /usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+proven, read-only by this agent:
+  systemctl show plasmalogin -p Environment -> Environment=SDDM_SEATS=seat0, i.e. the unit no longer carries LD_PRELOAD
+  /etc/systemd/system/plasmalogin.service.d/ holds only override.conf (275 B, dated 2026-11-17); the LD_PRELOAD drop-in is gone
+  plasmalogin ActiveEnterTimestamp=Wed 2026-12-02 16:52:45 MSK, ExecMainPID=2341412
+  kwin: pid 2341874, uid 1000, started Wed 2026-12-02 16:52:47 MSK (ps -eo uid,pid,lstart)
+  so the compositor was restarted 13:52:45Z after the owner's change, and this sweep ran against that new session
+owner-reported, NOT re-read by this agent:
+  the owner's check of the running compositor prints
+    LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so
+    LD_LIBRARY_PATH=/usr/local/cuda/lib64
+  /home/duka is 0700 duka:duka and this agent is uid 1005 coder, so stat of /home/duka/.config is EACCES and the environment.d file itself was not read. /proc/2341874/environ was not read either (different uid; EACCES is expected and was not retried). The two assignments above are the load-bearing part of the owner's line; the surrounding text is relayed, not re-typed by this agent.
 inferred, NOT proven:
-  that the plasmalogin/kwin processes inherited LD_PRELOAD and resolved it to this file. /proc/2250349/environ is EACCES (root-owned) and /proc/2250728/maps is EACCES (uid 1000), so the loaded library is not readable from either process.
-  journalctl -b carries no renderer line for this session. Its only libgallium-25.3.6.so hits are a coder eglinfo coredump at 11:36:39 MSK and a kwin drisw_init_screen backtrace at 10:07 MSK, both before the drop-in existed, so neither is evidence about this session.
+  that kwin's EGL display resolves to sm750hdmidrm and that the sm750 winsys executes the frames (see DESCRIPTOR PATH below).
+  journalctl -b since 2026-12-02 16:52:45 is 31 lines, none about kwin, EGL, renderer, libgallium or sm750.
 
 START MARKER
-date_utc=2026-12-02T13:46:38Z
-proc_uptime=33644.65 431825.64
+date_utc=2026-12-02T13:57:41Z
+proc_uptime=34307.90 439742.23
 uname_r=7.3.5-100.fc43.x86_64
 module_version=0.6.20
-staging_timing=Y
+staging_timing=Y (command sudo -n /usr/local/sbin/sm750-param set staging_timing 1, stdout "staging_timing: N -> Y", exit 0, read-back Y)
 enable_dma=N
 backbuffer_staging=Y
 disable_dma=N
-kwin_pid=2250728
-kwin_args=/usr/bin/kwin_wayland --wayland-fd 7 --socket wayland-0 --xwayland-fd 8 --xwayland-fd 9 --xwayland-display :0 --xwayland-xauthority /run/user/1000/xauth_HplxdU --xwayland (pgrep output, command line truncated)
-last_staging_bench_before_sweep=[33665.769095] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10060 flip_us=12113 ok=1 rows_total=1080 rows_copied=123 (line 1256 of the dmesg staging-bench stream)
-last_staging_bench_line_number_before_sweep=1256
+last_staging_bench_line_before_sweep=[33725.801623] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7882 flip_us=7741 ok=1 rows_total=1080 rows_copied=80 (dmesg line 1616 and staging-bench record 1231 of the stream at that moment)
+  the counter had been off since 13:48:51Z, so no staging-bench line exists between 33725.80 and the enable at 13:57:41
 
 DEFINITIVE SWEEP
 command: sudo -n /usr/local/sbin/sm750-mouse --seconds 20 --rate 10 --pattern jitter
-pre  utc=2026-12-02T13:47:08Z uptime=33675.24
-post utc=2026-12-02T13:47:29Z uptime=33695.68
-duration ~20.4 s
+pre  utc=2026-12-02T13:57:47Z uptime=34314.06
+post utc=2026-12-02T13:58:07Z uptime=34334.53
+duration ~20.5 s
 stdout: virtual pointer: /dev/input/event13
 stdout: virtual pointer removed after 200 events
 sweep_exit=0
+device creation: [34313.212064] input: sm750 probe pointer as /devices/virtual/input/input24, 0.85 s before the window start. dmesg logs the creation but not the uinput removal, so the removal has no timestamp.
 
-WINDOW LINES (dmesg staging-bench with uptime > 33675.24 and <= 33695.68): 240 lines
-[33675.240904] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7317 flip_us=2966 ok=1 rows_total=1080 rows_copied=44
-[33675.357679] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6817 flip_us=15654 ok=1 rows_total=1080 rows_copied=0
-[33675.441051] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6407 flip_us=3930 ok=1 rows_total=1080 rows_copied=0
-[33675.541030] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5377 flip_us=4746 ok=1 rows_total=1080 rows_copied=0
-[33675.641153] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6374 flip_us=930 ok=1 rows_total=1080 rows_copied=0
-[33675.674458] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8709 flip_us=1599 ok=1 rows_total=1080 rows_copied=44
-[33675.741163] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7336 flip_us=2865 ok=1 rows_total=1080 rows_copied=44
-[33675.841254] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8065 flip_us=1830 ok=1 rows_total=1080 rows_copied=0
-[33675.941269] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5989 flip_us=4372 ok=1 rows_total=1080 rows_copied=0
-[33676.041354] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6859 flip_us=3048 ok=1 rows_total=1080 rows_copied=0
-[33676.141370] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5881 flip_us=3653 ok=1 rows_total=1080 rows_copied=0
-[33676.174790] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6681 flip_us=4196 ok=1 rows_total=1080 rows_copied=44
-[33676.241450] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8855 flip_us=1635 ok=1 rows_total=1080 rows_copied=44
-[33676.341475] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5089 flip_us=6371 ok=1 rows_total=1080 rows_copied=0
-[33676.441552] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6912 flip_us=3899 ok=1 rows_total=1080 rows_copied=0
-[33676.541659] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6603 flip_us=4170 ok=1 rows_total=1080 rows_copied=0
-[33676.641653] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6376 flip_us=5261 ok=1 rows_total=1080 rows_copied=0
-[33676.675041] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6713 flip_us=5083 ok=1 rows_total=1080 rows_copied=44
-[33676.741768] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6890 flip_us=5188 ok=1 rows_total=1080 rows_copied=44
-[33676.841775] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6720 flip_us=4311 ok=1 rows_total=1080 rows_copied=0
-[33676.941867] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7056 flip_us=3851 ok=1 rows_total=1080 rows_copied=0
-[33677.041871] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7102 flip_us=3997 ok=1 rows_total=1080 rows_copied=0
-[33677.141928] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8727 flip_us=2179 ok=1 rows_total=1080 rows_copied=44
-[33677.175339] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7058 flip_us=3925 ok=1 rows_total=1080 rows_copied=44
-[33677.242029] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6276 flip_us=4660 ok=1 rows_total=1080 rows_copied=0
-[33677.342032] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5190 flip_us=6970 ok=1 rows_total=1080 rows_copied=0
-[33677.442132] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5080 flip_us=6954 ok=1 rows_total=1080 rows_copied=0
-[33677.542129] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7555 flip_us=4067 ok=1 rows_total=1080 rows_copied=0
-[33677.642208] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6900 flip_us=4753 ok=1 rows_total=1080 rows_copied=44
-[33677.675549] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8160 flip_us=3700 ok=1 rows_total=1080 rows_copied=44
-[33677.758922] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6250 flip_us=3793 ok=1 rows_total=1080 rows_copied=0
-[33677.859245] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6274 flip_us=5100 ok=1 rows_total=1080 rows_copied=0
-[33677.959095] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5821 flip_us=6065 ok=1 rows_total=1080 rows_copied=0
-[33678.059122] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8842 flip_us=3343 ok=1 rows_total=1080 rows_copied=0
-[33678.159122] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6882 flip_us=5190 ok=1 rows_total=1080 rows_copied=0
-[33678.192536] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8094 flip_us=4352 ok=1 rows_total=1080 rows_copied=44
-[33678.259227] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8995 flip_us=398 ok=1 rows_total=1080 rows_copied=44
-[33678.359322] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7790 flip_us=2754 ok=1 rows_total=1080 rows_copied=0
-[33678.459326] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6283 flip_us=5485 ok=1 rows_total=1080 rows_copied=0
-[33678.559418] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8525 flip_us=4113 ok=1 rows_total=1080 rows_copied=0
-[33678.642753] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6458 flip_us=2150 ok=1 rows_total=1080 rows_copied=44
-[33678.676173] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7645 flip_us=4175 ok=1 rows_total=1080 rows_copied=44
-[33678.759529] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6489 flip_us=5253 ok=1 rows_total=1080 rows_copied=0
-[33678.859519] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5231 flip_us=7540 ok=1 rows_total=1080 rows_copied=0
-[33678.959645] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5815 flip_us=6518 ok=1 rows_total=1080 rows_copied=0
-[33679.059643] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6891 flip_us=4650 ok=1 rows_total=1080 rows_copied=0
-[33679.159727] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9046 flip_us=3527 ok=1 rows_total=1080 rows_copied=44
-[33679.193100] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6347 flip_us=6459 ok=1 rows_total=1080 rows_copied=44
-[33679.259736] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5793 flip_us=7107 ok=1 rows_total=1080 rows_copied=0
-[33679.359847] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5746 flip_us=7510 ok=1 rows_total=1080 rows_copied=0
-[33679.459837] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6740 flip_us=5433 ok=1 rows_total=1080 rows_copied=0
-[33679.559895] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6109 flip_us=6269 ok=1 rows_total=1080 rows_copied=0
-[33679.659967] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7834 flip_us=5165 ok=1 rows_total=1080 rows_copied=44
-[33679.693315] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6339 flip_us=7053 ok=1 rows_total=1080 rows_copied=44
-[33679.759993] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6572 flip_us=5826 ok=1 rows_total=1080 rows_copied=0
-[33679.860151] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5375 flip_us=7134 ok=1 rows_total=1080 rows_copied=0
-[33679.960095] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5728 flip_us=6639 ok=1 rows_total=1080 rows_copied=0
-[33680.060200] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5552 flip_us=5688 ok=1 rows_total=1080 rows_copied=0
-[33680.143605] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6656 flip_us=5818 ok=1 rows_total=1080 rows_copied=44
-[33680.176881] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6461 flip_us=5525 ok=1 rows_total=1080 rows_copied=44
-[33680.260304] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5370 flip_us=8449 ok=1 rows_total=1080 rows_copied=0
-[33680.360392] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5229 flip_us=7575 ok=1 rows_total=1080 rows_copied=0
-[33680.460398] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5245 flip_us=7718 ok=1 rows_total=1080 rows_copied=0
-[33680.560489] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5416 flip_us=7598 ok=1 rows_total=1080 rows_copied=0
-[33680.643819] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6405 flip_us=7160 ok=1 rows_total=1080 rows_copied=44
-[33680.677188] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5987 flip_us=7344 ok=1 rows_total=1080 rows_copied=44
-[33680.760590] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5328 flip_us=7887 ok=1 rows_total=1080 rows_copied=0
-[33680.860591] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5175 flip_us=8158 ok=1 rows_total=1080 rows_copied=0
-[33680.960704] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5323 flip_us=8510 ok=1 rows_total=1080 rows_copied=0
-[33681.060695] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6883 flip_us=6124 ok=1 rows_total=1080 rows_copied=0
-[33681.144076] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5935 flip_us=6960 ok=1 rows_total=1080 rows_copied=44
-[33681.177497] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6736 flip_us=6458 ok=1 rows_total=1080 rows_copied=44
-[33681.260816] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6807 flip_us=6180 ok=1 rows_total=1080 rows_copied=0
-[33681.360868] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7523 flip_us=5509 ok=1 rows_total=1080 rows_copied=0
-[33681.460965] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5980 flip_us=4981 ok=1 rows_total=1080 rows_copied=0
-[33681.560964] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5700 flip_us=8445 ok=1 rows_total=1080 rows_copied=0
-[33681.644382] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7746 flip_us=6171 ok=1 rows_total=1080 rows_copied=44
-[33681.677692] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8546 flip_us=4596 ok=1 rows_total=1080 rows_copied=44
-[33681.761172] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7353 flip_us=6117 ok=1 rows_total=1080 rows_copied=0
-[33681.861175] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5936 flip_us=4202 ok=1 rows_total=1080 rows_copied=0
-[33681.961186] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5808 flip_us=7439 ok=1 rows_total=1080 rows_copied=0
-[33682.061279] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6853 flip_us=6518 ok=1 rows_total=1080 rows_copied=0
-[33682.144697] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6970 flip_us=4369 ok=1 rows_total=1080 rows_copied=44
-[33682.178065] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7794 flip_us=5951 ok=1 rows_total=1080 rows_copied=44
-[33682.261374] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6038 flip_us=6341 ok=1 rows_total=1080 rows_copied=0
-[33682.361463] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5689 flip_us=5892 ok=1 rows_total=1080 rows_copied=0
-[33682.461488] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7529 flip_us=5835 ok=1 rows_total=1080 rows_copied=0
-[33682.561585] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7543 flip_us=4297 ok=1 rows_total=1080 rows_copied=0
-[33682.644949] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6719 flip_us=6524 ok=1 rows_total=1080 rows_copied=44
-[33682.678256] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6660 flip_us=6660 ok=1 rows_total=1080 rows_copied=44
-[33682.761682] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8201 flip_us=5511 ok=1 rows_total=1080 rows_copied=0
-[33682.861679] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8118 flip_us=6523 ok=1 rows_total=1080 rows_copied=0
-[33682.961784] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6167 flip_us=5592 ok=1 rows_total=1080 rows_copied=0
-[33683.061837] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5838 flip_us=9106 ok=1 rows_total=1080 rows_copied=0
-[33683.145160] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=13204 flip_us=629 ok=1 rows_total=1080 rows_copied=44
-[33683.178576] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7862 flip_us=6209 ok=1 rows_total=1080 rows_copied=44
-[33683.261950] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6885 flip_us=7016 ok=1 rows_total=1080 rows_copied=0
-[33683.378672] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6221 flip_us=3793 ok=1 rows_total=1080 rows_copied=0
-[33683.462010] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6502 flip_us=967 ok=1 rows_total=1080 rows_copied=0
-[33683.562149] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5335 flip_us=9381 ok=1 rows_total=1080 rows_copied=0
-[33683.645469] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6546 flip_us=6334 ok=1 rows_total=1080 rows_copied=44
-[33683.678816] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7251 flip_us=6487 ok=1 rows_total=1080 rows_copied=44
-[33683.762240] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6075 flip_us=9201 ok=1 rows_total=1080 rows_copied=0
-[33683.862241] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5520 flip_us=10031 ok=1 rows_total=1080 rows_copied=0
-[33683.962349] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8050 flip_us=6609 ok=1 rows_total=1080 rows_copied=0
-[33684.062348] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7643 flip_us=7156 ok=1 rows_total=1080 rows_copied=0
-[33684.145768] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6722 flip_us=4269 ok=1 rows_total=1080 rows_copied=44
-[33684.179156] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8174 flip_us=6797 ok=1 rows_total=1080 rows_copied=44
-[33684.262449] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7005 flip_us=7897 ok=1 rows_total=1080 rows_copied=0
-[33684.362553] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6628 flip_us=8303 ok=1 rows_total=1080 rows_copied=0
-[33684.462557] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7774 flip_us=6999 ok=1 rows_total=1080 rows_copied=0
-[33684.562660] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7396 flip_us=7496 ok=1 rows_total=1080 rows_copied=0
-[33684.646025] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6590 flip_us=9346 ok=1 rows_total=1080 rows_copied=44
-[33684.679337] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7819 flip_us=7257 ok=1 rows_total=1080 rows_copied=44
-[33684.762763] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6741 flip_us=8283 ok=1 rows_total=1080 rows_copied=0
-[33684.862773] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6634 flip_us=9422 ok=1 rows_total=1080 rows_copied=0
-[33684.962812] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6225 flip_us=9075 ok=1 rows_total=1080 rows_copied=0
-[33685.062916] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7171 flip_us=8479 ok=1 rows_total=1080 rows_copied=0
-[33685.163012] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8120 flip_us=2038 ok=1 rows_total=1080 rows_copied=44
-[33685.196326] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7621 flip_us=8415 ok=1 rows_total=1080 rows_copied=44
-[33685.313031] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=29063 flip_us=4720 ok=1 rows_total=1080 rows_copied=1080
-[33685.329757] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8350 flip_us=8353 ok=1 rows_total=1080 rows_copied=23
-[33685.413120] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25152 flip_us=7567 ok=1 rows_total=1080 rows_copied=1080
-[33685.463127] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7095 flip_us=8944 ok=1 rows_total=1080 rows_copied=0
-[33685.563230] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7084 flip_us=8527 ok=1 rows_total=1080 rows_copied=0
-[33685.663230] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7049 flip_us=7404 ok=1 rows_total=1080 rows_copied=0
-[33685.713222] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6852 flip_us=8865 ok=1 rows_total=1080 rows_copied=44
-[33685.763323] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7462 flip_us=8352 ok=1 rows_total=1080 rows_copied=44
-[33685.863325] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6949 flip_us=8972 ok=1 rows_total=1080 rows_copied=0
-[33685.963420] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7796 flip_us=8102 ok=1 rows_total=1080 rows_copied=0
-[33686.063429] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8249 flip_us=8198 ok=1 rows_total=1080 rows_copied=0
-[33686.163517] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6671 flip_us=9866 ok=1 rows_total=1080 rows_copied=0
-[33686.196897] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7531 flip_us=8437 ok=1 rows_total=1080 rows_copied=44
-[33686.263529] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8728 flip_us=7118 ok=1 rows_total=1080 rows_copied=44
-[33686.363639] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7687 flip_us=6226 ok=1 rows_total=1080 rows_copied=0
-[33686.463711] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7415 flip_us=8742 ok=1 rows_total=1080 rows_copied=0
-[33686.563728] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8307 flip_us=7798 ok=1 rows_total=1080 rows_copied=0
-[33686.663785] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7334 flip_us=9294 ok=1 rows_total=1080 rows_copied=44
-[33686.697112] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6881 flip_us=9510 ok=1 rows_total=1080 rows_copied=44
-[33686.763786] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7166 flip_us=8918 ok=1 rows_total=1080 rows_copied=0
-[33686.863886] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5841 flip_us=10705 ok=1 rows_total=1080 rows_copied=0
-[33686.963988] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6931 flip_us=9350 ok=1 rows_total=1080 rows_copied=0
-[33687.063986] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8443 flip_us=8189 ok=1 rows_total=1080 rows_copied=0
-[33687.147395] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6733 flip_us=6610 ok=1 rows_total=1080 rows_copied=44
-[33687.180716] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8847 flip_us=7691 ok=1 rows_total=1080 rows_copied=44
-[33687.264094] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6675 flip_us=10412 ok=1 rows_total=1080 rows_copied=0
-[33687.380880] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7294 flip_us=10447 ok=1 rows_total=1080 rows_copied=0
-[33687.480861] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5181 flip_us=12097 ok=1 rows_total=1080 rows_copied=0
-[33687.581027] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=11015 flip_us=5161 ok=1 rows_total=1080 rows_copied=0
-[33687.647621] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8213 flip_us=8563 ok=1 rows_total=1080 rows_copied=44
-[33687.680985] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7099 flip_us=9555 ok=1 rows_total=1080 rows_copied=44
-[33687.781076] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5263 flip_us=11757 ok=1 rows_total=1080 rows_copied=0
-[33687.881073] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5222 flip_us=12593 ok=1 rows_total=1080 rows_copied=0
-[33687.981176] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5220 flip_us=11921 ok=1 rows_total=1080 rows_copied=0
-[33688.081176] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5281 flip_us=11971 ok=1 rows_total=1080 rows_copied=0
-[33688.147966] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6241 flip_us=11586 ok=1 rows_total=1080 rows_copied=44
-[33688.181276] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6268 flip_us=11742 ok=1 rows_total=1080 rows_copied=44
-[33688.281274] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5317 flip_us=12681 ok=1 rows_total=1080 rows_copied=0
-[33688.381375] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5610 flip_us=12326 ok=1 rows_total=1080 rows_copied=0
-[33688.481475] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5231 flip_us=12363 ok=1 rows_total=1080 rows_copied=0
-[33688.581473] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5277 flip_us=12512 ok=1 rows_total=1080 rows_copied=0
-[33688.648166] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5938 flip_us=12213 ok=1 rows_total=1080 rows_copied=44
-[33688.681598] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5988 flip_us=11746 ok=1 rows_total=1080 rows_copied=44
-[33688.781573] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5292 flip_us=12090 ok=1 rows_total=1080 rows_copied=0
-[33688.881674] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5216 flip_us=13059 ok=1 rows_total=1080 rows_copied=0
-[33688.981680] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5283 flip_us=12146 ok=1 rows_total=1080 rows_copied=0
-[33689.081747] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5226 flip_us=12431 ok=1 rows_total=1080 rows_copied=0
-[33689.148467] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5918 flip_us=9198 ok=1 rows_total=1080 rows_copied=44
-[33689.181851] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6632 flip_us=11627 ok=1 rows_total=1080 rows_copied=44
-[33689.281847] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5201 flip_us=13039 ok=1 rows_total=1080 rows_copied=0
-[33689.381967] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5210 flip_us=12687 ok=1 rows_total=1080 rows_copied=0
-[33689.481949] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5271 flip_us=12679 ok=1 rows_total=1080 rows_copied=0
-[33689.582048] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5335 flip_us=12662 ok=1 rows_total=1080 rows_copied=0
-[33689.648739] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6038 flip_us=12448 ok=1 rows_total=1080 rows_copied=44
-[33689.682044] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6019 flip_us=12159 ok=1 rows_total=1080 rows_copied=44
-[33689.782147] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5199 flip_us=12230 ok=1 rows_total=1080 rows_copied=0
-[33689.882147] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5344 flip_us=13147 ok=1 rows_total=1080 rows_copied=0
-[33689.982246] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5354 flip_us=13108 ok=1 rows_total=1080 rows_copied=0
-[33690.082347] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5230 flip_us=13141 ok=1 rows_total=1080 rows_copied=0
-[33690.149039] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5990 flip_us=12690 ok=1 rows_total=1080 rows_copied=44
-[33690.182346] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6006 flip_us=12836 ok=1 rows_total=1080 rows_copied=44
-[33690.282446] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5296 flip_us=13640 ok=1 rows_total=1080 rows_copied=0
-[33690.382449] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5281 flip_us=12919 ok=1 rows_total=1080 rows_copied=0
-[33690.482552] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5239 flip_us=11451 ok=1 rows_total=1080 rows_copied=0
-[33690.582569] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5138 flip_us=13473 ok=1 rows_total=1080 rows_copied=0
-[33690.649252] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7179 flip_us=11447 ok=1 rows_total=1080 rows_copied=44
-[33690.682652] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5928 flip_us=12169 ok=1 rows_total=1080 rows_copied=44
-[33690.782647] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5220 flip_us=13861 ok=1 rows_total=1080 rows_copied=0
-[33690.882726] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6278 flip_us=13000 ok=1 rows_total=1080 rows_copied=0
-[33690.982823] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7832 flip_us=11134 ok=1 rows_total=1080 rows_copied=0
-[33691.082823] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5206 flip_us=14137 ok=1 rows_total=1080 rows_copied=0
-[33691.149542] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6176 flip_us=12763 ok=1 rows_total=1080 rows_copied=44
-[33691.182921] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6406 flip_us=13251 ok=1 rows_total=1080 rows_copied=44
-[33691.282921] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5284 flip_us=14359 ok=1 rows_total=1080 rows_copied=0
-[33691.383029] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5356 flip_us=13739 ok=1 rows_total=1080 rows_copied=0
-[33691.483110] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5387 flip_us=13587 ok=1 rows_total=1080 rows_copied=0
-[33691.583123] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5263 flip_us=13952 ok=1 rows_total=1080 rows_copied=0
-[33691.649812] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5934 flip_us=13049 ok=1 rows_total=1080 rows_copied=44
-[33691.683118] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5977 flip_us=13172 ok=1 rows_total=1080 rows_copied=44
-[33691.783232] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5252 flip_us=14117 ok=1 rows_total=1080 rows_copied=0
-[33691.883322] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5235 flip_us=14799 ok=1 rows_total=1080 rows_copied=0
-[33691.983322] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5267 flip_us=14519 ok=1 rows_total=1080 rows_copied=0
-[33692.083422] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5280 flip_us=13617 ok=1 rows_total=1080 rows_copied=0
-[33692.150115] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6043 flip_us=13320 ok=1 rows_total=1080 rows_copied=44
-[33692.183443] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6045 flip_us=13567 ok=1 rows_total=1080 rows_copied=44
-[33692.283531] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5173 flip_us=14502 ok=1 rows_total=1080 rows_copied=0
-[33692.383533] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5227 flip_us=14273 ok=1 rows_total=1080 rows_copied=0
-[33692.483621] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5134 flip_us=13918 ok=1 rows_total=1080 rows_copied=0
-[33692.583654] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5809 flip_us=14490 ok=1 rows_total=1080 rows_copied=0
-[33692.650333] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5872 flip_us=13782 ok=1 rows_total=1080 rows_copied=44
-[33692.683695] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5961 flip_us=13512 ok=1 rows_total=1080 rows_copied=44
-[33692.783799] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5213 flip_us=13959 ok=1 rows_total=1080 rows_copied=0
-[33692.883803] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7263 flip_us=11070 ok=1 rows_total=1080 rows_copied=0
-[33692.983900] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5171 flip_us=14705 ok=1 rows_total=1080 rows_copied=0
-[33693.083900] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6180 flip_us=13284 ok=1 rows_total=1080 rows_copied=0
-[33693.167319] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5893 flip_us=12671 ok=1 rows_total=1080 rows_copied=44
-[33693.200645] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5927 flip_us=14292 ok=1 rows_total=1080 rows_copied=44
-[33693.283994] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5205 flip_us=13532 ok=1 rows_total=1080 rows_copied=0
-[33693.384110] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7759 flip_us=12024 ok=1 rows_total=1080 rows_copied=0
-[33693.484198] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5318 flip_us=13186 ok=1 rows_total=1080 rows_copied=0
-[33693.584194] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5311 flip_us=15597 ok=1 rows_total=1080 rows_copied=0
-[33693.650893] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5931 flip_us=14656 ok=1 rows_total=1080 rows_copied=44
-[33693.684204] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7403 flip_us=12198 ok=1 rows_total=1080 rows_copied=44
-[33693.784305] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6731 flip_us=13473 ok=1 rows_total=1080 rows_copied=0
-[33693.901089] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5649 flip_us=14800 ok=1 rows_total=1080 rows_copied=0
-[33693.984416] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5554 flip_us=15588 ok=1 rows_total=1080 rows_copied=0
-[33694.084482] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6995 flip_us=13082 ok=1 rows_total=1080 rows_copied=0
-[33694.151205] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7314 flip_us=12696 ok=1 rows_total=1080 rows_copied=44
-[33694.184510] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7676 flip_us=12394 ok=1 rows_total=1080 rows_copied=44
-[33694.284589] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5168 flip_us=16132 ok=1 rows_total=1080 rows_copied=0
-[33694.384615] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5994 flip_us=14973 ok=1 rows_total=1080 rows_copied=0
-[33694.484671] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5298 flip_us=15996 ok=1 rows_total=1080 rows_copied=0
-[33694.584773] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5193 flip_us=15575 ok=1 rows_total=1080 rows_copied=0
-[33694.651488] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5904 flip_us=13932 ok=1 rows_total=1080 rows_copied=44
-[33694.684771] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5941 flip_us=15871 ok=1 rows_total=1080 rows_copied=44
-[33695.151761] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6049 flip_us=14734 ok=1 rows_total=1080 rows_copied=44
-[33695.285169] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5987 flip_us=13899 ok=1 rows_total=1080 rows_copied=43
-[33695.368490] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25527 flip_us=9404 ok=1 rows_total=1080 rows_copied=1080
-[33695.401867] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=28258 flip_us=5100 ok=1 rows_total=1080 rows_copied=1080
-[33695.418576] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8713 flip_us=7979 ok=1 rows_total=1080 rows_copied=123
+WINDOW LINES (dmesg staging-bench with uptime > 34314.06 and <= 34334.53): 239 lines, first 34314.138383, last 34333.866018
+[34314.138383] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8124 flip_us=3200 ok=1 rows_total=1080 rows_copied=44
+[34314.171729] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8699 flip_us=2005 ok=1 rows_total=1080 rows_copied=44
+[34314.255174] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5792 flip_us=3876 ok=1 rows_total=1080 rows_copied=0
+[34314.355216] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5873 flip_us=6298 ok=1 rows_total=1080 rows_copied=0
+[34314.455229] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9204 flip_us=2819 ok=1 rows_total=1080 rows_copied=0
+[34314.555278] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5393 flip_us=6697 ok=1 rows_total=1080 rows_copied=0
+[34314.638648] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6108 flip_us=6165 ok=1 rows_total=1080 rows_copied=44
+[34314.672064] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7357 flip_us=4141 ok=1 rows_total=1080 rows_copied=44
+[34314.755359] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5458 flip_us=6110 ok=1 rows_total=1080 rows_copied=0
+[34314.855463] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5319 flip_us=7265 ok=1 rows_total=1080 rows_copied=0
+[34314.955493] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5394 flip_us=6077 ok=1 rows_total=1080 rows_copied=0
+[34315.055636] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5367 flip_us=7223 ok=1 rows_total=1080 rows_copied=0
+[34315.138945] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6279 flip_us=6143 ok=1 rows_total=1080 rows_copied=44
+[34315.172273] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6143 flip_us=5646 ok=1 rows_total=1080 rows_copied=44
+[34315.255636] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8434 flip_us=2803 ok=1 rows_total=1080 rows_copied=0
+[34315.355744] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5645 flip_us=7314 ok=1 rows_total=1080 rows_copied=0
+[34315.455743] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6120 flip_us=5461 ok=1 rows_total=1080 rows_copied=0
+[34315.555839] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5420 flip_us=5442 ok=1 rows_total=1080 rows_copied=0
+[34315.639244] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5817 flip_us=5045 ok=1 rows_total=1080 rows_copied=44
+[34315.672528] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7092 flip_us=6222 ok=1 rows_total=1080 rows_copied=44
+[34315.755951] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5503 flip_us=6858 ok=1 rows_total=1080 rows_copied=0
+[34315.855945] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6354 flip_us=3635 ok=1 rows_total=1080 rows_copied=0
+[34315.956037] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5370 flip_us=2512 ok=1 rows_total=1080 rows_copied=0
+[34316.056083] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5709 flip_us=7485 ok=1 rows_total=1080 rows_copied=0
+[34316.139445] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5865 flip_us=7076 ok=1 rows_total=1080 rows_copied=44
+[34316.172823] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6288 flip_us=5961 ok=1 rows_total=1080 rows_copied=44
+[34316.256234] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=4988 flip_us=8008 ok=1 rows_total=1080 rows_copied=0
+[34316.356250] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8828 flip_us=2663 ok=1 rows_total=1080 rows_copied=0
+[34316.456339] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5935 flip_us=4648 ok=1 rows_total=1080 rows_copied=0
+[34316.556331] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5592 flip_us=7663 ok=1 rows_total=1080 rows_copied=0
+[34316.639729] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6373 flip_us=5380 ok=1 rows_total=1080 rows_copied=44
+[34316.673128] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6117 flip_us=6835 ok=1 rows_total=1080 rows_copied=44
+[34316.756453] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5994 flip_us=7320 ok=1 rows_total=1080 rows_copied=0
+[34316.856508] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=4956 flip_us=8077 ok=1 rows_total=1080 rows_copied=0
+[34316.956611] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5917 flip_us=7503 ok=1 rows_total=1080 rows_copied=0
+[34317.056609] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5006 flip_us=9365 ok=1 rows_total=1080 rows_copied=0
+[34317.139975] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7084 flip_us=5598 ok=1 rows_total=1080 rows_copied=44
+[34317.173335] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5888 flip_us=8461 ok=1 rows_total=1080 rows_copied=44
+[34317.256711] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5749 flip_us=7991 ok=1 rows_total=1080 rows_copied=0
+[34317.356765] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5069 flip_us=9325 ok=1 rows_total=1080 rows_copied=0
+[34317.473503] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6894 flip_us=5727 ok=1 rows_total=1080 rows_copied=0
+[34317.573601] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5046 flip_us=8972 ok=1 rows_total=1080 rows_copied=0
+[34317.640335] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7881 flip_us=4254 ok=1 rows_total=1080 rows_copied=44
+[34317.673602] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5830 flip_us=8783 ok=1 rows_total=1080 rows_copied=44
+[34317.773709] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7599 flip_us=6039 ok=1 rows_total=1080 rows_copied=0
+[34317.873709] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9010 flip_us=319 ok=1 rows_total=1080 rows_copied=0
+[34317.973805] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6335 flip_us=7506 ok=1 rows_total=1080 rows_copied=0
+[34318.073915] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5756 flip_us=7051 ok=1 rows_total=1080 rows_copied=0
+[34318.140597] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10046 flip_us=2987 ok=1 rows_total=1080 rows_copied=44
+[34318.173934] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7120 flip_us=6096 ok=1 rows_total=1080 rows_copied=44
+[34318.274013] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5016 flip_us=8783 ok=1 rows_total=1080 rows_copied=0
+[34318.374074] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5755 flip_us=6011 ok=1 rows_total=1080 rows_copied=0
+[34318.474134] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7939 flip_us=5047 ok=1 rows_total=1080 rows_copied=0
+[34318.574102] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5160 flip_us=9349 ok=1 rows_total=1080 rows_copied=0
+[34318.640804] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8182 flip_us=6363 ok=1 rows_total=1080 rows_copied=44
+[34318.674218] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6307 flip_us=8119 ok=1 rows_total=1080 rows_copied=44
+[34318.774281] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7954 flip_us=4161 ok=1 rows_total=1080 rows_copied=0
+[34318.874313] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5355 flip_us=4577 ok=1 rows_total=1080 rows_copied=0
+[34318.974321] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7324 flip_us=6231 ok=1 rows_total=1080 rows_copied=0
+[34319.074444] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8412 flip_us=2984 ok=1 rows_total=1080 rows_copied=0
+[34319.141099] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10925 flip_us=3504 ok=1 rows_total=1080 rows_copied=44
+[34319.174475] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7453 flip_us=6876 ok=1 rows_total=1080 rows_copied=44
+[34319.276071] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5239 flip_us=5678 ok=1 rows_total=1080 rows_copied=0
+[34319.374574] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7644 flip_us=3766 ok=1 rows_total=1080 rows_copied=0
+[34319.474578] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5941 flip_us=8697 ok=1 rows_total=1080 rows_copied=0
+[34319.574679] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7516 flip_us=5739 ok=1 rows_total=1080 rows_copied=0
+[34319.641396] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9159 flip_us=4892 ok=1 rows_total=1080 rows_copied=44
+[34319.674787] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7358 flip_us=7409 ok=1 rows_total=1080 rows_copied=44
+[34319.774791] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8961 flip_us=4181 ok=1 rows_total=1080 rows_copied=0
+[34319.874890] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7180 flip_us=6495 ok=1 rows_total=1080 rows_copied=0
+[34319.974904] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10225 flip_us=802 ok=1 rows_total=1080 rows_copied=0
+[34320.074989] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7807 flip_us=6552 ok=1 rows_total=1080 rows_copied=0
+[34320.141671] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6156 flip_us=8894 ok=1 rows_total=1080 rows_copied=44
+[34320.175008] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10321 flip_us=196 ok=1 rows_total=1080 rows_copied=44
+[34320.275107] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5944 flip_us=9348 ok=1 rows_total=1080 rows_copied=0
+[34320.375096] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8232 flip_us=5255 ok=1 rows_total=1080 rows_copied=0
+[34320.475156] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6638 flip_us=8378 ok=1 rows_total=1080 rows_copied=0
+[34320.575215] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8185 flip_us=4667 ok=1 rows_total=1080 rows_copied=0
+[34320.641878] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8110 flip_us=6230 ok=1 rows_total=1080 rows_copied=44
+[34320.675294] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6416 flip_us=7825 ok=1 rows_total=1080 rows_copied=44
+[34320.775296] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7200 flip_us=8433 ok=1 rows_total=1080 rows_copied=0
+[34320.875423] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7582 flip_us=6604 ok=1 rows_total=1080 rows_copied=0
+[34320.975394] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6744 flip_us=8815 ok=1 rows_total=1080 rows_copied=0
+[34321.075448] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8307 flip_us=3768 ok=1 rows_total=1080 rows_copied=0
+[34321.142190] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9358 flip_us=5974 ok=1 rows_total=1080 rows_copied=44
+[34321.175571] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7437 flip_us=7783 ok=1 rows_total=1080 rows_copied=44
+[34321.275628] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10715 flip_us=620 ok=1 rows_total=1080 rows_copied=0
+[34321.375652] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6982 flip_us=8546 ok=1 rows_total=1080 rows_copied=0
+[34321.475762] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6103 flip_us=9743 ok=1 rows_total=1080 rows_copied=0
+[34321.575757] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5795 flip_us=7748 ok=1 rows_total=1080 rows_copied=0
+[34321.643495] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5848 flip_us=10047 ok=1 rows_total=1080 rows_copied=44
+[34321.675868] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8496 flip_us=7223 ok=1 rows_total=1080 rows_copied=44
+[34321.775871] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=10073 flip_us=2961 ok=1 rows_total=1080 rows_copied=0
+[34321.875962] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6968 flip_us=8718 ok=1 rows_total=1080 rows_copied=0
+[34321.975963] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9433 flip_us=6867 ok=1 rows_total=1080 rows_copied=0
+[34322.076048] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5091 flip_us=11253 ok=1 rows_total=1080 rows_copied=0
+[34322.142754] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6892 flip_us=9425 ok=1 rows_total=1080 rows_copied=44
+[34322.176041] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7893 flip_us=8325 ok=1 rows_total=1080 rows_copied=44
+[34322.276163] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6785 flip_us=7113 ok=1 rows_total=1080 rows_copied=0
+[34322.376301] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5838 flip_us=9826 ok=1 rows_total=1080 rows_copied=0
+[34322.476518] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6926 flip_us=7061 ok=1 rows_total=1080 rows_copied=0
+[34322.576264] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6205 flip_us=9005 ok=1 rows_total=1080 rows_copied=0
+[34322.626371] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7178 flip_us=8898 ok=1 rows_total=1080 rows_copied=44
+[34322.676372] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8106 flip_us=7715 ok=1 rows_total=1080 rows_copied=44
+[34322.776435] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6320 flip_us=10405 ok=1 rows_total=1080 rows_copied=0
+[34322.876420] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6833 flip_us=8234 ok=1 rows_total=1080 rows_copied=0
+[34322.976527] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8463 flip_us=8081 ok=1 rows_total=1080 rows_copied=0
+[34323.076629] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8122 flip_us=8675 ok=1 rows_total=1080 rows_copied=0
+[34323.126633] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6425 flip_us=9118 ok=1 rows_total=1080 rows_copied=44
+[34323.176638] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9211 flip_us=3416 ok=1 rows_total=1080 rows_copied=44
+[34323.276744] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6811 flip_us=9259 ok=1 rows_total=1080 rows_copied=0
+[34323.376731] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8386 flip_us=6721 ok=1 rows_total=1080 rows_copied=0
+[34323.476820] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5980 flip_us=10678 ok=1 rows_total=1080 rows_copied=0
+[34323.576821] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8016 flip_us=6966 ok=1 rows_total=1080 rows_copied=0
+[34323.610231] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6381 flip_us=10613 ok=1 rows_total=1080 rows_copied=44
+[34323.710238] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7024 flip_us=8941 ok=1 rows_total=1080 rows_copied=44
+[34323.776944] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5640 flip_us=10853 ok=1 rows_total=1080 rows_copied=0
+[34323.893715] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5375 flip_us=11913 ok=1 rows_total=1080 rows_copied=0
+[34323.977034] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8265 flip_us=6099 ok=1 rows_total=1080 rows_copied=0
+[34324.077106] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6025 flip_us=9490 ok=1 rows_total=1080 rows_copied=0
+[34324.127122] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6386 flip_us=10727 ok=1 rows_total=1080 rows_copied=44
+[34324.177131] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6257 flip_us=10678 ok=1 rows_total=1080 rows_copied=44
+[34324.277272] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7536 flip_us=5986 ok=1 rows_total=1080 rows_copied=0
+[34324.377247] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6275 flip_us=10021 ok=1 rows_total=1080 rows_copied=0
+[34324.477324] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8489 flip_us=8188 ok=1 rows_total=1080 rows_copied=0
+[34324.577344] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5360 flip_us=12190 ok=1 rows_total=1080 rows_copied=0
+[34324.627398] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9355 flip_us=4790 ok=1 rows_total=1080 rows_copied=44
+[34324.677398] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6313 flip_us=10463 ok=1 rows_total=1080 rows_copied=44
+[34324.777501] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6126 flip_us=11464 ok=1 rows_total=1080 rows_copied=0
+[34324.877537] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5287 flip_us=12668 ok=1 rows_total=1080 rows_copied=0
+[34324.977576] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8345 flip_us=7999 ok=1 rows_total=1080 rows_copied=0
+[34325.077699] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5692 flip_us=11595 ok=1 rows_total=1080 rows_copied=0
+[34325.161084] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6345 flip_us=11274 ok=1 rows_total=1080 rows_copied=44
+[34325.194390] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6283 flip_us=11766 ok=1 rows_total=1080 rows_copied=44
+[34325.294492] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9260 flip_us=5992 ok=1 rows_total=1080 rows_copied=0
+[34325.394496] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6188 flip_us=11952 ok=1 rows_total=1080 rows_copied=0
+[34325.494594] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7989 flip_us=9082 ok=1 rows_total=1080 rows_copied=0
+[34325.594593] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7817 flip_us=6227 ok=1 rows_total=1080 rows_copied=0
+[34325.644589] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9242 flip_us=5266 ok=1 rows_total=1080 rows_copied=44
+[34325.694692] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5762 flip_us=12711 ok=1 rows_total=1080 rows_copied=44
+[34325.761316] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7685 flip_us=11173 ok=1 rows_total=1080 rows_copied=94
+[34325.828107] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7925 flip_us=10043 ok=1 rows_total=1080 rows_copied=94
+[34325.894795] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6220 flip_us=11769 ok=1 rows_total=1080 rows_copied=0
+[34325.994804] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5629 flip_us=11563 ok=1 rows_total=1080 rows_copied=0
+[34326.094870] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5410 flip_us=12379 ok=1 rows_total=1080 rows_copied=0
+[34326.144898] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7354 flip_us=9826 ok=1 rows_total=1080 rows_copied=44
+[34326.194897] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9468 flip_us=8190 ok=1 rows_total=1080 rows_copied=44
+[34326.294986] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5010 flip_us=11882 ok=1 rows_total=1080 rows_copied=0
+[34326.395085] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=4987 flip_us=13785 ok=1 rows_total=1080 rows_copied=0
+[34326.495085] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7488 flip_us=8703 ok=1 rows_total=1080 rows_copied=0
+[34326.595187] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5450 flip_us=13444 ok=1 rows_total=1080 rows_copied=0
+[34326.645185] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6303 flip_us=12322 ok=1 rows_total=1080 rows_copied=44
+[34326.695188] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6793 flip_us=11915 ok=1 rows_total=1080 rows_copied=44
+[34326.795312] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8932 flip_us=6523 ok=1 rows_total=1080 rows_copied=0
+[34326.895361] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5175 flip_us=12531 ok=1 rows_total=1080 rows_copied=0
+[34326.995362] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5544 flip_us=13518 ok=1 rows_total=1080 rows_copied=0
+[34327.095393] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7375 flip_us=10424 ok=1 rows_total=1080 rows_copied=0
+[34327.145462] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7271 flip_us=9435 ok=1 rows_total=1080 rows_copied=44
+[34327.195461] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6638 flip_us=11853 ok=1 rows_total=1080 rows_copied=44
+[34327.295566] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5432 flip_us=13823 ok=1 rows_total=1080 rows_copied=0
+[34327.395562] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6455 flip_us=12370 ok=1 rows_total=1080 rows_copied=0
+[34327.495673] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8850 flip_us=7874 ok=1 rows_total=1080 rows_copied=0
+[34327.595673] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7572 flip_us=11360 ok=1 rows_total=1080 rows_copied=0
+[34327.645830] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7103 flip_us=11799 ok=1 rows_total=1080 rows_copied=44
+[34327.695773] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8219 flip_us=9735 ok=1 rows_total=1080 rows_copied=44
+[34327.795761] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6181 flip_us=10754 ok=1 rows_total=1080 rows_copied=0
+[34327.895871] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8187 flip_us=9705 ok=1 rows_total=1080 rows_copied=0
+[34327.995876] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7806 flip_us=10595 ok=1 rows_total=1080 rows_copied=0
+[34328.095960] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5612 flip_us=14063 ok=1 rows_total=1080 rows_copied=0
+[34328.145958] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7059 flip_us=11578 ok=1 rows_total=1080 rows_copied=44
+[34328.195976] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6044 flip_us=13735 ok=1 rows_total=1080 rows_copied=44
+[34328.297387] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7578 flip_us=12084 ok=1 rows_total=1080 rows_copied=0
+[34328.396175] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5171 flip_us=11969 ok=1 rows_total=1080 rows_copied=0
+[34328.496180] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5001 flip_us=15001 ok=1 rows_total=1080 rows_copied=0
+[34328.596270] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5396 flip_us=12791 ok=1 rows_total=1080 rows_copied=0
+[34328.646291] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6977 flip_us=12057 ok=1 rows_total=1080 rows_copied=44
+[34328.696358] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5811 flip_us=13784 ok=1 rows_total=1080 rows_copied=44
+[34328.796353] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5740 flip_us=13407 ok=1 rows_total=1080 rows_copied=0
+[34328.896437] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8066 flip_us=11371 ok=1 rows_total=1080 rows_copied=0
+[34328.996435] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5631 flip_us=13540 ok=1 rows_total=1080 rows_copied=0
+[34329.096540] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5305 flip_us=14823 ok=1 rows_total=1080 rows_copied=0
+[34329.146548] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6659 flip_us=11493 ok=1 rows_total=1080 rows_copied=44
+[34329.196540] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6553 flip_us=13280 ok=1 rows_total=1080 rows_copied=44
+[34329.296644] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6027 flip_us=13394 ok=1 rows_total=1080 rows_copied=0
+[34329.396644] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5849 flip_us=13469 ok=1 rows_total=1080 rows_copied=0
+[34329.513432] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5828 flip_us=14673 ok=1 rows_total=1080 rows_copied=0
+[34329.613423] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6613 flip_us=12024 ok=1 rows_total=1080 rows_copied=0
+[34329.646837] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5900 flip_us=14283 ok=1 rows_total=1080 rows_copied=44
+[34329.713567] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7077 flip_us=11608 ok=1 rows_total=1080 rows_copied=44
+[34329.813527] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5057 flip_us=15695 ok=1 rows_total=1080 rows_copied=0
+[34329.913625] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5611 flip_us=13974 ok=1 rows_total=1080 rows_copied=0
+[34330.013624] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6007 flip_us=11165 ok=1 rows_total=1080 rows_copied=0
+[34330.113731] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6015 flip_us=13983 ok=1 rows_total=1080 rows_copied=0
+[34330.147044] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5872 flip_us=14632 ok=1 rows_total=1080 rows_copied=44
+[34330.213734] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=13652 flip_us=6585 ok=1 rows_total=1080 rows_copied=44
+[34330.313850] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5894 flip_us=13940 ok=1 rows_total=1080 rows_copied=0
+[34330.413925] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=4986 flip_us=16164 ok=1 rows_total=1080 rows_copied=0
+[34330.513927] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5223 flip_us=15179 ok=1 rows_total=1080 rows_copied=0
+[34330.614049] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7296 flip_us=12962 ok=1 rows_total=1080 rows_copied=0
+[34330.647309] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8779 flip_us=9934 ok=1 rows_total=1080 rows_copied=44
+[34330.714025] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6533 flip_us=14509 ok=1 rows_total=1080 rows_copied=44
+[34330.814076] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5870 flip_us=14728 ok=1 rows_total=1080 rows_copied=0
+[34330.914960] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6330 flip_us=14201 ok=1 rows_total=1080 rows_copied=0
+[34331.014223] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5035 flip_us=16362 ok=1 rows_total=1080 rows_copied=0
+[34331.114223] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5455 flip_us=15694 ok=1 rows_total=1080 rows_copied=0
+[34331.147614] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7244 flip_us=13876 ok=1 rows_total=1080 rows_copied=44
+[34331.214299] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6991 flip_us=13817 ok=1 rows_total=1080 rows_copied=44
+[34331.314401] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5096 flip_us=16181 ok=1 rows_total=1080 rows_copied=0
+[34331.414402] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5591 flip_us=15738 ok=1 rows_total=1080 rows_copied=0
+[34331.514504] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5203 flip_us=14868 ok=1 rows_total=1080 rows_copied=0
+[34331.614495] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6412 flip_us=14962 ok=1 rows_total=1080 rows_copied=0
+[34331.647910] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6125 flip_us=15396 ok=1 rows_total=1080 rows_copied=44
+[34331.714644] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5867 flip_us=15573 ok=1 rows_total=1080 rows_copied=44
+[34331.814701] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5454 flip_us=16118 ok=1 rows_total=1080 rows_copied=0
+[34331.914718] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5397 flip_us=16199 ok=1 rows_total=1080 rows_copied=0
+[34332.014756] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5863 flip_us=15675 ok=1 rows_total=1080 rows_copied=0
+[34332.114805] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5850 flip_us=15751 ok=1 rows_total=1080 rows_copied=0
+[34332.148213] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6456 flip_us=14357 ok=1 rows_total=1080 rows_copied=44
+[34332.214912] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6639 flip_us=14033 ok=1 rows_total=1080 rows_copied=44
+[34332.314915] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7003 flip_us=14095 ok=1 rows_total=1080 rows_copied=0
+[34332.414997] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5443 flip_us=16659 ok=1 rows_total=1080 rows_copied=0
+[34332.515003] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8043 flip_us=12700 ok=1 rows_total=1080 rows_copied=0
+[34332.615047] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9025 flip_us=10876 ok=1 rows_total=1080 rows_copied=0
+[34332.648482] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8509 flip_us=11933 ok=1 rows_total=1080 rows_copied=44
+[34332.715095] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6227 flip_us=15905 ok=1 rows_total=1080 rows_copied=44
+[34332.815191] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7711 flip_us=12942 ok=1 rows_total=1080 rows_copied=0
+[34332.915215] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7364 flip_us=14220 ok=1 rows_total=1080 rows_copied=0
+[34333.015273] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5656 flip_us=15479 ok=1 rows_total=1080 rows_copied=0
+[34333.115370] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6037 flip_us=16333 ok=1 rows_total=1080 rows_copied=0
+[34333.148683] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=5866 flip_us=16705 ok=1 rows_total=1080 rows_copied=44
+[34333.215380] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7323 flip_us=13211 ok=1 rows_total=1080 rows_copied=44
+[34333.315488] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7281 flip_us=12808 ok=1 rows_total=1080 rows_copied=0
+[34333.415476] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9054 flip_us=12060 ok=1 rows_total=1080 rows_copied=0
+[34333.515834] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6378 flip_us=14362 ok=1 rows_total=1080 rows_copied=0
+[34333.665674] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=6421 flip_us=15682 ok=1 rows_total=1080 rows_copied=44
+[34333.732365] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=7234 flip_us=15342 ok=1 rows_total=1080 rows_copied=43
+[34333.815775] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=25111 flip_us=12614 ok=1 rows_total=1080 rows_copied=1080
+[34333.849090] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=28539 flip_us=4761 ok=1 rows_total=1080 rows_copied=1080
+[34333.866018] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=9795 flip_us=7115 ok=1 rows_total=1080 rows_copied=123
 
-SUMMARY
-lines_in_window=240
-rows_total=1080 (constant)
-rows_copied: min=0 max=1080 median=0
-rows_copied distribution: 0 x153, 23 x1, 43 x1, 44 x80, 123 x1, 1080 x4
-lines_above_64=5 (4 x1080, 1 x123)
-frame_bytes=4147200 constant (1080 rows x 3840 bytes)
-dma_bytes: total=0 max=0
-batches: total=0 max=0
-upload_us: min=5080 max=29063 median=6347
-flip_us: min=398 max=16132 median=8283
-cursor_us: absent (0 lines; the field is not in the 0.6.20 staging-bench format)
-tools/staging-results.py: as for arm A, it cannot take one sweep window (it wants the 14 phase-*.log files and exits 1); the window was parsed directly with the same regex as arm A.
+RING BUFFER NOTE
+  the pre-sweep count at 13:57:41 was 1231 staging-bench records; this post file also holds 1231, because the 239 new records evicted the 239 oldest from the front (head moved from uptime ~7469 to 7499.936045). The window is the newest data and is intact.
+
+WINDOW SUMMARY (same regex as arm A: the tools/staging-results.py pattern without its cursor_us tail field; the 0.6.20 format has no cursor_us)
+lines                 239
+rows_total            1080 on every line
+rows_copied min/max   0 / 1080
+rows_copied median    0
+rows_copied dist      0 x154, 43 x1, 44 x79, 94 x2, 123 x1, 1080 x2
+lines above 64        5
+dma_bytes total/max   0 / 0
+batches total         0
+upload_us min/max/med 4956 / 28539 / 6386
+flip_us median        9259
+ok!=1 lines           0
+cursor_us             absent (field not in the 0.6.20 format)
+
+OVERSIZED LINES (rows_copied > 64), uptime and offset from the 34314.06 sweep start
+  34325.761316  +11.701s  rows_copied=94   upload_us=7685  flip_us=11173  dma_bytes=0
+  34325.828107  +11.768s  rows_copied=94   upload_us=7925  flip_us=10043  dma_bytes=0
+  34333.815775  +19.756s  rows_copied=1080 upload_us=25111 flip_us=12614  dma_bytes=0
+  34333.849090  +19.789s  rows_copied=1080 upload_us=28539 flip_us=4761   dma_bytes=0
+  34333.866018  +19.806s  rows_copied=123  upload_us=9795  flip_us=7115   dma_bytes=0
+
+CLASSIFICATION OF THE OVERSIZED LINES
+  +11.701 and +11.768 (94 rows x2, 67 ms apart): mid-run. 94 of 1080 rows is about 360 KiB of a 4147200-byte frame, so a taller partial-damage rectangle, not a full frame. The pair sits inside one damage burst at the same 33-67 ms spacing as the 44-row lines; dmesg in 34325.7 carries no other subsystem record, so the producer is not named here.
+  +19.756, +19.789 and +19.806 (1080, 1080, 123): the last 0.25 s of the window. Two full frames 33 ms apart, then a 123-row incremental 17 ms later: one full-redraw burst. They are 0.2-0.3 s before the window end, and the sweep's 200th event falls at ~34334.0 with the removal after it. Because dmesg does not record the uinput removal, the removal boundary has no timestamp, so these three cannot be separated from a plain end-of-run full-screen repaint. They are NOT attributed to the pointer removal here: proximity only, not proof. (The invalidated capture made that attribution; this capture does not.)
 
 A vs B COMPARISON TABLE
-metric                  | A before | B after
-lines in window         | 247      | 240
-rows_total              | 1080     | 1080
-rows_copied max         | 1080     | 1080
-rows_copied median      | 0        | 0
-lines above 64          | 16       | 5
-1080-row lines          | 14       | 4
-partial rows (mode)     | 45 x77   | 44 x80
-upload_us median        | 6945     | 6347
-dma_bytes total/max     | 0 / 0    | 0 / 0
-batches total           | 0        | 0
-cursor_us               | absent   | absent
-sweep_exit              | 0        | 0
+metric                  | A before | B invalid | B2 this run
+lines in window         | 247      | 240       | 239
+rows_total              | 1080     | 1080      | 1080
+rows_copied max         | 1080     | 1080      | 1080
+rows_copied median      | 0        | 0         | 0
+lines above 64          | 16       | 5         | 5
+1080-row lines          | 14       | 4         | 2
+partial rows (mode)     | 45 x77   | 44 x80    | 44 x79 (+43 x1)
+upload_us median        | 6945     | 6347      | 6386
+dma_bytes total/max     | 0 / 0    | 0 / 0     | 0 / 0
+batches total           | 0        | 0         | 0
+cursor_us               | absent   | absent    | absent
+sweep_exit              | 0        | 0         | 0
 
 AC4 PREDICATE
 zero staging-bench lines is a pass; otherwise rows_copied <= 64 and dma_bytes <= 16384 per pointer step.
-verdict: FAIL. dma_bytes=0 passes (enable_dma=N, so the staging path is a CPU memcpy), but 5 of 240 lines exceed 64 rows: 4 stage the whole 4147200-byte frame (rows_copied=1080) and 1 stages 123 rows. Strict predicate is not met, so arm B does not close AC4.
+verdict: FAIL. dma_bytes=0 passes, but 5 of 239 lines carry rows_copied > 64 (94 x2, 123 x1, 1080 x2), so the strict predicate is not met.
 
-ATTRIBUTION
-The steady per-step staging is 44 rows (80 lines at 100 ms spacing), essentially the same 45 rows as arm A (77 lines): the staged Mesa gallium did not change the per-pointer-step cost, and it could not have, because enable_dma=N makes every stage a CPU copy and the driver's damage rectangle, not the GL client, chooses rows_copied. What fell is the number of full-frame stagings, 16 -> 5. The 4 remaining 1080-row lines are not steady steps: two at 33685.313031/33685.413120 fall 63 ms and 163 ms after the step-100 boundary (a full-screen damage event mid-run), and two at 33695.368490/33695.401867 fall after the last step at the pointer-removal boundary; the 123-row line at 33695.418576 follows the same removal. So the stack did not reduce the per-step cost; it left the two observed full-frame events in the window.
+STEADY PER-STEP COST, A vs B2
+  A: 45 rows x77; B2: 44 rows x79 plus 43 x1. dma_bytes 0 in both, batches 0 in both, upload_us median 6945 -> 6386. The per-pointer-step cost did not change: the 1-row difference is inside the line-to-line spread of the counter, and enable_dma=N keeps every stage a CPU copy whose size the driver's damage rectangle decides, not the GL client.
+  Versus the invalidated B (4 full frames, 44 x80) the 1080 count fell to 2, but that is a property of this 20 s slice's damage events, not of the preload: the environment after the restart differs only in that LD_PRELOAD now reaches the compositor, and the steady rows are identical.
 
-CAVEAT
-LD_PRELOAD is proven only at the unit-configuration level (drop-in plus systemctl show). The loaded library inside the session is not readable: /proc environ and maps are EACCES for root-owned plasmalogin and for the uid 1000 kwin. The row counts therefore cannot be attributed with certainty to the preloaded gallium rather than to the driver's own damage tracking; the numbers are consistent with either.
+DESCRIPTOR PATH: INFERRED, NOT PROVEN
+  proven: the compositor process carries LD_PRELOAD=/usr/lib64/sm750hdmifb-mesa/libgallium-25.3.6.so (owner's environ read; not re-read here, uid 1005 vs uid 1000).
+  inferred: that kwin's EGL display therefore resolves to sm750hdmidrm and that the sm750 winsys is the code executing these frames. Nothing observable here proves it: journalctl since 16:52:45 has no renderer line, and a primary screen-creation failure is silent and returns kms_swrast (proven by SM750_GALLIUM_FORCE_FAIL=1 in 12-armB-selector.txt section 5). The measurement cannot distinguish the two stacks either, because rows_copied is chosen by the driver's damage rectangle and enable_dma=N forces CPU staging.
 
 STATE AFTER CAPTURE
 staging_timing_before=Y
 staging_timing_after=N
-command: sudo -n /usr/local/sbin/sm750-param set staging_timing 0
-at 2026-12-02T13:48:51Z, exit 0, read-back N (the driver prints the bool as Y/N)
+command: sudo -n /usr/local/sbin/sm750-param set staging_timing 0 at 2026-12-02T13:59:52Z, stdout "staging_timing: Y -> N", exit 0, read-back N.
