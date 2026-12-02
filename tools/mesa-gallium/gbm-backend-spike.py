@@ -34,8 +34,11 @@ HOST_FILES = [
 RECORDED_SELECTOR05 = {
     "lib/libEGL_sm750hdmifb.so.0":
         "ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c",
+    # Reference after the T7 RUNPATH fix: pre-fix ed0a5140 carried
+    # /mega/tmp/sm750/mesa-gallium/pkgshim in RUNPATH (an injection point in a
+    # 0777 non-sticky dir), so the reference moved with that fix.
     "lib/libgallium-sm750hdmifb-25.3.6.so":
-        "ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459",
+        "769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9",
     "05_sm750hdmifb-mesa.json":
         "f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797",
 }
@@ -60,7 +63,8 @@ def say(text=""):
 
 def check(label, ok, detail=""):
     results.append((label, ok, detail))
-    say("CHECK %-52s %s %s" % (label, "PASS" if ok else "FAIL", detail))
+    # rstrip: the repo whitespace gate rejects trailing blanks in evidence
+    say(("CHECK %-52s %s %s" % (label, "PASS" if ok else "FAIL", detail)).rstrip())
 
 
 def sha256(path):
@@ -162,6 +166,10 @@ def readelf_dynamic(path):
     return p.stdout
 
 
+def runpaths(text):
+    return re.findall(r"Library runpath: \[(.*)\]", text)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workdir", default=str(DEFAULT_WORKDIR))
@@ -256,7 +264,8 @@ def main():
         recorded_ok = recorded_ok and got == expected
         if got != expected:
             say("  selector-05 %s: got %s expected %s" % (name, got, expected))
-    check("selector-05 sha256 unchanged from 95d9381", recorded_ok)
+    check("selector-05 sha256 matches the recorded reference",
+          recorded_ok)
 
     # Staging.
     say("")
@@ -312,6 +321,23 @@ def main():
           "Library soname: [libEGL_sm750hdmifb.so.0]" in egl_dyn and
           gallium_name in egl_dyn)
     check("private EGL RUNPATH is $ORIGIN", "$ORIGIN" in egl_dyn)
+    gallium_dyn = readelf_dynamic(sel_gbm / "lib" / gallium_name)
+    backend_rp = runpaths(backend_dyn)
+    egl_rp = runpaths(egl_dyn)
+    gallium_rp = runpaths(gallium_dyn)
+    say("RUNPATH before T7 fix: %s [/mega/tmp/sm750/mesa-gallium/pkgshim]"
+        " (defect)" % gallium_name)
+    say("RUNPATH after  T7 fix: %s [%s]"
+        % (gallium_name, gallium_rp[0] if gallium_rp else "none"))
+    say("RUNPATH after  T7 fix: libEGL_sm750hdmifb.so.0 [%s]"
+        % (egl_rp[0] if egl_rp else "none"))
+    say("RUNPATH after  T7 fix: sm750hdmidrm_gbm.so [%s]"
+        % (backend_rp[0] if backend_rp else "none"))
+    check("private libgallium RUNPATH is $ORIGIN only",
+          gallium_rp == ["$ORIGIN"], str(gallium_rp))
+    check("every selector RUNPATH is $ORIGIN only",
+          all(rp == "$ORIGIN"
+              for rp in backend_rp + egl_rp + gallium_rp))
     check("private backend differs from the stock dri_gbm.so",
           sha256(sel_gbm / "lib/sm750hdmidrm_gbm.so") !=
           sha256(HOST_GBM / "dri_gbm.so"))

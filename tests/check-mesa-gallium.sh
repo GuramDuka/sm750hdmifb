@@ -42,6 +42,12 @@ fail() {
     exit 1
 }
 
+# A private image must search only its own directory: /mega/tmp/sm750 is mode
+# 0777 non-sticky, so any other RUNPATH entry is an injection point.
+runpath_of() {
+    LC_ALL=C readelf -d "$1" | sed -n 's/.*(RUNPATH).*\[\(.*\)\]$/\1/p'
+}
+
 repository_files() {
     for f in mesa/driver/sm750/sm750_public.h \
              mesa/driver/sm750/sm750_screen.c \
@@ -238,12 +244,14 @@ readelf -d "$PEGL" | grep -q "SONAME.*libEGL_sm750hdmifb.so.0" ||
     fail "private EGL lacks its distinct SONAME"
 readelf -d "$PEGL" | grep -q "NEEDED.*libgallium-sm750hdmifb-25.3.6.so" ||
     fail "private EGL does not name the private gallium SONAME"
-readelf -d "$PEGL" | grep -q "RUNPATH.*\$ORIGIN" ||
-    fail "private EGL lacks the \$ORIGIN runpath"
+[ "$(runpath_of "$PEGL")" = '$ORIGIN' ] ||
+    fail "private EGL RUNPATH is '$(runpath_of "$PEGL")', expected \$ORIGIN only"
 readelf -d "$PGAL" | grep -q "SONAME.*libgallium-sm750hdmifb-25.3.6.so" ||
     fail "private gallium lacks its distinct SONAME"
 readelf -d "$PGAL" | grep -q "NEEDED.*libgallium-25.3.6.so" &&
     fail "private gallium still depends on the Fedora SONAME"
+[ "$(runpath_of "$PGAL")" = '$ORIGIN' ] ||
+    fail "private gallium RUNPATH is '$(runpath_of "$PGAL")', expected \$ORIGIN only"
 python3 - "$PJSON" "$PEGL" <<'EOF' || fail "private vendor json is wrong"
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="ascii"))
@@ -314,6 +322,12 @@ printf '%s\n' "$belf" | grep -q "NEEDED.*libgallium-sm750hdmifb-25.3.6.so" ||
     fail "private gbm backend does not name the private gallium SONAME"
 printf '%s\n' "$belf" | grep -q "RUNPATH.*\$ORIGIN" ||
     fail "private gbm backend lacks the \$ORIGIN runpath"
+[ "$(runpath_of "$GBACK")" = '$ORIGIN' ] ||
+    fail "private gbm backend RUNPATH is '$(runpath_of "$GBACK")', expected \$ORIGIN only"
+[ "$(runpath_of "$GEGL")" = '$ORIGIN' ] ||
+    fail "gbm selector EGL RUNPATH is '$(runpath_of "$GEGL")', expected \$ORIGIN only"
+[ "$(runpath_of "$GGAL")" = '$ORIGIN' ] ||
+    fail "gbm selector gallium RUNPATH is '$(runpath_of "$GGAL")', expected \$ORIGIN only"
 LC_ALL=C nm -D --defined-only "$GBACK" | grep -q "gbmint_get_backend" ||
     fail "private gbm backend does not export gbmint_get_backend"
 python3 - "$GJSON" <<'EOF' || fail "private gbm vendor json is wrong"

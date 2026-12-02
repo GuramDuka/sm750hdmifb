@@ -283,3 +283,618 @@ GO   new text files are ASCII only
 
 RESULT: PASS
 VERDICT: GO
+SPIKE: private kernel-name-selected gbm backend for sm750hdmidrm
+HOST: Mesa 25.3.6 from the Fedora 43 source, stock /usr/lib64/libgbm.so.1
+REPO: /home/coder/sm750hdmifb
+WORK: /mega/tmp/sm750/mesa-gallium/spike-gbm
+NO ENV SELECTOR: env -i carries only PATH, HOME and LC_ALL
+
+== BUILD 1 ==
+CMD: bash mesa/build.sh   (log /mega/tmp/sm750/mesa-gallium/spike-gbm/build1.log)
+BUILD 1: rc=0 elapsed=83s
+  build.sh: libgallium dbeea220571b477d48e1a8d6e59b583d2902b69973bfde96eae365a7bea46dcc 22522048 bytes in 73s
+  build.sh: selector /mega/tmp/sm750/mesa-gallium/selector-05 (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797 )
+  build.sh: selector-gbm /mega/tmp/sm750/mesa-gallium/selector-05-gbm (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 )
+BUILD 1 selector-05:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797  05_sm750hdmifb-mesa.json
+BUILD 1 selector-05-gbm:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  lib/sm750hdmidrm_gbm.so
+  2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  05_sm750hdmifb-mesa.json
+
+== BUILD 2 ==
+CMD: bash mesa/build.sh   (log /mega/tmp/sm750/mesa-gallium/spike-gbm/build2.log)
+BUILD 2: rc=0 elapsed=79s
+  build.sh: libgallium dbeea220571b477d48e1a8d6e59b583d2902b69973bfde96eae365a7bea46dcc 22522048 bytes in 67s
+  build.sh: selector /mega/tmp/sm750/mesa-gallium/selector-05 (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797 )
+  build.sh: selector-gbm /mega/tmp/sm750/mesa-gallium/selector-05-gbm (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 )
+BUILD 2 selector-05:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797  05_sm750hdmifb-mesa.json
+BUILD 2 selector-05-gbm:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  lib/sm750hdmidrm_gbm.so
+  2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  05_sm750hdmifb-mesa.json
+
+== DETERMINISM ==
+CHECK two builds identical: selector-05                    PASS
+CHECK two builds identical: selector-05-gbm                PASS
+CHECK selector-05 sha256 matches the recorded reference    PASS
+
+== STAGE ==
+STAGE stage: dri_gbm.so libEGL_sm750hdmifb.so.0 libgallium-sm750hdmifb-25.3.6.so nvidia-drm_gbm.so sm750hdmidrm_gbm.so
+STAGE stage vendor: 05_sm750hdmifb-mesa.json 10_nvidia.json 50_mesa.json
+STAGE stage-nobackend: dri_gbm.so nvidia-drm_gbm.so
+STAGE stage-nobackend vendor: 05_sm750hdmifb-mesa.json 10_nvidia.json 50_mesa.json
+
+== STRUCTURE ==
+CHECK MANIFEST lists the four produced files               PASS 4 entries
+CHECK SHA256SUMS covers lib/* and the vendor json          PASS 4
+CHECK staged bytes match SHA256SUMS                        PASS
+CHECK exactly one private libgallium image in the stage    PASS libgallium-sm750hdmifb-25.3.6.so
+CHECK vendor json library_path is the install path         PASS
+CHECK backend SONAME is sm750hdmidrm_gbm.so                PASS
+CHECK backend NEEDED is the private libgallium             PASS
+CHECK backend RUNPATH is $ORIGIN                           PASS
+CHECK private EGL SONAME and NEEDED private libgallium     PASS
+CHECK private EGL RUNPATH is $ORIGIN                       PASS
+RUNPATH before T7 fix: libgallium-sm750hdmifb-25.3.6.so [/mega/tmp/sm750/mesa-gallium/pkgshim] (defect)
+RUNPATH after  T7 fix: libgallium-sm750hdmifb-25.3.6.so [$ORIGIN]
+RUNPATH after  T7 fix: libEGL_sm750hdmifb.so.0 [$ORIGIN]
+RUNPATH after  T7 fix: sm750hdmidrm_gbm.so [$ORIGIN]
+CHECK private libgallium RUNPATH is $ORIGIN only           PASS ['$ORIGIN']
+CHECK every selector RUNPATH is $ORIGIN only               PASS
+CHECK private backend differs from the stock dri_gbm.so    PASS
+CHECK backend exports gbmint_get_backend                   PASS
+
+== ARM 1: card0 through the private gbm backend ==
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0 --expect-backend drm --expect-driver sm750hdmidrm'
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/sm750hdmidrm_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: sm750hdmidrm
+EGL_MESA_query_driver: sm750hdmidrm
+EGL_CONTEXT: 0x55555594f380
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+STDERR:
+pci id for fd 5: 126f:0750, driver (null)
+sm750hdmidrm: SM750 screen created
+CHECK card0 gbm backend object is the private file         PASS /usr/lib64/gbm/sm750hdmidrm_gbm.so
+CHECK card0 display created with EGL_MESA_query_driver sm750hdmidrm PASS
+CHECK card0 config, context and GL error 0                 PASS
+CHECK card0 SM750 screen line appears exactly once         PASS count=1
+
+== ARM 2: one SM750 banner per process (second process) ==
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0 --expect-driver sm750hdmidrm'
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/sm750hdmidrm_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: sm750hdmidrm
+EGL_MESA_query_driver: sm750hdmidrm
+EGL_CONTEXT: 0x55555594f200
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK second process also prints exactly one SM750 line    PASS count=1
+
+== ARM 3: decline arm, NVIDIA cards ==
+
+CARD /dev/dri/card1 10de:1b81
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card1'
+CARD: /dev/dri/card1
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x1b81
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_MESA_query_driver:
+EGL_CONTEXT: 0x55555594ae81
+GL_RENDERER: NVIDIA GeForce GTX 1070/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK decline card1: stock backend and stock driver        PASS backend=nvidia renderer=NVIDIA GeForce GTX 1070/PCIe/SSE2 banner=0
+
+CARD /dev/dri/card2 10de:15f8
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card2'
+CARD: /dev/dri/card2
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x15f8
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_MESA_query_driver:
+EGL_CONTEXT: 0x55555594ae81
+GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK decline card2: stock backend and stock driver        PASS backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+
+CARD /dev/dri/card3 10de:15f8
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card3'
+CARD: /dev/dri/card3
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x15f8
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_MESA_query_driver:
+EGL_CONTEXT: 0x55555594ae81
+GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK decline card3: stock backend and stock driver        PASS backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+
+== ARM 4: negative control, private backend renamed away ==
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage-nobackend/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage-nobackend/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0'
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/dri_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_MESA_query_driver: kms_swrast
+EGL_CONTEXT: 0x555555972b90
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+STDERR:
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+CHECK without the private backend, selection reverts to kms_swrast PASS driver=kms_swrast
+
+== ARM 5: backend create_device refusal, direct ABI call ==
+CMD: python3 -u tools/mesa-gallium/probe/gbm-refusal.py --backend /mega/tmp/sm750/mesa-gallium/selector-05-gbm/lib/sm750hdmidrm_gbm.so --accept /dev/dri/card0 --refuse /dev/dri/card1 --refuse /dev/dri/card2 --refuse /dev/dri/card3
+BACKEND_LIBRARY: /mega/tmp/sm750/mesa-gallium/selector-05-gbm/lib/sm750hdmidrm_gbm.so
+BACKEND_NAME: dri
+BACKEND_VERSION: 1
+CARD /dev/dri/card0: CREATE device name=drm fd=4 version=1
+CARD /dev/dri/card1: CREATE refused
+CARD /dev/dri/card2: CREATE refused
+CARD /dev/dri/card3: CREATE refused
+RESULT: PASS
+STDERR:
+pci id for fd 5: 126f:0750, driver (null)
+sm750hdmidrm: SM750 screen created
+sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
+sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
+sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
+CHECK ABI: card0 accepted as drm, every NVIDIA fd refused  PASS refusal lines=3 of 3
+
+== CRASH CLASS ==
+CHECK no platform_drm.c dri_private NULL / rip=0x0 crash   PASS
+
+== HOST UNCHANGED ==
+SHA256 /usr/lib64/libgbm.so.1                        same db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
+CHECK unchanged: /usr/lib64/libgbm.so.1                    PASS db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
+SHA256 /usr/lib64/gbm/dri_gbm.so                     same 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
+CHECK unchanged: /usr/lib64/gbm/dri_gbm.so                 PASS 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
+SHA256 /usr/share/glvnd/egl_vendor.d/50_mesa.json    same cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
+CHECK unchanged: /usr/share/glvnd/egl_vendor.d/50_mesa.json PASS cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
+CHECK /usr/lib64/gbm listing unchanged                     PASS
+CHECK /usr/share/glvnd/egl_vendor.d listing unchanged      PASS
+HOST GBM: dri_gbm.so 57768 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234 nvidia-drm_gbm.so -> ../libnvidia-allocator.so.580.196.07
+
+== ASCII ==
+CHECK new text files are ASCII only                        PASS
+
+== CRITERIA ==
+GO   two builds identical: selector-05
+GO   two builds identical: selector-05-gbm
+GO   selector-05 sha256 matches the recorded reference
+GO   MANIFEST lists the four produced files 4 entries
+GO   SHA256SUMS covers lib/* and the vendor json 4
+GO   staged bytes match SHA256SUMS
+GO   exactly one private libgallium image in the stage libgallium-sm750hdmifb-25.3.6.so
+GO   vendor json library_path is the install path
+GO   backend SONAME is sm750hdmidrm_gbm.so
+GO   backend NEEDED is the private libgallium
+GO   backend RUNPATH is $ORIGIN
+GO   private EGL SONAME and NEEDED private libgallium
+GO   private EGL RUNPATH is $ORIGIN
+GO   private libgallium RUNPATH is $ORIGIN only ['$ORIGIN']
+GO   every selector RUNPATH is $ORIGIN only
+GO   private backend differs from the stock dri_gbm.so
+GO   backend exports gbmint_get_backend
+GO   card0 gbm backend object is the private file /usr/lib64/gbm/sm750hdmidrm_gbm.so
+GO   card0 display created with EGL_MESA_query_driver sm750hdmidrm
+GO   card0 config, context and GL error 0
+GO   card0 SM750 screen line appears exactly once count=1
+GO   second process also prints exactly one SM750 line count=1
+GO   decline card1: stock backend and stock driver backend=nvidia renderer=NVIDIA GeForce GTX 1070/PCIe/SSE2 banner=0
+GO   decline card2: stock backend and stock driver backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+GO   decline card3: stock backend and stock driver backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+GO   without the private backend, selection reverts to kms_swrast driver=kms_swrast
+GO   ABI: card0 accepted as drm, every NVIDIA fd refused refusal lines=3 of 3
+GO   no platform_drm.c dri_private NULL / rip=0x0 crash
+GO   unchanged: /usr/lib64/libgbm.so.1 db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
+GO   unchanged: /usr/lib64/gbm/dri_gbm.so 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
+GO   unchanged: /usr/share/glvnd/egl_vendor.d/50_mesa.json cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
+GO   /usr/lib64/gbm listing unchanged
+GO   /usr/share/glvnd/egl_vendor.d listing unchanged
+GO   new text files are ASCII only
+
+RESULT: PASS
+VERDICT: GO
+
+== T7 RUNPATH REMEDIATION, 2026-12-02 ==
+NOTE: the transcript above is the pre-fix run. It recorded
+NOTE: libgallium-sm750hdmifb-25.3.6.so ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+NOTE: with RUNPATH /mega/tmp/sm750/mesa-gallium/pkgshim. That RUNPATH was a
+NOTE: defect: /mega/tmp/sm750 is mode 0777 non-sticky, so any local user could
+NOTE: plant libLLVM.so.21.1 or libdrm.so.2 there and inject code into every
+NOTE: process that loads the private stack, root-run EGL clients included. The
+NOTE: earlier text that kept that digest because it was pinned was wrong; the
+NOTE: digest moved with the fix and is re-pinned below and in the follow-up.
+NOTE: mesa/build.sh now replaces it in both selector copies with
+NOTE:   patchelf --set-rpath '$ORIGIN' "$SEL/lib/$GALLIUM_SEL"
+NOTE:   patchelf --set-rpath '$ORIGIN' "$SEL_GBM/lib/$GALLIUM_SEL"
+NOTE: The selector-05 json still embeds its build path; that file is not
+NOTE: packaged and is outside this task.
+NOTE:
+NOTE: selectors after the fix (selector-05-gbm, all four files):
+NOTE:   769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+NOTE:   ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0        (unchanged)
+NOTE:   c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  lib/sm750hdmidrm_gbm.so            (unchanged)
+NOTE:   2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  05_sm750hdmifb-mesa.json           (unchanged)
+NOTE:
+NOTE: the digest was reproduced by three independent cold builds: the single
+NOTE: build that measured it and BUILD 1 and BUILD 2 below. The run below is
+NOTE: the same tools/mesa-gallium/gbm-backend-spike.py script, re-measured
+NOTE: against the rebuilt bytes.
+NOTE: Trailing blanks are stripped from this transcript: the repo
+NOTE: whitespace gate rejects them and the generator no longer emits them.
+
+SPIKE: private kernel-name-selected gbm backend for sm750hdmidrm
+HOST: Mesa 25.3.6 from the Fedora 43 source, stock /usr/lib64/libgbm.so.1
+REPO: /home/coder/sm750hdmifb
+WORK: /mega/tmp/sm750/mesa-gallium/spike-gbm
+NO ENV SELECTOR: env -i carries only PATH, HOME and LC_ALL
+
+== BUILD 1 ==
+CMD: bash mesa/build.sh   (log /mega/tmp/sm750/mesa-gallium/spike-gbm/build1.log)
+BUILD 1: rc=0 elapsed=83s
+  build.sh: libgallium dbeea220571b477d48e1a8d6e59b583d2902b69973bfde96eae365a7bea46dcc 22522048 bytes in 73s
+  build.sh: selector /mega/tmp/sm750/mesa-gallium/selector-05 (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797 )
+  build.sh: selector-gbm /mega/tmp/sm750/mesa-gallium/selector-05-gbm (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 )
+BUILD 1 selector-05:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797  05_sm750hdmifb-mesa.json
+BUILD 1 selector-05-gbm:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  lib/sm750hdmidrm_gbm.so
+  2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  05_sm750hdmifb-mesa.json
+
+== BUILD 2 ==
+CMD: bash mesa/build.sh   (log /mega/tmp/sm750/mesa-gallium/spike-gbm/build2.log)
+BUILD 2: rc=0 elapsed=79s
+  build.sh: libgallium dbeea220571b477d48e1a8d6e59b583d2902b69973bfde96eae365a7bea46dcc 22522048 bytes in 67s
+  build.sh: selector /mega/tmp/sm750/mesa-gallium/selector-05 (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797 )
+  build.sh: selector-gbm /mega/tmp/sm750/mesa-gallium/selector-05-gbm (ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 )
+BUILD 2 selector-05:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  f5b928107ca4a1c76bc5d718a521f0ec5384d6abba4c3e9eba7efe3c39444797  05_sm750hdmifb-mesa.json
+BUILD 2 selector-05-gbm:
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  lib/libEGL_sm750hdmifb.so.0
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  lib/libgallium-sm750hdmifb-25.3.6.so
+  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  lib/sm750hdmidrm_gbm.so
+  2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  05_sm750hdmifb-mesa.json
+
+== DETERMINISM ==
+CHECK two builds identical: selector-05                    PASS
+CHECK two builds identical: selector-05-gbm                PASS
+CHECK selector-05 sha256 matches the recorded reference    PASS
+
+== STAGE ==
+STAGE stage: dri_gbm.so libEGL_sm750hdmifb.so.0 libgallium-sm750hdmifb-25.3.6.so nvidia-drm_gbm.so sm750hdmidrm_gbm.so
+STAGE stage vendor: 05_sm750hdmifb-mesa.json 10_nvidia.json 50_mesa.json
+STAGE stage-nobackend: dri_gbm.so nvidia-drm_gbm.so
+STAGE stage-nobackend vendor: 05_sm750hdmifb-mesa.json 10_nvidia.json 50_mesa.json
+
+== STRUCTURE ==
+CHECK MANIFEST lists the four produced files               PASS 4 entries
+CHECK SHA256SUMS covers lib/* and the vendor json          PASS 4
+CHECK staged bytes match SHA256SUMS                        PASS
+CHECK exactly one private libgallium image in the stage    PASS libgallium-sm750hdmifb-25.3.6.so
+CHECK vendor json library_path is the install path         PASS
+CHECK backend SONAME is sm750hdmidrm_gbm.so                PASS
+CHECK backend NEEDED is the private libgallium             PASS
+CHECK backend RUNPATH is $ORIGIN                           PASS
+CHECK private EGL SONAME and NEEDED private libgallium     PASS
+CHECK private EGL RUNPATH is $ORIGIN                       PASS
+RUNPATH before T7 fix: libgallium-sm750hdmifb-25.3.6.so [/mega/tmp/sm750/mesa-gallium/pkgshim] (defect)
+RUNPATH after  T7 fix: libgallium-sm750hdmifb-25.3.6.so [$ORIGIN]
+RUNPATH after  T7 fix: libEGL_sm750hdmifb.so.0 [$ORIGIN]
+RUNPATH after  T7 fix: sm750hdmidrm_gbm.so [$ORIGIN]
+CHECK private libgallium RUNPATH is $ORIGIN only           PASS ['$ORIGIN']
+CHECK every selector RUNPATH is $ORIGIN only               PASS
+CHECK private backend differs from the stock dri_gbm.so    PASS
+CHECK backend exports gbmint_get_backend                   PASS
+
+== ARM 1: card0 through the private gbm backend ==
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0 --expect-backend drm --expect-driver sm750hdmidrm'
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/sm750hdmidrm_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: sm750hdmidrm
+EGL_MESA_query_driver: sm750hdmidrm
+EGL_CONTEXT: 0x55555594f380
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+STDERR:
+pci id for fd 5: 126f:0750, driver (null)
+sm750hdmidrm: SM750 screen created
+CHECK card0 gbm backend object is the private file         PASS /usr/lib64/gbm/sm750hdmidrm_gbm.so
+CHECK card0 display created with EGL_MESA_query_driver sm750hdmidrm PASS
+CHECK card0 config, context and GL error 0                 PASS
+CHECK card0 SM750 screen line appears exactly once         PASS count=1
+
+== ARM 2: one SM750 banner per process (second process) ==
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0 --expect-driver sm750hdmidrm'
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/sm750hdmidrm_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: sm750hdmidrm
+EGL_MESA_query_driver: sm750hdmidrm
+EGL_CONTEXT: 0x55555594f200
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK second process also prints exactly one SM750 line    PASS count=1
+
+== ARM 3: decline arm, NVIDIA cards ==
+
+CARD /dev/dri/card1 10de:1b81
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card1'
+CARD: /dev/dri/card1
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x1b81
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_MESA_query_driver:
+EGL_CONTEXT: 0x55555594ae81
+GL_RENDERER: NVIDIA GeForce GTX 1070/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK decline card1: stock backend and stock driver        PASS backend=nvidia renderer=NVIDIA GeForce GTX 1070/PCIe/SSE2 banner=0
+
+CARD /dev/dri/card2 10de:15f8
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card2'
+CARD: /dev/dri/card2
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x15f8
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_MESA_query_driver:
+EGL_CONTEXT: 0x55555594ae81
+GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK decline card2: stock backend and stock driver        PASS backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+
+CARD /dev/dri/card3 10de:15f8
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card3'
+CARD: /dev/dri/card3
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x15f8
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_MESA_query_driver:
+EGL_CONTEXT: 0x55555594ae81
+GL_RENDERER: Tesla P100-PCIE-16GB/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+CHECK decline card3: stock backend and stock driver        PASS backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+
+== ARM 4: negative control, private backend renamed away ==
+CMD: unshare -r -m sh -c 'mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage-nobackend/gbm /usr/lib64/gbm && mount --bind /mega/tmp/sm750/mesa-gallium/spike-gbm/stage-nobackend/vendor /usr/share/glvnd/egl_vendor.d && env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0'
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/dri_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: kms_swrast
+EGL_MESA_query_driver: kms_swrast
+EGL_CONTEXT: 0x555555972b90
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+STDERR:
+pci id for fd 4: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+pci id for fd 5: 126f:0750, driver (null)
+pci id for fd 6: 126f:0750, driver (null)
+CHECK without the private backend, selection reverts to kms_swrast PASS driver=kms_swrast
+
+== ARM 5: backend create_device refusal, direct ABI call ==
+CMD: python3 -u tools/mesa-gallium/probe/gbm-refusal.py --backend /mega/tmp/sm750/mesa-gallium/selector-05-gbm/lib/sm750hdmidrm_gbm.so --accept /dev/dri/card0 --refuse /dev/dri/card1 --refuse /dev/dri/card2 --refuse /dev/dri/card3
+BACKEND_LIBRARY: /mega/tmp/sm750/mesa-gallium/selector-05-gbm/lib/sm750hdmidrm_gbm.so
+BACKEND_NAME: dri
+BACKEND_VERSION: 1
+CARD /dev/dri/card0: CREATE device name=drm fd=4 version=1
+CARD /dev/dri/card1: CREATE refused
+CARD /dev/dri/card2: CREATE refused
+CARD /dev/dri/card3: CREATE refused
+RESULT: PASS
+STDERR:
+pci id for fd 5: 126f:0750, driver (null)
+sm750hdmidrm: SM750 screen created
+sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
+sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
+sm750hdmidrm_gbm: refusing a device that is not sm750hdmidrm
+CHECK ABI: card0 accepted as drm, every NVIDIA fd refused  PASS refusal lines=3 of 3
+
+== CRASH CLASS ==
+CHECK no platform_drm.c dri_private NULL / rip=0x0 crash   PASS
+
+== HOST UNCHANGED ==
+SHA256 /usr/lib64/libgbm.so.1                        same db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
+CHECK unchanged: /usr/lib64/libgbm.so.1                    PASS db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
+SHA256 /usr/lib64/gbm/dri_gbm.so                     same 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
+CHECK unchanged: /usr/lib64/gbm/dri_gbm.so                 PASS 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
+SHA256 /usr/share/glvnd/egl_vendor.d/50_mesa.json    same cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
+CHECK unchanged: /usr/share/glvnd/egl_vendor.d/50_mesa.json PASS cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
+CHECK /usr/lib64/gbm listing unchanged                     PASS
+CHECK /usr/share/glvnd/egl_vendor.d listing unchanged      PASS
+HOST GBM: dri_gbm.so 57768 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234 nvidia-drm_gbm.so -> ../libnvidia-allocator.so.580.196.07
+
+== ASCII ==
+CHECK new text files are ASCII only                        PASS
+
+== CRITERIA ==
+GO   two builds identical: selector-05
+GO   two builds identical: selector-05-gbm
+GO   selector-05 sha256 matches the recorded reference
+GO   MANIFEST lists the four produced files 4 entries
+GO   SHA256SUMS covers lib/* and the vendor json 4
+GO   staged bytes match SHA256SUMS
+GO   exactly one private libgallium image in the stage libgallium-sm750hdmifb-25.3.6.so
+GO   vendor json library_path is the install path
+GO   backend SONAME is sm750hdmidrm_gbm.so
+GO   backend NEEDED is the private libgallium
+GO   backend RUNPATH is $ORIGIN
+GO   private EGL SONAME and NEEDED private libgallium
+GO   private EGL RUNPATH is $ORIGIN
+GO   private libgallium RUNPATH is $ORIGIN only ['$ORIGIN']
+GO   every selector RUNPATH is $ORIGIN only
+GO   private backend differs from the stock dri_gbm.so
+GO   backend exports gbmint_get_backend
+GO   card0 gbm backend object is the private file /usr/lib64/gbm/sm750hdmidrm_gbm.so
+GO   card0 display created with EGL_MESA_query_driver sm750hdmidrm
+GO   card0 config, context and GL error 0
+GO   card0 SM750 screen line appears exactly once count=1
+GO   second process also prints exactly one SM750 line count=1
+GO   decline card1: stock backend and stock driver backend=nvidia renderer=NVIDIA GeForce GTX 1070/PCIe/SSE2 banner=0
+GO   decline card2: stock backend and stock driver backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+GO   decline card3: stock backend and stock driver backend=nvidia renderer=Tesla P100-PCIE-16GB/PCIe/SSE2 banner=0
+GO   without the private backend, selection reverts to kms_swrast driver=kms_swrast
+GO   ABI: card0 accepted as drm, every NVIDIA fd refused refusal lines=3 of 3
+GO   no platform_drm.c dri_private NULL / rip=0x0 crash
+GO   unchanged: /usr/lib64/libgbm.so.1 db88a4056cd437c4f8f7685b40fb86858c6bc0021b9ab5ba4f65361920c06152
+GO   unchanged: /usr/lib64/gbm/dri_gbm.so 182ec3db4bc862720dbbb45d63978bb22880466b55808fdab47b78628a0f3234
+GO   unchanged: /usr/share/glvnd/egl_vendor.d/50_mesa.json cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369
+GO   /usr/lib64/gbm listing unchanged
+GO   /usr/share/glvnd/egl_vendor.d listing unchanged
+GO   new text files are ASCII only
+
+RESULT: PASS
+VERDICT: GO

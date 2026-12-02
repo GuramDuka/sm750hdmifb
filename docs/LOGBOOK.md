@@ -7394,3 +7394,135 @@ owner; committed and pushed to origin main.
 - Outcome: T7 deliverables are in the tree; the owned paths are committed and
   pushed to origin main in this session, and the root install and rollback run
   stay with T8.
+
+## 2026-12-02T19:41Z Mesa gallium: T7 repair round - rollback command made real, ownership and pin claims corrected (gem-devops subagent)
+
+- Corrects `docs/LOGBOOK.md:7332` (the 2026-12-02T19:02Z T7 entry) and its
+  clause at `docs/LOGBOOK.md:7355` "`/usr/lib64/gbm` itself is unowned".
+  Measured: `rpm -qf /usr/lib64/gbm` exits 0 and prints
+  `nvidia-driver-libs-580.196.07-1.fc42.x86_64`; adding uniquely named files to
+  a directory owned by another package is legal rpm behaviour, and the conflict
+  check that matters is payload-path ownership. `docs/PACKAGING-RPM.md:740`,
+  `docs/PACKAGING-RPM.md:888` and `tests/check-mesa-rpm.sh:474-502` now agree.
+- Fix 1 (blocking): the rollback section (`docs/PACKAGING-RPM.md:914-931`)
+  invoked `gbm-probe` and `egl-probe`, which do not exist (rc 127, and `env -i`
+  clears `PATH`). It now runs the probe measured at
+  `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt` arm 4 and
+  `tests/check-mesa-gallium.sh`: `env -i PATH=/usr/bin:/bin
+  HOME=/mega/tmp/sm750 LC_ALL=C python3 -u
+  tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0`, writing
+  stdout and stderr to `/var/tmp/test-mesa-rollback.probe.*`, followed by the
+  four `grep -qx` checks. Run as written against the installed `25.3.6-1`:
+  exit 0, `GBM_BACKEND: drm`, `GBM_BACKEND_OBJECTS:
+  /usr/lib64/gbm/dri_gbm.so`, `EGL_DRIVER: kms_swrast`, `RESULT: PASS`, all
+  four greps exit 0. Transcript appended to
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`.
+- Fix 2: `packaging/sm750hdmifb-mesa.spec:63` pins
+  `%global _buildhost reproducible.sm750`, so the digest no longer depends on a
+  `--define` that only `tests/check-mesa-rpm.sh` passed; that `--define` is
+  gone from the `rpmbuild -ba` call at `tests/check-mesa-rpm.sh:186`.
+  Measured before the change: a plain rpmbuild gave 4903550 bytes /
+  `725bd213...` (BUILDHOST `deneb`) instead of 4903574 bytes / `d551cc48...`.
+- Fix 3: `/usr/lib64/gbm` ownership corrected as above; the payload-path
+  ownership assertion stays the real conflict check.
+- Fix 4: `packaging/sm750-mesa.sh:18` and the D2 bullet
+  (`docs/PACKAGING-RPM.md:821`) no longer claim this package is the whole blast
+  radius: `dnf install` also resolves the three exact Mesa pins and the
+  automatic ELF dependencies (`libLLVM.so.21.1`, `libdrm.so.2`,
+  `libgbm.so.1`, ...), and the transaction either pulls exactly those or fails.
+- Fix 5: `tests/check-rpm-dkms.sh:581-589` stages the tools RPM payload:
+  `rpm2cpio "$tools_rpm" >"$work/tools-payload.cpio"` then
+  `cpio -idm --quiet <"$work/tools-payload.cpio"`, each with its own `fail`.
+  The previous pipe died rc 141 (cpio stops at the trailer, rpm2cpio takes
+  SIGPIPE) under `set -euo pipefail`. Three consecutive runs exit 0.
+- Fix 6: the ownership loop (`tests/check-mesa-rpm.sh:467-502`) no longer
+  reads `rpm -qf` absence as success: it reads `rpm -qa --filesbypkg`, fails
+  on any foreign owner of the four payload paths, and keeps `rpm -qf` for
+  hosts where the paths exist. Standalone run: 855554 lines, four paths with
+  owners none, negative control `/usr/bin/bash` refused with owner `bash`,
+  absent-path `rpm -qf` exit 1.
+- Reason per changed check (also in
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`): (a) cpio staging, reason
+  SIGPIPE rc 141 aborted the gate before the DKMS sandbox; (b) ownership by
+  `--filesbypkg`, reason absence must not read as success and the paths do not
+  exist before install; (c) `--define _buildhost` removed, reason the pin must
+  not depend on a caller.
+- Item 8 deferral: the pins are unchanged (`d551cc48...` 4903574 bytes, SRPM
+  `ec838687...`; helper 6892 B, sha256 `4b4af5cb...`), because the RUNPATH
+  `$ORIGIN` rebuild replaced the selector libgallium (sha256 `769eb87b...`
+  where `packaging/sm750hdmifb-mesa.spec:51` pins `ed0a5140...`).
+  `./tests/check-mesa-rpm.sh` therefore exits 1 with "the selector libgallium
+  is not the sha256 the spec pins" (a refusal, not a match) and rpmbuild stops
+  in `%prep` until the pins are re-recorded; this is stated at
+  `docs/PACKAGING-RPM.md:847-852`.
+- Files: `packaging/sm750hdmifb-mesa.spec`, `packaging/sm750-mesa.sh`,
+  `tests/check-mesa-rpm.sh`, `tests/check-rpm-dkms.sh`,
+  `docs/PACKAGING-RPM.md`, `docs/ROOT-ACTIONS.md`,
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`, `docs/LOGBOOK.md`.
+- Checks: `LC_ALL=C make check` exit 0 with the 18-command recipe unchanged
+  (`Makefile:34-51`); `./tests/check-whitespace.sh` exit 0 (18 pinned files);
+  `./tests/check-rpm-dkms.sh` exit 0 on three consecutive runs;
+  `./tests/audit-release.sh` exit 0; `dkms status` lists `sm750hdmifb/0.6.20`
+  for `7.2.15-100`, `7.3.3-100`, `7.3.4-100` and `7.3.5-100`.
+  `./tests/check-mesa-rpm.sh` exit 1, deferred by item 8 as stated above.
+- Outcome: owned paths are committed and pushed to origin main; the pin
+  refresh and the T8 root install and rollback stay open.
+
+## 2026-12-02T19:45Z Mesa gallium: T7 removes the pkgshim RUNPATH defect, selector bytes re-measured (gem-implementer subagent)
+
+- Corrects the earlier finding that kept the defect: the pre-fix selector
+  libgallium `ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459`
+  carried RUNPATH `/mega/tmp/sm750/mesa-gallium/pkgshim` (recorded at
+  `docs/evidence/mesa-gallium/19-package-gbm.txt:136` and in the first half of
+  `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`). It was a defect, not a
+  pin to preserve: `/mega/tmp/sm750` is mode 0777 non-sticky, so any local user
+  could plant `libLLVM.so.21.1` or `libdrm.so.2` there and inject code into
+  every process that loads the private stack, root-run EGL clients included.
+- Cause: `mesa/build.sh:89-122` synthesizes a pkgshim dir under the build tree
+  and pkg-config hands it to the meson link, so the gallium RUNPATH bakes that
+  scratch path. The selector blocks patched SONAME/NEEDED for the EGL and
+  backend copies but never replaced the gallium RUNPATH.
+- Fix (two lines, measured): `mesa/build.sh:167` sets `'$ORIGIN'` on the
+  selector-05 gallium copy and `mesa/build.sh:195` on the selector-05-gbm copy:
+  `patchelf --set-rpath '$ORIGIN' ...`. Private libs install in `/usr/lib64/gbm`,
+  so `$ORIGIN` is the correct search path; `ldd` shows `libdrm.so.2`,
+  `libLLVM.so.21.1` and `libxshmfence.so.1` still resolving from `/lib64`.
+- Test first: `tests/check-mesa-gallium.sh:47` adds `runpath_of()` and
+  `tests/check-mesa-gallium.sh:247-330` require an exact `$ORIGIN` RUNPATH for
+  the private EGL, gallium and gbm-backend images; the assertion is stricter
+  than the old `grep RUNPATH.*$ORIGIN`, because any extra entry is an injection
+  point. Pre-fix run printed "private gallium RUNPATH is
+  '/mega/tmp/sm750/mesa-gallium/pkgshim', expected $ORIGIN only".
+- Digests after the fix, selector-05-gbm: libgallium `769eb87b...`
+  (was `ed0a5140...`), libEGL `ada76664...`, backend `c72c0dc4...`, vendor json
+  `2b9f2fe2...` (all three unchanged). selector-05: `ada76664...`,
+  `769eb87b...`, json `f5b92810...`. The build-tree libgallium `dbeea220...`
+  is unchanged; only the selector copies moved.
+- Evidence: `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt` extended from
+  285 to 898 lines with before/after `readelf` RUNPATH lines, the patchelf
+  invocation, the new digests and the explicit defect statement; the transcript
+  keeps its trailing blanks stripped (the whitespace gate rejects them) and
+  `tools/mesa-gallium/gbm-backend-spike.py:66` no longer emits them.
+- Checks: three cold builds byte-identical (`RESULT PASS`, `VERDICT GO`), all
+  arms re-run rootless under unshare with `env -i`: `GBM_BACKEND` drm, private
+  backend objects, `EGL_MESA_query_driver`/`EGL_DRIVER` sm750hdmidrm, `GL_ERROR`
+  0 on card0, three NVIDIA cards declined with `backend=nvidia` and no llvmpipe,
+  renamed-away control back to `kms_swrast`; host files unchanged
+  (`libgbm.so.1 db88a405...`, `dri_gbm.so 182ec3db...`,
+  `50_mesa.json cd3881df...`); `SM750_MESA_GALLIUM=1
+  ./tests/check-mesa-gallium.sh --no-build` exit 0; `LC_ALL=C make check` exit 0
+  with the 18-command recipe unchanged, measured on a clean copy of HEAD
+  `76867d0` plus these four files at `/mega/tmp/sm750/gate-check` because the
+  working tree's uncommitted `docs/evidence/mesa-gallium/19-package-gbm.txt:229`
+  (T7 packaging round, one trailing space) fails the whitespace gate there.
+- Stale pins the follow-up must re-record (not touched here): the selector
+  libgallium pin at `packaging/sm750hdmifb-mesa.spec:51`, the pin block at
+  `packaging/sm750hdmifb-mesa.spec:104-123`, `RPM_SHA256` in
+  `packaging/sm750-mesa.sh`, `tests/check-mesa-rpm.sh` and
+  `docs/evidence/mesa-gallium/19-package-gbm.txt`. No packaging file is edited
+  in this task.
+- Files: `mesa/build.sh`, `tests/check-mesa-gallium.sh`,
+  `tools/mesa-gallium/gbm-backend-spike.py`,
+  `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`, `docs/LOGBOOK.md`.
+- Outcome: owned paths committed and pushed to origin main; the RPM pin refresh
+  and the T8 root install/rollback stay open.

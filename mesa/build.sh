@@ -9,8 +9,8 @@
 #
 # After the build it additionally stages the no-environment-variable selector
 # pair under $WORKDIR/selector-05: the same libgallium and libEGL images with
-# private SONAMEs, a $ORIGIN dependency and a glvnd vendor file. The normal
-# build artefacts are left byte-identical.
+# private SONAMEs, $ORIGIN RUNPATHs and a glvnd vendor file. The normal build
+# artefacts are left byte-identical.
 #
 # Usage: mesa/build.sh [--clean] [--jobs N]
 #   WORKDIR          build root                       (default /mega/tmp/sm750/mesa-gallium)
@@ -162,6 +162,9 @@ mkdir -p "$SEL/lib"
 cp "$LIB" "$SEL/lib/$GALLIUM_SEL"
 cp "$EGL" "$SEL/lib/$EGL_SEL"
 patchelf --set-soname "$GALLIUM_SEL" "$SEL/lib/$GALLIUM_SEL"
+# The link step bakes the pkgshim build dir into the gallium RUNPATH; replace
+# it with $ORIGIN so the image carries no scratch path.
+patchelf --set-rpath '$ORIGIN' "$SEL/lib/$GALLIUM_SEL"
 patchelf --set-soname "$EGL_SEL" \
     --replace-needed "libgallium-$VERSION.so" "$GALLIUM_SEL" \
     --set-rpath '$ORIGIN' "$SEL/lib/$EGL_SEL"
@@ -189,6 +192,7 @@ cp "$LIB" "$SEL_GBM/lib/$GALLIUM_SEL"
 cp "$EGL" "$SEL_GBM/lib/$EGL_SEL"
 cp "$BACKEND" "$SEL_GBM/lib/$BACKEND_SEL"
 patchelf --set-soname "$GALLIUM_SEL" "$SEL_GBM/lib/$GALLIUM_SEL"
+patchelf --set-rpath '$ORIGIN' "$SEL_GBM/lib/$GALLIUM_SEL"
 patchelf --set-soname "$EGL_SEL" \
     --replace-needed "libgallium-$VERSION.so" "$GALLIUM_SEL" \
     --set-rpath '$ORIGIN' "$SEL_GBM/lib/$EGL_SEL"
