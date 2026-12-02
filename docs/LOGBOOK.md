@@ -7285,3 +7285,46 @@ owner; committed and pushed to origin main.
   make check still 18 commands (Makefile untouched).
 - Outcome: GO recorded for the private-backend route with stock KWin-facing
   libgbm and no env var; committed and pushed to origin main.
+
+## 2026-12-02T18:38Z Mesa gallium: plan revision 9 ships the measured gbm backend selector (gem-planner subagent)
+
+- Action: revised docs/plan/20261202-sm750-mesa-gallium/plan.yaml to revision 9
+  (replan 6). T5 is closed as a delivered gate verdict, NO-GO at 95d9381
+  (docs/evidence/mesa-gallium/15-no-env-selector.txt; criteria 2, 3, 6, 7 and 8
+  failed): stock /usr/lib64/libgbm.so.1 loads /usr/lib64/gbm/dri_gbm.so inside
+  gbm_create_device, which maps Fedora libgallium and creates the kms_swrast
+  screen before any EGL vendor runs (loader.c:756 logs `driver (null)`), and
+  platform_drm.c:50-53 then reads a dri_private that never existed. The task is
+  not re-run and its evidence is kept; the new decision records that a T5 NO-GO
+  no longer stops the plan because R2 is GO. Added the R2 GO decision (bbf458d,
+  docs/evidence/mesa-gallium/17-gbm-backend-spike.txt, RESULT PASS): stock libgbm
+  selects /usr/lib64/gbm/sm750hdmidrm_gbm.so by drmGetVersion(fd)->name
+  (src/gbm/main/backend.c:148-163), so the SM750 screen exists before any EGL
+  vendor; the private EGL then hands that device to the private gallium. Added
+  the shipped-layout decision: the payload is exactly the four selector-05-gbm
+  MANIFEST paths, and the request for a separate private prefix for the EGL and
+  gallium is superseded because the GO bytes carry RUNPATH $ORIGIN and an
+  absolute vendor library_path, so another prefix would repatch and re-probe
+  unmeasured bytes. Added the AC4 honesty decision (KWin 6.7.6 binds CursorOnly
+  only when !plane || isVirtualMachine, src/backends/drm/drm_layer.cpp:34-54; a
+  KWin patch at :41-46 stays owner-gated and outside the plan) and the four-path
+  rollback test decision (docs/evidence/mesa-gallium/18-rollback.txt).
+- Task changes: T5 status completed with the NO-GO recorded in its handoff. T7
+  rewritten to package the kernel-name gbm backend at its measured install paths
+  (wave 5, depends_on T4), with the four sha256 pins, the spec/README/helper/
+  check line updates at packaging/sm750hdmifb-mesa.spec:88, :124, :132,
+  packaging/sm750hdmifb-mesa.README:15, :18, :33, :45-47,
+  packaging/sm750-mesa.sh:145 and tests/check-mesa-rpm.sh:251, the kept three
+  25.3.6-3.fc43 Requires pins and the rollback pass conditions. T8 rewritten
+  (wave 6) to prove compositor identity from /proc/<kwin-pid>/maps plus the
+  SM750 journal line, then report AC4 PASS or FAIL with the numbers instead of
+  assuming gain. T6 rewritten (wave 7) to record the T5 NO-GO, the R2 GO and the
+  four-path payload, and to re-derive AC3 from the compositor maps and the
+  unchanged NVIDIA cards. Objective, five acceptance criteria, T1-T4 and the
+  wave order are unchanged.
+- Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, docs/LOGBOOK.md.
+- Checks: YAML parses (8 tasks, revision 9); every depends_on resolves to an
+  earlier wave; every task has an agent, a wave and at least one acceptance
+  criterion; ASCII scan of the plan clean; no reference to the old
+  17-pointer-step/16-package-no-env evidence names survives.
+- Outcome: revision 9 committed and pushed to origin main.
