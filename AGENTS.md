@@ -53,6 +53,13 @@ Repository: Linux DRM/KMS driver for the Silicon Motion SM750 (module
   (`docs/HARDWARE.md`).
 - Do not weaken a check to make a suite pass. A changed check needs a stated
   reason and an evidence path.
+- A tool written for this work is a deliverable, not scratch: it lives in the
+  repository under `tools/` with a header comment giving its purpose, usage,
+  what it needs and its provenance, and it is committed in the same session
+  that creates it. A copy under `/mega/tmp/sm750/` is transient and is not the
+  record; a tool recovered from scratch is committed with the recovery date and
+  the scratch path it came from. If it duplicates a tracked tool, extend that
+  tool instead of adding a second one.
 
 ## Session and context budget
 

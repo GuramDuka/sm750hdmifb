@@ -7871,3 +7871,134 @@ owner; committed and pushed to origin main.
 - Outcome: pre-restart gate is GO for the owner-commanded
   `sudo systemctl restart plasmalogin.service`; no package action was taken in
   this session. Commit and push follow in this session.
+
+## 2026-12-03T10:12Z - Tools inventory: four scratch tools recovered into `tools/`, and tools are now deliverables (gem-implementer subagent)
+
+- Actor: gem-implementer subagent (uid 1005), no root, no install, no
+  systemctl, no VT, no compositor; plan 20261202-sm750-mesa-gallium, task
+  TOOLS-INVENTORY. Owner instruction: every tool written for this work is a
+  deliverable and lives in git, so nothing is lost with the scratch tree.
+
+- Action: inventoried every program file under `/mega/tmp/sm750/` (99925
+  files; build trees, `payload/`, `usr/`, `rpmbuild/` and `__pycache__`
+  pruned to 2460 candidates), hashed each one and compared it with every
+  tracked blob in HEAD. 1630 candidates are byte-identical copies of tracked
+  files (stale trees under `t11/`, `review/`, `headwt/`, `headtree/`,
+  `pkgcheck/`, `w3-pack/`, `gate-w3b-int/`, `gate-check/`), 826 were dropped
+  with a stated reason, and 4 are keepers that existed only in scratch. The
+  keepers were recovered into `tools/` unchanged in behaviour, each with a
+  header comment in the style of the existing tools (purpose, usage, needs,
+  provenance with the recovery date and the scratch path it came from). One
+  AGENTS.md rule now makes a tool a deliverable instead of scratch.
+
+- Files kept (new path <- scratch source, size):
+
+  | new path | source | bytes |
+  | --- | --- | --- |
+  | `tools/sm750-pointer-mover.c` | `/mega/tmp/sm750/t5/pointer-mover.c` | 4444 |
+  | `tools/sm750-render-client.py` | `/mega/tmp/sm750/a65/renderclient.py` | 4377 |
+  | `tools/rpmdb-header.py` | `/mega/tmp/sm750/t7r3/hdr.py` | 2155 |
+  | `tools/mesa-gallium/private-egl-dlopen.py` | `/mega/tmp/sm750/t8/dlopen-egl.py` | 1075 |
+
+  The pointer mover is the instrument for the "staged copy <= 64 rows /
+  16384 B per pointer step" acceptance criterion: it drives one uinput
+  device with `EV_REL REL_X/REL_Y` and `EV_SYN` only, sweeps 200x1 px at
+  40 ms and then ten back-to-back 1 px steps, and needs root plus
+  `/dev/uinput` (0600 root:root) with the udev rule
+  `99-sm750-probe-pointer.rules` that sets `ID_INPUT_MOUSE=1` and
+  `ID_SEAT=seat0`. It is kept beside `tools/sm750-mouse.c` rather than
+  merged into it because `sm750-mouse` is the installed
+  `/usr/local/lib/sm750hdmifb` probe binary with a different job, and the
+  mover is deliberately not wired into `make check`. The other three are
+  read-only probes: a private `libEGL_sm750hdmifb.so.0` dlopen plus
+  `/proc/self/maps` verifier, an sqlite `rpmdb.sqlite` header reader, and a
+  raw-ioctl render-node client that closes the dmabuf before the device to
+  reproduce the Chromium gpu-process teardown race.
+
+- Files dropped (826, one reason each, full table in the evidence file):
+
+  - 388 copies of the repository at an earlier revision (`t11/` 136,
+    `review/` 108, `headwt/` 29, `headtree/` 28, `pkgcheck/` 28,
+    `w3-pack/` 19, `gate-w3b-int/` 17, `t5/prove/` 13, `review-t7/` 6,
+    `gate-check/` 4) - same bytes as a tracked file, no provenance.
+  - 123 `wayland-barriers/` files: private Plasma session probes,
+    generated `wayland-scanner` protocol C/H, input-injection helpers.
+    Owner-supervised and session-tied; not this work arm.
+  - 89 `pylib/` files: installed capstone/unicorn trees, third-party, not
+    authored here.
+  - 33 one-off scripts and source snapshots (`atomic_helper.c`,
+    `bisect.sh`, `coder-headless.sh`, `dbg-test.sh`, `deck-citations.py`,
+    `diag-extract.sh`, `diag-test.sh`, `dump-rate.sh`, `fix1.py`,
+    `fix2.py`, `fix_pkg.py`, `fix_pkg2.py`, `freeze.py`, `h.sh`,
+    `head_sm750_drm.c`, `iso-harness.sh`, `master-probe.py`, `newtop.py`,
+    `old-status.sh`, `probe.py`, `src_head.c`, `t-big.py`, `t-prime.py`,
+    `t10/rebuild.sh`, `t3/compose.sh`, `t38-block.c`, `t40-verify.sh`,
+    `t52dbg/sm750_drm.c`, `t59/sm750-smi.c`, `t7-ownership-arm.sh`,
+    `t7-repro.sh`, `vblank-gate.sh`) - single-use, hardcoded paths.
+  - 31 downloaded kernel sources and references (`restore-rca/` 19,
+    `refcnt/` 12); 26 research fetchers and reference dumps (`research/`);
+    20 `pm-test/src` downloaded kernel sources. Not ours to vendor.
+  - 15 `x11/` launchers including `anim.py`, `fps-run*.sh`, `kwin-*.sh`,
+    `run-plasma.sh`, `start-plasma*.sh` - they grab the owner's VT, which
+    AGENTS.md forbids for an agent.
+  - 14 `t35/logs` cppcheck/pahole analysis trees; 10 `tmp/` document
+    editors and `sm750-headless.sh` copies.
+  - 9 `gallium-w2/pg` Mesa pipe-loader snapshots, 2 `gbmpatch` copies of
+    `gbm_dri.c`, `t5-patch/eglapi.c` - Mesa source, vendored elsewhere.
+  - 6 `soak/plants` fixtures (the tests build them at run time); 5
+    `t5test` probes, 4 `egl-probe` probes and `gallium-w1/probe/t1_probe.py`
+    (superseded by `tools/mesa-gallium/load-probe.py`,
+    `screen-from-kms.py` and `probe_common.py`); 5 `a65/` diagnostics plus
+    `a65/cycles.sh`; 4 `color-baseline` C snippets; 4
+    `t6-tree/posttrans` and 4 `t7-repair3/rpmdkms-work/posttrans` copies;
+    3 `restore-rca` snapshots; 3 `t4/` rpmbuild copies.
+  - 2 dmesg parsers (`armB2-cursor/parse.py`, `t5/arm-b2/parse.py`)
+    superseded by `tools/staging-results.py`; `t5-record.py`,
+    `t6-record.py`; `t48/poke.sh`, `t48/watch.sh`; `vt-dry` experiment.
+  - Singletons: `deckcheck/deck.js`; `gallium-w1/build-g1.sh` (Mesa build
+    owns it); `gallium-w1/owner-session/run-kwin-ab.sh`;
+    `gallium-w2/apply_edits.py` (the edits live as
+    `mesa/patches/0001..0003`); `mesa-gallium/pkgshim/include/X11/xshmfence.h`
+    and `w3-code/.../xshmfence.h` (generated at `mesa/build.sh:86-100`);
+    `pc/restore.sh`; `pkg-fix/mutation-check.sh` (older 12017 B version of
+    the tracked `tests/check-sm750-pkg.sh`, 17143 B); `pkg-fix/*.orig`;
+    `t7/gates.sh`, `t7/rebuild.sh` (hardcoded kernel and topdir, covered by
+    `make check` and `tests/check-rpm-dkms.sh`); `t8/gen-evidence.sh`
+    (generator for the already-committed
+    `docs/evidence/mesa-gallium/20-t8-preflight.txt`);
+    `w3b-pack/helper-funcs.sh` (scratch copy of `packaging/sm750-mesa.sh`
+    helpers).
+
+- Files touched: `AGENTS.md` (one new rule under Rules: a tool is a
+  deliverable, lives under `tools/` with purpose/usage/needs/provenance, is
+  committed in the session that creates it, a scratch copy is transient, a
+  recovered tool is committed with the recovery date and its scratch path,
+  and a duplicate extends the tracked tool instead of adding a second one);
+  `docs/LOGBOOK.md`; the four files under `tools/`.
+
+- Evidence: `/mega/tmp/sm750/tools-inventory-20261203/inventory.tsv` (2461
+  lines: class, path, size, sha256, destination or reason for all 2460
+  candidates), produced by `/tmp/opencode/classify.py` from
+  `/tmp/opencode/inv1.tsv` and `/tmp/opencode/head_blobs.tsv`.
+
+- Checks: `python3 -m py_compile` on the three new python tools exit 0;
+  `gcc -O2 -Wall -Wextra` on `tools/sm750-pointer-mover.c` exit 0;
+  `./tests/audit-release.sh` exit 0 ("Release audit passed");
+  `./tests/check-whitespace.sh` exit 1 with a single complaint, and
+  `make check` exit 2 inside its second recipe command
+  `./tests/check-drm-policy.sh` at the whitespace gate it invokes
+  (`tests/check-drm-policy.sh:779`). Both complaints name only
+  `docs/evidence/mesa-gallium/20-t8-preflight.txt` lines 331, 427 and 428,
+  committed by the concurrent session in `7092f8d`. Every arm before that
+  gate passes, including the scratch-policy gate with the four new files
+  present, and each of the four new tools has zero lines ending in
+  whitespace. The failure is a pre-existing defect in a file this task may
+  not touch (`docs/evidence` is out of scope), reported to the dispatcher,
+  not papered over by editing the baseline.
+
+- Outcome: four scratch-only tools are now committed with provenance and a
+  naming pointer to their scratch path, `AGENTS.md` says tools are
+  deliverables, and the scratch tree is untouched so the owner can decide
+  what to remove. `make check` and `check-whitespace` stay red on another
+  session's evidence file, which needs a fix by its author (or a baseline
+  entry in `tests/static/whitespace-baseline.txt`), not by this task.
