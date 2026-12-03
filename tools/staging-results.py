@@ -8,12 +8,13 @@ import sys
 pattern = re.compile(r'staging-bench rows=(\d+) frame_bytes=(\d+) '
                      r'dma_bytes=(\d+) batches=(\d+) upload_us=(\d+) '
                      r'flip_us=(\d+) ok=(\d+) rows_total=(\d+) '
-                     r'rows_copied=(\d+) cursor_us=(\d+)')
+                     r'rows_copied=(\d+) cursor_us=(\d+)'
+                     r'(?: cursor_ns=(\d+))?$', re.MULTILINE)
 directory = pathlib.Path(sys.argv[1])
 groups = {}
 invalid = False
 for log in sorted(directory.glob('phase-*.log')):
-    samples = [tuple(map(int, match.groups()))
+    samples = [tuple(map(int, match.groups()[:10]))
                for match in pattern.finditer(log.read_text())]
     rows = int(log.stem.split('-')[-1])
     valid = [s for s in samples if s[0] == rows and s[1] == s[2]

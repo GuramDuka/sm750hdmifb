@@ -688,6 +688,18 @@ struct sm750_drm_device {
 	u16 *dither_output_line;
 	u32 cursor_offset;
 	u32 cursor_encoded_width;
+	/*
+	 * What the VRAM sprite block and the palette registers hold, so an
+	 * identical commit writes nothing and a re-bind after disable keeps
+	 * the uploaded image instead of rebuilding it.
+	 */
+	u16 cursor_palette[3];
+	u32 cursor_committed_location;
+	bool cursor_committed_enabled;
+	/* A commit is only skipped when the cache is known to match the chip. */
+	bool cursor_committed_valid;
+	u64 cursor_location_writes;
+	u64 cursor_address_writes;
 	u32 dma_master_base[SM750_DRM_DMA_STAGING_BUFFERS];
 	u32 dma_source_address[SM750_DRM_DMA_STAGING_BUFFERS];
 	u32 dma_pending_destination;
@@ -2971,13 +2983,14 @@ static bool sm750_present_staged_frame(struct sm750_drm_device *sdev)
 	mutex_unlock(&sdev->mode_lock);
 	if (sdev->staging_measure)
 		drm_info(&sdev->drm,
-			 "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu cursor_us=%llu\n",
+			 "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu cursor_us=%llu cursor_ns=%llu\n",
 			 sdev->staging_rows, sdev->scanout_frame_size,
 			 sdev->staging_bytes, sdev->staging_batches,
 			 div_u64(uploaded_ns - sdev->staging_started_ns, 1000),
 			 div_u64(ktime_get_ns() - uploaded_ns, 1000), !ret,
 			 sdev->rows_total, sdev->rows_copied,
-			 div_u64(READ_ONCE(sdev->cursor_write_ns), 1000));
+			 div_u64(READ_ONCE(sdev->cursor_write_ns), 1000),
+			 READ_ONCE(sdev->cursor_write_ns));
 	if (ret) {
 		drm_err_ratelimited(&sdev->drm,
 			"full-frame backbuffer flip timed out; disabling flips and mirroring updates\n");
@@ -3264,9 +3277,20 @@ static void sm750_async_quiesce(struct sm750_drm_device *sdev)
 	cancel_work_sync(&sdev->shadow_work);
 }
 
+/*
+ * Stop the sprite fetch.  A repeat disable writes nothing, and the VRAM
+ * block, the palette registers and cursor_image_valid all survive: the
+ * hardware keeps them while HWC_ADDRESS is 0, so a later bind re-enables
+ * the uploaded sprite instead of copying 1024 bytes again.
+ */
 static void sm750_cursor_disable_locked(struct sm750_drm_device *sdev)
 {
+	if (sdev->cursor_committed_valid && !sdev->cursor_committed_enabled)
+		return;
 	poke32(SM750_DRM_HWC_ADDRESS, 0);
+	sdev->cursor_address_writes++;
+	sdev->cursor_committed_enabled = false;
+	sdev->cursor_committed_valid = false;
 }
 
 static u16 sm750_cursor_rgb565(u8 red, u8 green, u8 blue)
@@ -3293,6 +3317,22 @@ static void sm750_cursor_unpremultiply(u32 pixel, u8 *alpha, u8 *red,
 	*blue = b;
 }
 
+/*
+ * PANEL_HWC_COLOR_12 (0x0800F8) and PANEL_HWC_COLOR_3 (0x0800FC) hold three
+ * RGB565 colours plus transparent, so the cursor sprite is 2 bits per pixel
+ * and three colours is the hardware ceiling (src/ddk750_reg.h:852-868,
+ * docs/REGISTERS.md:80-83). There is no fourth entry and no per-pixel alpha,
+ * so the sprite cannot be pixel-identical to the composited cursor.
+ *
+ * A bin mean is only a colour the cursor is actually drawn with if the bin
+ * carries real weight. A soft shadow at low alpha used to drag the middle bin
+ * to an opaque mid grey (0x738e measured on hardware) that the composited
+ * cursor never shows. Weight samples by alpha squared, ignore alpha below 64,
+ * and drop a bin holding under one eighth of the heaviest bin's weight. A
+ * dropped slot repeats a neighbouring kept colour instead of inventing a
+ * grey, and two bins that quantise to the same RGB565 word are collapsed, so
+ * no entry the sprite does not contain reaches the registers.
+ */
 static void sm750_cursor_palette(struct sm750_drm_device *sdev,
 				 unsigned int width, unsigned int height,
 				 u16 palette[3])
@@ -3301,6 +3341,12 @@ static void sm750_cursor_palette(struct sm750_drm_device *sdev,
 	u64 green_sum[3] = { 0 };
 	u64 blue_sum[3] = { 0 };
 	u64 weight[3] = { 0 };
+	u64 heaviest = 0;
+	bool kept[3] = { false };
+	unsigned int order[3];
+	unsigned int kept_count = 0;
+	unsigned int i;
+	unsigned int j;
 	unsigned int x;
 	unsigned int y;
 
@@ -3310,32 +3356,75 @@ static void sm750_cursor_palette(struct sm750_drm_device *sdev,
 			u8 red;
 			u8 green;
 			u8 blue;
+			u64 sample;
 			u32 luma;
 			u32 bin;
 
 			sm750_cursor_unpremultiply(
 				sdev->cursor_source[y * width + x],
 				&alpha, &red, &green, &blue);
-			if (!alpha)
+			if (alpha < 64)
 				continue;
 			luma = (77U * red + 150U * green + 29U * blue) >> 8;
 			bin = min(luma / 86, 2U);
-			red_sum[bin] += (u64)red * alpha;
-			green_sum[bin] += (u64)green * alpha;
-			blue_sum[bin] += (u64)blue * alpha;
-			weight[bin] += alpha;
+			sample = (u64)alpha * alpha;
+			red_sum[bin] += (u64)red * sample;
+			green_sum[bin] += (u64)green * sample;
+			blue_sum[bin] += (u64)blue * sample;
+			weight[bin] += sample;
 		}
 	}
 
-	palette[0] = 0x0000;
-	palette[1] = 0x7bef;
-	palette[2] = 0xffff;
-	for (x = 0; x < ARRAY_SIZE(weight); x++) {
-		if (weight[x])
-			palette[x] = sm750_cursor_rgb565(
-				DIV_ROUND_CLOSEST_ULL(red_sum[x], weight[x]),
-				DIV_ROUND_CLOSEST_ULL(green_sum[x], weight[x]),
-				DIV_ROUND_CLOSEST_ULL(blue_sum[x], weight[x]));
+	for (i = 0; i < 3; i++) {
+		if (weight[i] > heaviest)
+			heaviest = weight[i];
+	}
+
+	for (i = 0; i < 3; i++) {
+		if (!weight[i] || weight[i] * 8 < heaviest)
+			continue;
+		palette[i] = sm750_cursor_rgb565(
+			DIV_ROUND_CLOSEST_ULL(red_sum[i], weight[i]),
+			DIV_ROUND_CLOSEST_ULL(green_sum[i], weight[i]),
+			DIV_ROUND_CLOSEST_ULL(blue_sum[i], weight[i]));
+		kept[i] = true;
+	}
+
+	/* Two bins can quantise to one word; the heavier one keeps the slot. */
+	for (i = 0; i < 3; i++) {
+		for (j = i + 1; j < 3; j++) {
+			if (!kept[i] || !kept[j] || palette[i] != palette[j])
+				continue;
+			if (weight[i] >= weight[j])
+				kept[j] = false;
+			else
+				kept[i] = false;
+		}
+	}
+
+	for (i = 0; i < 3; i++) {
+		if (kept[i])
+			order[kept_count++] = i;
+	}
+
+	for (i = 0; i < 3; i++) {
+		unsigned int nearest;
+
+		if (kept[i])
+			continue;
+		if (!kept_count) {
+			palette[i] = i == 2 ? 0xffff : 0x0000;
+			continue;
+		}
+		nearest = order[0];
+		for (j = 1; j < kept_count; j++) {
+			unsigned int a = order[j] > i ? order[j] - i : i - order[j];
+			unsigned int b = nearest > i ? nearest - i : i - nearest;
+
+			if (a < b)
+				nearest = order[j];
+		}
+		palette[i] = palette[nearest];
 	}
 }
 
@@ -3370,11 +3459,16 @@ static void sm750_cursor_encode(struct sm750_drm_device *sdev,
 				unsigned int output_width,
 				u16 palette[3])
 {
-	static const u8 alpha_dither[16] = {
-		0, 8, 2, 10,
-		12, 4, 14, 6,
-		3, 11, 1, 9,
-		15, 7, 13, 5,
+	/*
+	 * No per-pixel alpha exists, so opacity is a threshold: alpha below 128
+	 * is always transparent, which stops the antialiased ring from turning
+	 * into a fringe of opaque pixels. Only the 128..255 band is dithered,
+	 * with a 2x2 matrix, so a half-transparent edge alternates without the
+	 * 4x4 checkerboard the ring used to show.
+	 */
+	static const u8 alpha_dither[4] = {
+		0, 2,
+		1, 3,
 	};
 	unsigned int x;
 	unsigned int y;
@@ -3393,7 +3487,10 @@ static void sm750_cursor_encode(struct sm750_drm_device *sdev,
 			u8 value;
 
 			sm750_cursor_unpremultiply(pixel, &alpha, &red, &green, &blue);
-			if (alpha <= alpha_dither[((y & 3) << 2) | (x & 3)] * 16)
+			if (alpha < 128)
+				continue;
+			if (alpha < 255 &&
+			    alpha < 128 + alpha_dither[((y & 1) << 1) | (x & 1)] * 32)
 				continue;
 			value = sm750_cursor_nearest_color(red, green, blue, palette);
 			sdev->cursor_image[y * SM750_DRM_CURSOR_STRIDE + x / 4] |=
@@ -3577,6 +3674,9 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	unsigned int y;
 	u16 palette[3];
 	bool rebuild_image;
+	bool rewrite_palette;
+	bool write_location;
+	bool write_address;
 	int physical_x;
 	int physical_y;
 	u64 cursor_start_ns;
@@ -3628,7 +3728,22 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 		!drm_rect_equals(&state->src, &old_state->src) ||
 		state->fb_damage_clips != old_state->fb_damage_clips ||
 		output_width != sdev->cursor_encoded_width;
+	/*
+	 * The palette registers survive a disable, so they are rewritten only
+	 * when the sprite is rebuilt or when the commit cache was invalidated
+	 * by a chip reset, never on every frame.
+	 */
+	rewrite_palette = rebuild_image || !sdev->cursor_committed_valid;
 	if (rebuild_image) {
+		/*
+		 * The hardware cursor has no double buffering (DS-1 6.2.4
+		 * p171-173): writing the image or the palette while a scanout
+		 * may be fetching the sprite tears it, so the fetch is stopped
+		 * first and the enable word is written last.
+		 */
+		poke32(SM750_DRM_HWC_ADDRESS, 0);
+		sdev->cursor_address_writes++;
+		sdev->cursor_committed_valid = false;
 		for (y = 0; y < source_height; y++) {
 			size_t offset = (size_t)(source_y + y) *
 				state->fb->pitches[0] +
@@ -3639,15 +3754,19 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 				source, offset, source_width * sizeof(u32));
 		}
 		sm750_cursor_palette(sdev, source_width, source_height, palette);
+		memcpy(sdev->cursor_palette, palette, sizeof(sdev->cursor_palette));
 		sm750_cursor_encode(sdev, source_width, source_height, output_width,
 				    palette);
 		memcpy_toio(sdev->vram + sdev->cursor_offset, sdev->cursor_image,
 			    SM750_DRM_CURSOR_SIZE);
-		poke32(SM750_DRM_HWC_COLOR_12,
-			(u32)palette[1] << 16 | palette[0]);
-		poke32(SM750_DRM_HWC_COLOR_3, palette[2]);
 		sdev->cursor_encoded_width = output_width;
 		sdev->cursor_image_valid = true;
+	}
+	if (rewrite_palette) {
+		poke32(SM750_DRM_HWC_COLOR_12,
+			(u32)sdev->cursor_palette[1] << 16 |
+			sdev->cursor_palette[0]);
+		poke32(SM750_DRM_HWC_COLOR_3, sdev->cursor_palette[2]);
 	}
 	if (physical_x < 0) {
 		location |= SM750_DRM_HWC_LOCATION_LEFT;
@@ -3661,13 +3780,45 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 		(physical_x & SM750_DRM_HWC_LOCATION_X_MASK);
 	sm750_cursor_debug_update(source_width, source_height,
 				  physical_x, physical_y, location, false);
-	cursor_start_ns = ktime_get_ns();
-	poke32(SM750_DRM_HWC_LOCATION, location);
-	wmb();
-	poke32(SM750_DRM_HWC_ADDRESS,
-		SM750_DRM_HWC_ADDRESS_ENABLE |
-		(sdev->cursor_offset & SM750_DRM_HWC_ADDRESS_MASK));
-	WRITE_ONCE(sdev->cursor_write_ns, ktime_get_ns() - cursor_start_ns);
+	/*
+	 * The compositor commits every frame, and a rewrite of HWC_LOCATION or
+	 * HWC_ADDRESS restarts the sprite fetch mid-scanout with no double
+	 * buffer to cover it, which reads as the sprite shifting while the
+	 * pointer is still.  An identical commit must therefore write nothing
+	 * at all: not the enable word, not the location.
+	 */
+	write_location = !sdev->cursor_committed_valid ||
+		location != sdev->cursor_committed_location;
+	write_address = !sdev->cursor_committed_valid ||
+		!sdev->cursor_committed_enabled;
+	if (write_location || write_address) {
+		cursor_start_ns = ktime_get_ns();
+		if (write_location) {
+			sdev->cursor_location_writes++;
+			poke32(SM750_DRM_HWC_LOCATION, location);
+		}
+		wmb();
+		if (write_address) {
+			sdev->cursor_address_writes++;
+			poke32(SM750_DRM_HWC_ADDRESS,
+				SM750_DRM_HWC_ADDRESS_ENABLE |
+				(sdev->cursor_offset & SM750_DRM_HWC_ADDRESS_MASK));
+		}
+		WRITE_ONCE(sdev->cursor_write_ns,
+			   ktime_get_ns() - cursor_start_ns);
+		/*
+		 * One line per register write, so a stationary pointer leaves
+		 * the log silent and the write count over an interval can be
+		 * measured without a new sysfs attribute.
+		 */
+		pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu\n",
+			location, write_address,
+			(unsigned long long)sdev->cursor_location_writes,
+			(unsigned long long)sdev->cursor_address_writes);
+	}
+	sdev->cursor_committed_location = location;
+	sdev->cursor_committed_enabled = true;
+	sdev->cursor_committed_valid = true;
 unlock:
 	mutex_unlock(&sdev->cursor_lock);
 }
@@ -3680,7 +3831,6 @@ static void sm750_cursor_atomic_disable(struct drm_plane *plane,
 
 	mutex_lock(&sdev->cursor_lock);
 	sm750_cursor_disable_locked(sdev);
-	sdev->cursor_image_valid = false;
 	mutex_unlock(&sdev->cursor_lock);
 	cursor_debug_last.valid = false;
 	cursor_debug_update_last.valid = false;
@@ -5673,6 +5823,14 @@ static int sm750_hw_init(struct sm750_drm_device *sdev, bool reset_memory)
 	if (!sdev->vram_size || sdev->vram_size > pci_resource_len(sdev->pdev, 0))
 		return -ENODEV;
 	ddk750_init_hw(&init);
+	/*
+	 * ddk750_init_hw() resets the chip, so the cursor registers no longer
+	 * hold what the commit cache records: force the next commit to rebuild
+	 * the sprite and to rewrite the location and the palette.
+	 */
+	sdev->cursor_image_valid = false;
+	sdev->cursor_committed_valid = false;
+	sdev->cursor_committed_enabled = false;
 	/*
 	 * A resume reinitialises the chip, and the reset clears INT_MASK while
 	 * sdev->dma_irq_enabled still says the DMA1 completion IRQ is armed.

@@ -8367,3 +8367,86 @@ measures release 3 in the running kernel.
   src/mesa/packaging/plan edit. Evidence:
   `docs/evidence/mesa-gallium/24-release3-cursor-proof.txt`. Files: that file
   and this entry. Commit and push follow in this session.
+
+## 2026-12-03T17:49Z - T8: cursor sprite quality and register churn (gem-implementer subagent)
+
+Follows the 2026-12-03T16:40Z entry "T8: release-3 cursor-plane proof after
+the cold boot", which recorded the owner's report that the pointer wobbles
+while still and that the arrow outline carries uneven pixels, and left the
+mechanism unexplained. This entry records the fix in the driver, not a new
+pointer-path measurement: the acceptance run on hardware is still the 16:40Z
+signature and it is measured separately.
+
+- Mechanism, from the KWin 6.7.6 audit and the register behaviour in
+  docs/evidence/mesa-gallium/24-release3-cursor-proof.txt: the compositor
+  commits every frame and keeps the cursor plane bound while the pointer is
+  visible, so the earlier zero ADDRESS samples were taken with the synthetic
+  pointer gone. The driver then rewrote PANEL_HWC_LOCATION and
+  PANEL_HWC_ADDRESS on every commit, and the hardware cursor has no double
+  buffering (DS-1 6.2.4 p171-173), so each rewrite restarted the sprite fetch
+  mid-scanout. That is the wobble. A second defect wrote the 1024-byte image
+  and the palette registers while the sprite could still be enabled, which is
+  the torn sprite and the outline pixels.
+
+- Palette: the old estimator weighted each sample by alpha once, so 29
+  shadow pixels out of 1699 dragged the middle bin to an opaque mid grey -
+  0x738e in the high half of COLOR_12 on hardware. It now weights by alpha
+  squared, ignores alpha < 64, drops a bin whose weight is under one eighth of
+  the heaviest, and separates entries that quantise to the same RGB565 word
+  instead of emitting duplicates. Three colours plus transparent is the
+  hardware ceiling (PANEL_HWC_COLOR_12/COLOR_3, 2 bits per pixel,
+  src/ddk750_reg.h:852-868, docs/REGISTERS.md:80-83); the comment says so.
+
+- Alpha: alpha < 128 is always transparent and only the 128..255 band dithers,
+  on a 2x2 matrix instead of the 4x4 Bayer pattern, so the antialiased ring
+  stops reading as a checkerboard.
+
+- Register churn: the rebuild now writes ADDRESS=0 first, then the image, then
+  both palette registers, then LOCATION, then the enable word, so no image or
+  palette write can land on an enabled sprite. The last committed location and
+  enable state are cached, and an identical commit writes neither
+  PANEL_HWC_LOCATION nor PANEL_HWC_ADDRESS; a counter and a
+  "cursor write:" pr_info line make that observable. atomic_disable no longer
+  clears cursor_image_valid, so a re-bind re-enables the uploaded sprite
+  instead of copying 1024 bytes, and sm750_hw_init invalidates the cache after
+  ddk750_init_hw so probe and resume rebuild.
+
+- Refused, with proof: the unconditional unpremultiply stays. Counting raw
+  pixels in /usr/share/icons/breeze_cursors/cursors/default gives zero pixels
+  with max(r,g,b) > alpha, so the source is premultiplied and the conversion is
+  correct. The gap is that the buffer the compositor actually hands the driver
+  is not captured; the fixture is the theme image at nominal size.
+
+- Diagnostics: the staging-bench line gained cursor_ns after cursor_us, and
+  cursor_us is unchanged, because the register write is sub-microsecond and
+  truncates to 0. tools/staging-results.py accepts both the old and the new
+  line and keeps its seven columns.
+
+- Tests: tests/check-hardware-cursor.sh grew nine checks for the changes above
+  plus a host replay of the Breeze arrow (Xcursor parse, no display needed),
+  and now reports 98 assertions and 18 planted controls; every control was
+  reverted and confirmed to make the check exit nonzero. The parser change is
+  covered by three new cases in tests/test-staging-results.py, and
+  tests/check-identical-frame.sh matches the new field with its own controls.
+  No existing assertion was weakened.
+
+- One gate repair outside the task scope, reported rather than hidden:
+  ./tests/check-whitespace.sh was red at HEAD on
+  docs/evidence/mesa-gallium/23-release3-install.txt (eight trailing blanks in
+  the captured dkms output, committed in 2b19716). That transcript is pinned in
+  tests/static/whitespace-baseline.txt with a comment, the mechanism the
+  baseline already documents for frozen transcripts. The pin may only shrink
+  and no assertion changed.
+
+- Verification: make check exit 0, ./tests/check-whitespace.sh exit 0 (20
+  pinned files), ./tests/audit-release.sh exit 0, ./tests/check-hardware-cursor.sh
+  exit 0 (98 assertions, 18 planted controls), ./tests/check-identical-frame.sh
+  exit 0, python3 tests/test-staging-results.py 9 tests OK. Packaging moves to
+  Release 4 with a changelog entry; no RPM was built or installed, the loaded
+  module was not touched, no VT, seat, logind or plasmalogin call was made.
+
+- Files: src/sm750_drm.c, tests/check-hardware-cursor.sh,
+  tests/check-identical-frame.sh, tests/test-staging-results.py,
+  tools/staging-results.py, tests/static/whitespace-baseline.txt,
+  packaging/sm750hdmifb.spec, this entry. Evidence:
+  docs/evidence/mesa-gallium/25-cursor-quality.txt.

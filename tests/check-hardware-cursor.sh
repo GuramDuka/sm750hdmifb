@@ -51,7 +51,14 @@ for requirement in \
 	'64x64 hardware cursor plane enabled with ARGB palette conversion' \
 	'#include <drm/drm_blend.h>' \
 	'drm_plane_create_blend_mode_property(&sdev->cursor_plane,' \
-	'BIT(DRM_MODE_BLEND_PREMULTI)'; do
+	'BIT(DRM_MODE_BLEND_PREMULTI)' \
+	'bool cursor_committed_valid;' \
+	'u32 cursor_committed_location;' \
+	'bool cursor_committed_enabled;' \
+	'u16 cursor_palette[3];' \
+	'u64 cursor_location_writes;' \
+	'u64 cursor_address_writes;' \
+	'cursor_us=%llu cursor_ns=%llu'; do
 	grep -F "$requirement" "$source_file" >/dev/null || {
 		echo "Missing hardware-cursor requirement: $requirement" >&2
 		exit 1
@@ -233,6 +240,532 @@ check_framebuffer_floor() {
 
 check_framebuffer_floor "$source_file" || exit 1
 
+# The sprite fetch must stop before the image or the palette is written, and
+# the enable word must be the last write: there is no double buffering, so a
+# write into a sprite that a scanout may be fetching tears it.
+check_cursor_rebuild_order() {
+	local f=$1
+	local body
+	local address_off
+	local image
+	local palette
+	local location
+	local enable
+	local probe
+	local guarded
+
+	body=$(body_of "$f" "static void sm750_cursor_atomic_update")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_atomic_update in $f" >&2
+		return 1
+	fi
+
+	address_off=$(grep -n -F 'poke32(SM750_DRM_HWC_ADDRESS, 0);' <<<"$body" |
+		head -n 1 | cut -d: -f1)
+	image=$(grep -n -F 'memcpy_toio(sdev->vram + sdev->cursor_offset' <<<"$body" |
+		head -n 1 | cut -d: -f1)
+	palette=$(grep -n -F 'poke32(SM750_DRM_HWC_COLOR_12,' <<<"$body" |
+		head -n 1 | cut -d: -f1)
+	location=$(grep -n -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$body" |
+		head -n 1 | cut -d: -f1)
+	enable=$(grep -n -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$body" |
+		head -n 1 | cut -d: -f1)
+
+	for probe in address_off image palette location enable; do
+		if [ -z "${!probe}" ]; then
+			echo "Missing cursor rebuild write in $f: $probe" >&2
+			return 1
+		fi
+		assertions=$((assertions + 1))
+	done
+
+	if [ "$address_off" -ge "$image" ] || [ "$image" -ge "$palette" ] ||
+		[ "$palette" -ge "$location" ] || [ "$location" -ge "$enable" ]; then
+		echo "Cursor rebuild writes out of order in $f: address=0@$address_off image@$image palette@$palette location@$location enable@$enable" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	# The palette must not be rewritten by an image rebuild, or the two
+	# registers would change on every new frame with the image.
+	guarded=$(awk '/if \(rebuild_image\) \{/ { in_block = 1 } in_block { print } in_block && /^\t\}/ { exit }' <<<"$body")
+	if grep -F 'poke32(SM750_DRM_HWC_COLOR_12,' <<<"$guarded" >/dev/null; then
+		echo "Palette is written inside the image rebuild block in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# A rebuilt image needs the palette that belongs to it, and a bind after a
+# disable needs the cached palette without re-uploading the image.
+check_cursor_palette_rewrite() {
+	local f=$1
+	local body
+
+	body=$(body_of "$f" "static void sm750_cursor_atomic_update")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_atomic_update in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'rewrite_palette = rebuild_image || !sdev->cursor_committed_valid;' <<<"$body" >/dev/null; then
+		echo "Palette rewrite must follow the image rebuild or a lost commit cache in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'if (rewrite_palette) {' <<<"$body" >/dev/null; then
+		echo "Missing rewrite_palette guard in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'memcpy(sdev->cursor_palette, palette, sizeof(sdev->cursor_palette));' <<<"$body" >/dev/null; then
+		echo "The committed palette must be cached so a re-bind keeps it in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# The wobble: the compositor commits every frame and the cursor has no double
+# buffer, so an unchanged commit must not touch HWC_LOCATION or HWC_ADDRESS at
+# all - not even the enable word.
+check_cursor_commit_cache() {
+	local f=$1
+	local body
+	local guarded
+
+	body=$(body_of "$f" "static void sm750_cursor_atomic_update")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_atomic_update in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'write_location = !sdev->cursor_committed_valid ||' <<<"$body" >/dev/null; then
+		echo "LOCATION write is not gated on the commit cache in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'location != sdev->cursor_committed_location;' <<<"$body" >/dev/null; then
+		echo "LOCATION is not compared with the cached location in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'write_address = !sdev->cursor_committed_valid ||' <<<"$body" >/dev/null; then
+		echo "ADDRESS write is not gated on the commit cache in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F '!sdev->cursor_committed_enabled;' <<<"$body" >/dev/null; then
+		echo "ADDRESS enable word is not compared with the cached state in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	guarded=$(awk '/if \(write_location \|\| write_address\) \{/ { in_guard = 1 } in_guard { print } in_guard && /^\t\}/ { exit }' <<<"$body")
+	if ! grep -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$guarded" >/dev/null ||
+		! grep -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$guarded" >/dev/null; then
+		echo "LOCATION and ADDRESS pokes must both sit inside the change guard in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'sdev->cursor_committed_location = location;' <<<"$body" >/dev/null ||
+		! grep -F 'sdev->cursor_committed_enabled = true;' <<<"$body" >/dev/null; then
+		echo "The commit cache is not updated after the writes in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	# The write count has to be observable from the log, because a stationary
+	# pointer must leave it silent.
+	if ! grep -F 'pr_info("cursor write:' <<<"$body" >/dev/null; then
+		echo "Missing cursor write diagnostic line in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# Disable stops the fetch only: the VRAM block, the palette and
+# cursor_image_valid survive, so a re-bind does not copy 1024 bytes again.
+check_cursor_disable_keeps_image() {
+	local f=$1
+	local body
+
+	body=$(body_of "$f" "static void sm750_cursor_atomic_disable")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_atomic_disable in $f" >&2
+		return 1
+	fi
+	if grep -F 'cursor_image_valid' <<<"$body" >/dev/null; then
+		echo "Cursor disable must not clear cursor_image_valid in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'sm750_cursor_disable_locked(sdev);' <<<"$body" >/dev/null; then
+		echo "Cursor disable must stop the fetch in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# ddk750_init_hw() resets the chip, so the cache no longer describes the
+# registers and the next commit must rebuild and rewrite everything.
+check_cursor_reset_invalidates_cache() {
+	local f=$1
+	local body
+
+	body=$(body_of "$f" "static int sm750_hw_init")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_hw_init in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'ddk750_init_hw(&init);' <<<"$body" >/dev/null; then
+		echo "Missing ddk750_init_hw call in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'sdev->cursor_committed_valid = false;' <<<"$body" >/dev/null ||
+		! grep -F 'sdev->cursor_image_valid = false;' <<<"$body" >/dev/null; then
+		echo "A chip reset must invalidate the cursor commit cache and the image in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# The staging line keeps cursor_us as it was and adds the raw nanosecond value,
+# because the hardware write is sub-microsecond and cursor_us prints 0.
+check_cursor_staging_ns() {
+	local f=$1
+
+	if ! grep -F 'cursor_us=%llu cursor_ns=%llu' "$f" >/dev/null; then
+		echo "Staging line must report cursor_ns after cursor_us in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'div_u64(READ_ONCE(sdev->cursor_write_ns), 1000)' "$f" >/dev/null; then
+		echo "cursor_us must stay the truncated microsecond value in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'READ_ONCE(sdev->cursor_write_ns),' "$f" >/dev/null; then
+		echo "cursor_ns must be the untruncated write duration in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# Palette policy: low-alpha shadow samples must not win a slot, and no two
+# slots may hold the same word unless a slot was deliberately dropped.
+check_cursor_palette_policy() {
+	local f=$1
+	local body
+
+	body=$(body_of "$f" "static void sm750_cursor_palette")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_palette in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'if (alpha < 64)' <<<"$body" >/dev/null; then
+		echo "Palette must ignore low-alpha shadow samples in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'sample = (u64)alpha * alpha;' <<<"$body" >/dev/null; then
+		echo "Palette must weight samples by alpha squared in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'weight[i] * 8 < heaviest' <<<"$body" >/dev/null; then
+		echo "Palette must drop a bin holding under one eighth of the heaviest weight in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'palette[i] != palette[j]' <<<"$body" >/dev/null; then
+		echo "Palette must collapse two bins that quantise to one RGB565 word in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'three colours is the hardware ceiling' "$f" >/dev/null; then
+		echo "The three-colour hardware ceiling must be stated in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# Alpha contract: no per-pixel alpha exists, so alpha below 128 is transparent
+# and only the 128..255 band may dither, on a 2x2 matrix.
+check_cursor_alpha_contract() {
+	local f=$1
+	local body
+
+	body=$(body_of "$f" "static void sm750_cursor_encode")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_encode in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'static const u8 alpha_dither[4]' <<<"$body" >/dev/null; then
+		echo "The dither matrix must be 2x2 in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'if (alpha < 128)' <<<"$body" >/dev/null; then
+		echo "Alpha below 128 must be transparent in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'alpha < 128 + alpha_dither[((y & 1) << 1) | (x & 1)] * 32' <<<"$body" >/dev/null; then
+		echo "Only the 128..255 band may dither, on a 2x2 matrix, in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if grep -F 'alpha_dither[((y & 3) << 2) | (x & 3)]' "$f" >/dev/null; then
+		echo "The 4x4 dither that forced the ring opaque is still present in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+# Host fixture: replay the palette and alpha rules on a real cursor theme image
+# so the numbers are measured without a display.  Skipped, visibly, when the
+# theme is not installed; the encoded buffer the compositor hands the driver is
+# not captured, so this is the theme image at nominal size.
+check_cursor_fixture() {
+	local fixture=/usr/share/icons/breeze_cursors/cursors/default
+
+	if [ ! -f "$fixture" ]; then
+		echo "Cursor fixture skipped: $fixture not installed"
+		return 0
+	fi
+	python3 - "$fixture" <<'PY' || return 1
+import struct
+import sys
+
+path = sys.argv[1]
+data = open(path, "rb").read()
+magic, header, version, ntoc = struct.unpack_from("<IIII", data, 0)
+if magic != 0x72756358:
+    sys.exit("cursor fixture: not an Xcursor file")
+
+chunks = []
+for i in range(ntoc):
+    ctype, subtype, pos = struct.unpack_from("<III", data, header + i * 12)
+    if ctype != 0xfffd0002:
+        continue
+    hdr, ctype2, subtype2, ver, w, h, xhot, yhot, delay = struct.unpack_from(
+        "<9I", data, pos)
+    pixels = struct.unpack_from("<%dI" % (w * h), data, pos + 36)
+    chunks.append((w, h, pixels))
+
+if not chunks:
+    sys.exit("cursor fixture: no image chunks")
+
+
+def rgb565(r, g, b):
+    return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+
+
+def unpremultiply(p):
+    a = p >> 24
+    r = (p >> 16) & 0xFF
+    g = (p >> 8) & 0xFF
+    b = p & 0xFF
+    if a and a < 255:
+        r = min(255, (r * 255 + a // 2) // a)
+        g = min(255, (g * 255 + a // 2) // a)
+        b = min(255, (b * 255 + a // 2) // a)
+    return a, r, g, b
+
+
+def mean(sums, weight):
+    return [(s + weight // 2) // weight for s in sums]
+
+
+def old_palette(pixels):
+    sums = [[0, 0, 0] for _ in range(3)]
+    weight = [0, 0, 0]
+    for p in pixels:
+        a, r, g, b = unpremultiply(p)
+        if not a:
+            continue
+        i = min(((77 * r + 150 * g + 29 * b) >> 8) // 86, 2)
+        sums[i][0] += r * a
+        sums[i][1] += g * a
+        sums[i][2] += b * a
+        weight[i] += a
+    out = [0x0000, 0x7BEF, 0xFFFF]
+    for i in range(3):
+        if weight[i]:
+            out[i] = rgb565(*mean(sums[i], weight[i]))
+    return out
+
+
+def new_palette(pixels):
+    sums = [[0, 0, 0] for _ in range(3)]
+    weight = [0, 0, 0]
+    for p in pixels:
+        a, r, g, b = unpremultiply(p)
+        if a < 64:
+            continue
+        i = min(((77 * r + 150 * g + 29 * b) >> 8) // 86, 2)
+        s = a * a
+        sums[i][0] += r * s
+        sums[i][1] += g * s
+        sums[i][2] += b * s
+        weight[i] += s
+    heaviest = max(weight)
+    kept = [False, False, False]
+    out = [0, 0, 0]
+    for i in range(3):
+        if not weight[i] or weight[i] * 8 < heaviest:
+            continue
+        out[i] = rgb565(*mean(sums[i], weight[i]))
+        kept[i] = True
+    for i in range(3):
+        for j in range(i + 1, 3):
+            if not kept[i] or not kept[j] or out[i] != out[j]:
+                continue
+            if weight[i] >= weight[j]:
+                kept[j] = False
+            else:
+                kept[i] = False
+    order = [i for i in range(3) if kept[i]]
+    for i in range(3):
+        if kept[i]:
+            continue
+        if not order:
+            out[i] = 0xFFFF if i == 2 else 0x0000
+            continue
+        nearest = order[0]
+        for j in order[1:]:
+            if abs(j - i) < abs(nearest - i):
+                nearest = j
+        out[i] = out[nearest]
+    return out, order
+
+
+def touches_transparency(pixels, w, h, x, y):
+    if x > 0 and (pixels[y * w + x - 1] >> 24) == 0:
+        return True
+    if x + 1 < w and (pixels[y * w + x + 1] >> 24) == 0:
+        return True
+    if y > 0 and (pixels[(y - 1) * w + x] >> 24) == 0:
+        return True
+    if y + 1 < h and (pixels[(y + 1) * w + x] >> 24) == 0:
+        return True
+    return False
+
+
+fails = []
+big_w, big_h, big_pixels = max(chunks, key=lambda c: c[0] * c[1])
+old = old_palette(big_pixels)
+new, kept = new_palette(big_pixels)
+
+if 0x6000 <= new[1] <= 0x9000:
+    fails.append("middle colour %#06x is still an opaque mid grey" % new[1])
+if 0x6000 <= old[1] <= 0x9000:
+    old_note = "reproduces"
+else:
+    old_note = "differs from"
+if len({new[i] for i in kept}) != len(kept):
+    fails.append("two kept palette slots hold the same RGB565 word")
+
+small_w, small_h, small_pixels = min(chunks, key=lambda c: abs(c[0] - 24))
+visible = 0
+antialiased = 0
+touching = 0
+old_ring = 0
+new_ring = 0
+old_violations = 0
+new_violations = 0
+nonpremultiplied = 0
+dither = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
+def old_opaque(a, y, x):
+    return a > dither[((y & 3) << 2) | (x & 3)] * 16
+
+
+def new_opaque(a, y, x):
+    return a >= 128 and (a == 255 or
+                         a >= 128 + ((0, 2, 1, 3)[((y & 1) << 1) | (x & 1)]) * 32)
+
+
+for y in range(small_h):
+    for x in range(small_w):
+        pixel = small_pixels[y * small_w + x]
+        a, r, g, b = unpremultiply(pixel)
+        # The unpremultiply assumption is about the source word, not the
+        # recovered channels, so compare the raw channels against alpha.
+        raw = max((pixel >> 16) & 0xFF, (pixel >> 8) & 0xFF, pixel & 0xFF)
+        if a:
+            visible += 1
+            if raw > a:
+                nonpremultiplied += 1
+        if 0 < a < 255:
+            antialiased += 1
+            if touches_transparency(small_pixels, small_w, small_h, x, y):
+                touching += 1
+                if old_opaque(a, y, x):
+                    old_ring += 1
+                if new_opaque(a, y, x):
+                    new_ring += 1
+        # The contract measured in diagnosis.md: no pixel whose source alpha is
+        # below 128 may encode as an opaque sprite pixel.
+        if 0 < a < 128:
+            if old_opaque(a, y, x):
+                old_violations += 1
+            if new_opaque(a, y, x):
+                new_violations += 1
+
+if new_violations:
+    fails.append("%d pixels with source alpha < 128 still encode as opaque"
+                 % new_violations)
+if not old_violations:
+    fails.append("fixture no longer exercises the alpha contract")
+if nonpremultiplied:
+    fails.append("%d source pixels have max(r,g,b) > alpha; re-derive the "
+                 "unpremultiply assumption" % nonpremultiplied)
+
+print("cursor fixture %dx%d: old mid %#06x (%s the 0x738e defect), new %s"
+      % (big_w, big_h, old[1], old_note,
+         " ".join("%#06x" % v for v in new)))
+print("cursor fixture %dx%d: %d visible, %d antialiased, %d touching "
+      "transparency, ring opaque old %d new %d, alpha<128 opaque old %d new %d, "
+      "non-premultiplied %d"
+      % (small_w, small_h, visible, antialiased, touching, old_ring,
+         new_ring, old_violations, new_violations, nonpremultiplied))
+
+if fails:
+    for line in fails:
+        print("cursor fixture: " + line, file=sys.stderr)
+    sys.exit(1)
+PY
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
+check_cursor_rebuild_order "$source_file" || exit 1
+check_cursor_palette_rewrite "$source_file" || exit 1
+check_cursor_commit_cache "$source_file" || exit 1
+check_cursor_disable_keeps_image "$source_file" || exit 1
+check_cursor_reset_invalidates_cache "$source_file" || exit 1
+check_cursor_staging_ns "$source_file" || exit 1
+check_cursor_palette_policy "$source_file" || exit 1
+check_cursor_alpha_contract "$source_file" || exit 1
+check_cursor_fixture || exit 1
+
 scratch=$(mktemp -d "${TMPDIR}/hwc-cursor.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 
@@ -318,6 +851,306 @@ controls=$((controls + 1))
 if ( check_framebuffer_floor "$scratch/mode-valid.c" ) >/dev/null 2>&1; then
 	echo "Planted control accepted: mode_valid minimum removed" >&2
 	fail=1
+fi
+
+# Planted control 6: drop the ADDRESS=0 that stops the fetch before the image
+# is rewritten, which is the order the driver used before this change.
+cp "$source_file" "$scratch/order.c"
+python3 - "$scratch/order.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\t\tpoke32(SM750_DRM_HWC_ADDRESS, 0);\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, ""))
+PY
+if [ "$(grep -c -F 'poke32(SM750_DRM_HWC_ADDRESS, 0);' "$scratch/order.c")" -ne 1 ]; then
+	echo "Planted control did not apply: ADDRESS=0 before the image removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_rebuild_order "$scratch/order.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: ADDRESS=0 before the image removed" >&2
+	fail=1
+fi
+
+# Planted control 7: write the palette from inside the image rebuild block, so
+# a new frame would poke both colour registers while the sprite is live.
+cp "$source_file" "$scratch/inblock.c"
+python3 - "$scratch/inblock.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\t\tsdev->cursor_encoded_width = output_width;\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(
+    old, "\t\tpoke32(SM750_DRM_HWC_COLOR_12, 0);\n" + old))
+PY
+if [ "$(grep -c -F 'poke32(SM750_DRM_HWC_COLOR_12,' "$scratch/inblock.c")" -ne 2 ]; then
+	echo "Planted control did not apply: palette written inside the rebuild block" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_rebuild_order "$scratch/inblock.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: palette written inside the rebuild block" >&2
+	fail=1
+fi
+
+# Planted control 8: rewrite the palette on every commit instead of only when
+# the image was rebuilt or the cache was lost.
+cp "$source_file" "$scratch/palette-always.c"
+python3 - "$scratch/palette-always.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\trewrite_palette = rebuild_image || !sdev->cursor_committed_valid;\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\trewrite_palette = true;\n"))
+PY
+if grep -F 'rewrite_palette = rebuild_image ||' "$scratch/palette-always.c" >/dev/null; then
+	echo "Planted control did not apply: unconditional palette rewrite" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_palette_rewrite "$scratch/palette-always.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: unconditional palette rewrite" >&2
+	fail=1
+fi
+
+# Planted control 9: always write LOCATION, which is the per-frame register
+# churn that restarted the sprite fetch and produced the wobble.
+cp "$source_file" "$scratch/location-always.c"
+python3 - "$scratch/location-always.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\twrite_location = !sdev->cursor_committed_valid ||\n"
+       "\t\tlocation != sdev->cursor_committed_location;\n")
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\twrite_location = true;\n"))
+PY
+if grep -F 'location != sdev->cursor_committed_location;' "$scratch/location-always.c" >/dev/null; then
+	echo "Planted control did not apply: unconditional LOCATION write" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_commit_cache "$scratch/location-always.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: unconditional LOCATION write" >&2
+	fail=1
+fi
+
+# Planted control 10: drop the change guard around both pokes, so an identical
+# commit still writes the location and the enable word.
+cp "$source_file" "$scratch/guard-gone.c"
+sed -i 's/if (write_location || write_address) {/if (1) {/' "$scratch/guard-gone.c"
+if grep -F 'if (write_location || write_address) {' "$scratch/guard-gone.c" >/dev/null; then
+	echo "Planted control did not apply: change guard removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_commit_cache "$scratch/guard-gone.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: change guard removed" >&2
+	fail=1
+fi
+
+# Planted control 11: clear cursor_image_valid on disable again, which would
+# force a 1024-byte re-upload on every re-bind.
+cp "$source_file" "$scratch/disable-clears.c"
+python3 - "$scratch/disable-clears.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\tsm750_cursor_disable_locked(sdev);\n"
+       "\tmutex_unlock(&sdev->cursor_lock);\n")
+assert text.count(old) == 1
+open(path, "w").write(text.replace(
+    old,
+    "\tsm750_cursor_disable_locked(sdev);\n"
+    "\tsdev->cursor_image_valid = false;\n"
+    "\tmutex_unlock(&sdev->cursor_lock);\n"))
+PY
+if ! body_of "$scratch/disable-clears.c" "static void sm750_cursor_atomic_disable" |
+	grep -F 'cursor_image_valid' >/dev/null; then
+	echo "Planted control did not apply: disable clears cursor_image_valid" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_disable_keeps_image "$scratch/disable-clears.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: disable clears cursor_image_valid" >&2
+	fail=1
+fi
+
+# Planted control 12: leave the commit cache valid across the chip reset in
+# sm750_hw_init, so the first commit after probe or resume would skip the
+# rebuild and the register writes.
+cp "$source_file" "$scratch/no-invalidate.c"
+python3 - "$scratch/no-invalidate.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+start = text.index("static int sm750_hw_init")
+end = text.index("\n}\n", start)
+body = text[start:end]
+old = "\tsdev->cursor_committed_valid = false;\n"
+assert body.count(old) == 1
+body = body.replace(old, "")
+open(path, "w").write(text[:start] + body + text[end:])
+PY
+if body_of "$scratch/no-invalidate.c" "static int sm750_hw_init" |
+	grep -F 'cursor_committed_valid' >/dev/null; then
+	echo "Planted control did not apply: reset leaves the commit cache valid" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_reset_invalidates_cache "$scratch/no-invalidate.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: reset leaves the commit cache valid" >&2
+	fail=1
+fi
+
+# Planted control 13: drop the nanosecond field from the staging line.
+cp "$source_file" "$scratch/no-ns.c"
+python3 - "$scratch/no-ns.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = " cursor_ns=%llu\\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\\n"))
+PY
+if grep -F 'cursor_ns=%llu' "$scratch/no-ns.c" >/dev/null; then
+	echo "Planted control did not apply: cursor_ns field removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_staging_ns "$scratch/no-ns.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: cursor_ns field removed" >&2
+	fail=1
+fi
+
+# Planted control 14: weight the palette by alpha instead of alpha squared, the
+# linear weighting that let a 29-pixel shadow bin take a third of the palette.
+cp "$source_file" "$scratch/linear.c"
+python3 - "$scratch/linear.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\t\t\tsample = (u64)alpha * alpha;\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\t\t\tsample = (u64)alpha;\n"))
+PY
+if grep -F 'sample = (u64)alpha * alpha;' "$scratch/linear.c" >/dev/null; then
+	echo "Planted control did not apply: linear alpha weighting restored" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_palette_policy "$scratch/linear.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: linear alpha weighting restored" >&2
+	fail=1
+fi
+
+# Planted control 15: keep two bins that quantise to the same RGB565 word.
+cp "$source_file" "$scratch/dupes.c"
+python3 - "$scratch/dupes.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\t\t\tif (!kept[i] || !kept[j] || palette[i] != palette[j])\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\t\t\tif (!kept[i] || !kept[j])\n"))
+PY
+if grep -F 'palette[i] != palette[j]' "$scratch/dupes.c" >/dev/null; then
+	echo "Planted control did not apply: duplicate palette slots allowed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_palette_policy "$scratch/dupes.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: duplicate palette slots allowed" >&2
+	fail=1
+fi
+
+# Planted control 16: put the 4x4 matrix back, which forced 27 of the 34 ring
+# pixels opaque and read as a checkerboard.
+cp "$source_file" "$scratch/bayer4.c"
+python3 - "$scratch/bayer4.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\tstatic const u8 alpha_dither[4] = {\n\t\t0, 2,\n\t\t1, 3,\n\t};\n"
+assert text.count(old) == 1
+new = ("\tstatic const u8 alpha_dither[16] = {\n"
+       "\t\t0, 8, 2, 10,\n\t\t12, 4, 14, 6,\n"
+       "\t\t3, 11, 1, 9,\n\t\t15, 7, 13, 5,\n\t};\n")
+open(path, "w").write(text.replace(old, new))
+PY
+if grep -F 'static const u8 alpha_dither[4]' "$scratch/bayer4.c" >/dev/null; then
+	echo "Planted control did not apply: 4x4 dither matrix restored" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_alpha_contract "$scratch/bayer4.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: 4x4 dither matrix restored" >&2
+	fail=1
+fi
+
+# Planted control 17: lower the transparency threshold, so the half-transparent
+# ring is dithered again instead of being dropped.
+cp "$source_file" "$scratch/alpha32.c"
+sed -i 's/if (alpha < 128)/if (alpha < 32)/' "$scratch/alpha32.c"
+if grep -F 'if (alpha < 128)' "$scratch/alpha32.c" >/dev/null; then
+	echo "Planted control did not apply: transparency threshold lowered" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_alpha_contract "$scratch/alpha32.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: transparency threshold lowered" >&2
+	fail=1
+fi
+
+# Planted control 18: make the fixture replay use the old dither rule, so the
+# host check would stop catching the ring regression.  The copy runs from
+# $scratch, so it is given a src/ copy of the real source to read.
+if [ -f /usr/share/icons/breeze_cursors/cursors/default ]; then
+	mkdir -p "$scratch/src"
+	cp "$source_file" "$scratch/src/sm750_drm.c"
+	cp "$project_dir/tests/check-hardware-cursor.sh" "$scratch/fixture.sh"
+	applied=$(python3 - "$scratch/fixture.sh" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("def new_opaque(a, y, x):\n"
+       "    return a >= 128 and (a == 255 or\n"
+       "                         a >= 128 + ((0, 2, 1, 3)[((y & 1) << 1) | (x & 1)]) * 32)\n")
+new = ("def new_opaque(a, y, x):\n"
+       "    return old_opaque(a, y, x)\n")
+if text.count(old) != 1:
+    print("missing")
+else:
+    open(path, "w").write(text.replace(old, new))
+    print("applied")
+PY
+)
+	if [ "$applied" != applied ]; then
+		echo "Planted control did not apply: fixture replayed with the old rule" >&2
+		exit 1
+	fi
+	controls=$((controls + 1))
+	if ( bash "$scratch/fixture.sh" ) >/dev/null 2>&1; then
+		echo "Planted control accepted: fixture replayed with the old rule" >&2
+		fail=1
+	fi
+else
+	echo "Cursor fixture control skipped: theme not installed"
 fi
 
 if [ "$fail" -ne 0 ]; then

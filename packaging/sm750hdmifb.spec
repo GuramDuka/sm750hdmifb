@@ -24,7 +24,7 @@
 
 Name:           sm750hdmifb
 Version:        0.6.20
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -359,6 +359,19 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Thu Dec 03 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-4
+- Release 0.6.20-4: cursor sprite quality and register churn. The palette is
+  now estimated with alpha-squared weights and a low-alpha cut-off, so the
+  three RGB565 entries are distinct and the soft shadow no longer drags the
+  middle entry to an opaque mid grey (0x738e measured); the alpha decision
+  keeps alpha below 128 transparent and dithers only the 128..255 band on a
+  2x2 matrix, so the antialiased ring stops reading as a checkerboard. The
+  sprite is rebuilt with HWC_ADDRESS=0 held across the image and palette
+  writes, and an identical commit no longer rewrites HWC_LOCATION or
+  HWC_ADDRESS, which removes the mid-scanout fetch restart that read as
+  pointer wobble. Disable keeps the uploaded image, so a re-bind re-enables
+  the sprite without a second 1024-byte copy, and the staging-bench line
+  gained a cursor_ns field after the unchanged cursor_us.
 * Thu Dec 03 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-3
 - Release 0.6.20-3: lower the DRM framebuffer floor to 1x1 so the compositor's
   cursor-sized ARGB8888 framebuffer is accepted and the hardware cursor plane

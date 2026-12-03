@@ -28,3 +28,10 @@
 # and "EGL_MESA_query_driver: " value lines. The transcript is not rewritten
 # to satisfy this gate, so those three lines are pinned at their count here.
 3	docs/evidence/mesa-gallium/20-t8-preflight.txt
+# docs/evidence/mesa-gallium/23-release3-install.txt is a verbatim capture of
+# the release-3 DKMS build and install, committed in 2b19716 on 2026-12-03.
+# Its lines 134-141 are dkms progress lines whose trailing blanks are the
+# tool's own column padding in the captured output ("... done." followed by
+# spaces up to the terminal width). The transcript is not rewritten to satisfy
+# this gate, so those eight lines are pinned at their count here.
+8	docs/evidence/mesa-gallium/23-release3-install.txt

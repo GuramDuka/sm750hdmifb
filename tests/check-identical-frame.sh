@@ -435,10 +435,12 @@ else
 	has "$shadow_invalidate_body" 'sdev->rows_copied = 0;' \
 		"h: invalidation must reset rows_copied"
 fi
-has "$present_body" 'rows_total=%llu rows_copied=%llu cursor_us=%llu' \
+has "$present_body" 'rows_total=%llu rows_copied=%llu cursor_us=%llu cursor_ns=%llu' \
 	"h: staging-bench must report both row counters and the cursor time"
 has "$present_body" 'div_u64(READ_ONCE(sdev->cursor_write_ns), 1000)' \
 	"h: staging-bench must pass the cursor-plane time, not drop the argument"
+has "$present_body" 'READ_ONCE(sdev->cursor_write_ns));' \
+	"h: staging-bench must report the cursor write time in nanoseconds"
 has "$painter_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
 	"h: the test card writes VRAM behind the row copies"
 has "$pipe_enable_body" 'sm750_invalidate_backbuffer_shadows(sdev);' \
@@ -589,9 +591,9 @@ plant_row_counters_removed() { # the saving is not measurable
 import sys
 p = sys.argv[1]
 s = open(p).read()
-old_field = ' ok=%u rows_total=%llu rows_copied=%llu cursor_us=%llu\\n",\n'
+old_field = ' ok=%u rows_total=%llu rows_copied=%llu cursor_us=%llu cursor_ns=%llu\\n",\n'
 assert s.count(old_field) == 1, s.count(old_field)
-s = s.replace(old_field, ' ok=%u cursor_us=%llu\\n",\n')
+s = s.replace(old_field, ' ok=%u cursor_us=%llu cursor_ns=%llu\\n",\n')
 old_args = '!ret,\n\t\t\t sdev->rows_total, sdev->rows_copied,\n'
 assert s.count(old_args) == 1, s.count(old_args)
 open(p, 'w').write(s.replace(old_args, '!ret,\n'))
@@ -603,7 +605,7 @@ plant_cursor_time_removed() { # the cursor cost is reported as zero
 import sys
 p = sys.argv[1]
 s = open(p).read()
-old = '\t\t\t sdev->rows_total, sdev->rows_copied,\n\t\t\t div_u64(READ_ONCE(sdev->cursor_write_ns), 1000));\n'
+old = '\t\t\t sdev->rows_total, sdev->rows_copied,\n\t\t\t div_u64(READ_ONCE(sdev->cursor_write_ns), 1000),\n\t\t\t READ_ONCE(sdev->cursor_write_ns));\n'
 assert s.count(old) == 1, s.count(old)
 open(p, 'w').write(s.replace(old, '\t\t\t sdev->rows_total, sdev->rows_copied);\n'))
 MUT
