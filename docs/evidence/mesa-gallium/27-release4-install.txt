@@ -1,0 +1,265 @@
+Release-4 module and tools: build, artifact audit and helper install
+====================================================================
+Task        : plan 20261202-sm750-mesa-gallium, T8-RELEASE4-INSTALL
+Actor       : gem-devops (subagent)
+UTC         : 2026-12-03T18:26Z (host clock; host local time is MSK)
+Repo HEAD   : 9feaddef3e13c0bc81cce743bfe562d61431756a
+              ("AGENTS: evidence discipline as a standing rule")
+              build content base: f3c9366eda0dea20e551bd2712204b326a615d72
+              ("T8: cursor sprite quality and register churn")
+Host        : Fedora 43, running kernel 7.3.5-100.fc43.x86_64, rpmbuild 6.0.2
+Purpose     : produce sm750hdmifb-0.6.20-4 and sm750hdmifb-tools-0.6.20-4
+              from f3c9366 and install them through the allowlisted helper
+              /usr/local/sbin/sm750-pkg, so the owner can cold-boot into the
+              module that fixes the hardware cursor sprite quality and the
+              register churn. The mesa stack is deliberately not rebuilt:
+              sm750hdmifb-mesa 25.3.6-2 is unchanged and already installed.
+
+CLAIM BOUNDARY (explicit)
+-------------------------
+The effect of f3c9366 is not measurable on the running system. The loaded
+module is the release-3 build; the release-4 build is on disk for four
+kernels and takes effect only on a cold boot. Nothing in this file claims
+improved cursor quality at runtime. That claim requires a reboot performed
+by the owner followed by a fresh capture; it cannot be made before it.
+
+1. Preconditions
+----------------
+- `git status --short` at start: only the three paths the delegating session
+  declared concurrently owned by another agent (AGENTS.md, docs/LOGBOOK.md,
+  docs/evidence/mesa-gallium/26-rule-evidence.txt). Nothing else dirty, so
+  the task proceeded. During the run the other agent committed that work as
+  9feadde, leaving only ` M AGENTS.md` (its continued edit, not touched here)
+  and this task's own packaging/sm750hdmifb-tools.spec.
+- packaging/sm750hdmifb.spec: Version 0.6.20 Release 4, changelog 0.6.20-4
+  present at f3c9366. packaging/sm750hdmifb-mesa.spec stays 25.3.6-2.
+- packaging/sm750hdmifb-tools.spec: was still Release 3 at f3c9366. Bumped
+  by this task to `Release: 4%{?dist}` with a 0.6.20-4 changelog entry.
+  Reason: /usr/local/sbin/sm750-pkg:323-329 refuses a mixed pair --
+  `PAIR_ERR="release mismatch: $DRIVER $drv_ver-$drv_rel vs $TOOLS
+  $tools_ver-$tools_rel"` -- so a release-4 module cannot be installed with a
+  release-3 tools RPM. Precedent: release 3 bumped both specs together
+  (docs/evidence/mesa-gallium/23-release3-install.txt).
+- Helper artifact root is fixed: ROOT=${SM750_PKG_ROOT:-
+  /mega/tmp/sm750/t6/rpmbuild/RPMS} (sm750-pkg:48) and the sudo allowlist
+  grants no setenv, so the pair must be built into that exact tree.
+- The four release-3 artifacts were moved out of that tree into
+  /mega/tmp/sm750/t6-rpms-archive/ first, because the helper selects the
+  newest RPM per directory by version then mtime and must not see a stale
+  release. After the move, RPMS/noarch, RPMS/x86_64 and SRPMS held no sm750
+  artifact, and the directories were mode 755, owner coder, so check_safe
+  accepts the new output.
+
+2. Pre-build verification
+-------------------------
+  cd /home/coder/sm750hdmifb && make check
+      exit 0   (/mega/tmp/sm750/t8-release4-makecheck2.log, last line
+                "sm750-smi checks passed (27 fields, 16 fixtures, 9 planted
+                controls)"; an earlier run in the same session also exit 0)
+
+3. Build commands (rootless, exactly docs/PACKAGING-RPM.md)
+-----------------------------------------------------------
+work=/mega/tmp/sm750/t8-release4
+topdir=/mega/tmp/sm750/t6/rpmbuild
+mkdir -p "$topdir"/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
+cd /home/coder/sm750hdmifb
+. ./packaging/source-excludes.sh
+mapfile -t skip < <(sm750_dev_only_pathspecs)
+git ls-files -z -- . "${skip[@]}" > "$work/tracked.list"
+tar -C . -czf "$topdir/SOURCES/sm750hdmifb-0.6.20-source.tar.gz" \
+    --transform='s|^|sm750hdmifb-0.6.20/|' --null -T "$work/tracked.list"
+LC_ALL=C LANG=C rpmbuild -ba --define "_topdir $topdir" \
+    packaging/sm750hdmifb.spec        > "$work/module-build.log" 2>&1  # exit 0
+LC_ALL=C LANG=C rpmbuild -ba --define "_topdir $topdir" \
+    packaging/sm750hdmifb-tools.spec  > "$work/tools-build.log"  2>&1  # exit 0
+
+Tarball: sm750hdmifb-0.6.20-source.tar.gz, 935863 bytes, 198 members
+(stat -c %s and `tar -tzf | wc -l`).
+Full logs: /mega/tmp/sm750/t8-release4/module-build.log,
+           /mega/tmp/sm750/t8-release4/tools-build.log
+
+Both specs inside the tarball carry `Release:        4%{?dist}`. The packaged
+source carries the release-4 staging-bench format at src/sm750_drm.c:2986:
+  "staging-bench rows=%u frame_bytes=%u dma_bytes=%llu batches=%u
+   upload_us=%llu flip_us=%llu ok=%u rows_total=%llu rows_copied=%llu
+   cursor_us=%llu cursor_ns=%llu\n"
+
+4. Artifacts (sha256, size, NEVRA)
+----------------------------------
+/mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-4.fc43.noarch.rpm
+    170194  153f686ebcccf1c1eeb09939b10a9901e64f810ed1c88b96ca105286a8b0e757
+/mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.20-4.fc43.x86_64.rpm
+    35682   ea647d49759edb3515bda8afda20bdb4ee4098fc9dd6dea07cd66d4f289c9aaf
+/mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-0.6.20-4.fc43.src.rpm
+    1004844 c255c08462c42416a87098975b6f67bd7b1f1882018c3c37263fa7fda9252bf7
+/mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-tools-0.6.20-4.fc43.src.rpm
+    956423  d780691055176dc7880a6a6c5edbbe662363a45e0f1ee04a5fd5803aaeb2df6f
+NEVRA: sm750hdmifb 0.6.20-4.fc43 noarch
+       sm750hdmifb-tools 0.6.20-4.fc43 x86_64
+
+Method note: `rpm -qp --qf '%{PAYLOADDIGESTALGO}'` fails with
+`unknown tag: "PAYLOADDIGESTALGO"` in rpm 6.0.2, so the digest is the sha256
+of the RPM file itself (`sha256sum`) and the size is `stat -c %s`; the NEVRA
+comes from `rpm -qp --qf '%{NEVRA}'`.
+
+5. Payloads
+-----------
+Module RPM: 41 entries (4 directories + 37 files), identical layout to
+release 3 -- DKMS source carrier under /usr/src/sm750hdmifb-0.6.20 plus
+modprobe/modules-load/X11 config and docs. No mesa path is in it.
+Tools RPM: the single binary /usr/bin/sm750-smi.
+
+RPM changelog heads (rpm -qp --changelog):
+  sm750hdmifb-0.6.20-4: "Release 0.6.20-4: cursor sprite quality and register
+  churn. The palette is now estimated with alpha-squared weights and a
+  low-alpha cut-off, so the three RGB565 entries are distinct and the soft
+  shadow no longer drags the middle entry to an opaque mid grey (0x738e
+  measured); ..."
+  sm750hdmifb-tools-0.6.20-4: "Rebuild against the release-4 module carrier,
+  which fixes the hardware cursor sprite quality and register churn; the
+  tools payload is unchanged and both halves move together ..."
+
+6. Install through the allowlisted helper
+-----------------------------------------
+Sequence required because DKMS caches by Version, not Release: a plain
+install of 0.6.20-4 over an installed 0.6.20 reports "already built"
+(precedent docs/LOGBOOK.md:7028-7050).
+
+  sudo -n /usr/local/sbin/sm750-pkg status       # exit 0, newest pair 0.6.20-4
+  sudo -n /usr/local/sbin/sm750-pkg remove       # exit 0
+  sudo -n /usr/local/sbin/sm750-pkg install      # exit 0
+
+remove (/mega/tmp/sm750/t8-release4/helper-remove.log): dkms deleted the
+0.6.20 module from 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100, then
+"Deleting module sm750hdmifb/0.6.20 completely from the DKMS tree."; dnf
+removed both 0.6.20-3 packages.
+
+install (/mega/tmp/sm750/t8-release4/helper-install.log): pair selection
+  pair: sm750hdmifb 0.6.20-4.fc43 .../RPMS/noarch/sm750hdmifb-0.6.20-4.fc43.noarch.rpm
+  pair: sm750hdmifb-tools 0.6.20-4.fc43 .../RPMS/x86_64/sm750hdmifb-tools-0.6.20-4.fc43.x86_64.rpm
+  running: dnf install -y --setopt=gpgcheck=True <both RPMs>
+dkms built and installed 0.6.20 for all four kernels
+(">>> Installing /lib/modules/<k>/extra/sm750hdmidrm.ko.xz" x4), final line:
+  sm750-pkg: sm750hdmifb and sm750hdmifb-tools 0.6.20-4.fc43 installed,
+  loaded module reports 0.6.20
+
+No reboot, no plasmalogin restart, no VT switch, no module unload/reload, no
+seat action was performed by this task.
+
+7. Installed state (post-install, measured)
+-------------------------------------------
+rpm -q: exit 0
+  sm750hdmifb-0.6.20-4.fc43.noarch
+  sm750hdmifb-tools-0.6.20-4.fc43.x86_64
+  sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+
+dkms status: exit 0
+  bcachefs/1.39.7, 7.3.5-100.fc43.x86_64, x86_64: installed
+  nvidia/580.196.07, 7.3.4-100.fc43.x86_64, x86_64: installed
+  nvidia/580.196.07, 7.3.5-100.fc43.x86_64, x86_64: installed
+  sm750hdmifb/0.6.20, 7.2.15-100.fc43.x86_64, x86_64: installed (Original modules exist)
+  sm750hdmifb/0.6.20, 7.3.3-100.fc43.x86_64, x86_64: installed (Original modules exist)
+  sm750hdmifb/0.6.20, 7.3.4-100.fc43.x86_64, x86_64: installed (Original modules exist)
+  sm750hdmifb/0.6.20, 7.3.5-100.fc43.x86_64, x86_64: installed (Original modules exist)
+
+Installed module file per kernel
+(/lib/modules/<k>.fc43.x86_64/extra/sm750hdmidrm.ko.xz, sha256sum):
+  7.2.15-100  2e883115c8a4f1c856151877b1a8cfe14421192cde9bb141f74ee9e53a0d6911
+  7.3.3-100   3d59e69079054592f5f16bdcd957cbbbda84977af7ceeea9a06d84bc8026fc6d
+  7.3.4-100   38dc3f23fb660307964c00434c0ce8d4947c4466cbfb9c1490695d1fc929eb75
+  7.3.5-100   db4af0ec07a2b830795f2036685a6b893716458038c46a3669c8d4b83685e4e7
+7.3.5-100 .ko.xz size 85220 bytes; modinfo version 0.6.20,
+srcversion 4B9646D86016082C6C6886E. The same srcversion is reported for all
+four kernels, so all four carry the same release-4 build.
+The 7.3.5-100 image decompresses to a module whose strings contain
+"cursor_ns=%llu" exactly once (grep -c), i.e. the release-4 staging-bench
+format is in the installed binary.
+dkms keeps only the compressed file: /var/lib/dkms/sm750hdmifb/0.6.20/
+7.3.5-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko.xz, 85220 bytes, built
+at 21:23 local (Dec 3). No uncompressed sm750hdmidrm.ko exists there, so only
+the .ko.xz digest is recorded.
+
+8. Loaded module versus on-disk module (the srcversion pair)
+------------------------------------------------------------
+Loaded (/sys/module/sm750hdmidrm): version 0.6.20, srcversion
+  4F8166E38F2224BBB9F3865, refcnt 495; lsmod "sm750hdmidrm 237568 495".
+On disk (7.3.5-100): version 0.6.20, srcversion 4B9646D86016082C6C6886E.
+
+The two srcversions differ, which is the required evidence that the running
+image is not the newly installed one. [INFERENCE] from two [EXTRACTED]
+values: 4F8166E38F2224BBB9F3865 is exactly the on-disk srcversion recorded
+for the release-3 build in docs/evidence/mesa-gallium/23-release3-install.txt
+:204-205, and the module loaded in that session was 680909EDCC6A073D95A22FF
+(release 2, same file :198). So this boot loaded the release-3 build and the
+release-4 build is on disk only. The version string alone would not show this
+-- both builds are 0.6.20.
+
+EXPLICIT: the effect of f3c9366 requires a cold boot and cannot be claimed
+before it. Until the owner reboots, the hardware cursor behaviour on screen is
+release 3's. No reboot, module unload/reload, VT switch, plasmalogin restart
+or seat action was performed by this task.
+
+9. Mesa stack untouched
+-----------------------
+rpm -q sm750hdmifb-mesa -> sm750hdmifb-mesa-25.3.6-2.fc43.x86_64 (exit 0),
+unchanged before and after.
+Payload sha256, identical to the pre-install baseline
+(/mega/tmp/sm750/t8-release4/mesa-before.txt vs mesa-after.txt):
+  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c
+    /usr/lib64/gbm/sm750hdmidrm_gbm.so
+  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+    /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+  ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
+    /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+  2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77
+    /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+The three private libraries are still present in /usr/lib64/gbm.
+
+/usr/lib64/gbm sorted listing: sha256 bc8f4e084cfde68c8961093e2cf15ae78db19fd78f4859cc1d34cc741ce1316b,
+5 entries: dri_gbm.so, libEGL_sm750hdmifb.so.0,
+libgallium-sm750hdmifb-25.3.6.so, nvidia-drm_gbm.so, sm750hdmidrm_gbm.so.
+/usr/lib64/dri sorted listing: sha256 519d9b9d14dc4029c57f1bf114fe523130bbb647bb164b0e2631d5abfd81490f,
+63 entries. Both listing digests and the entry count are identical to the
+pre-install baseline, so /usr/lib64/gbm and /usr/lib64/dri are unchanged.
+rpm -V mesa-dri-drivers exit 0; rpm -V sm750hdmifb-mesa exit 0.
+The only difference between the before and after captures is that the
+before-file also ran `rpm -qa 'sm750*'` (which listed the then-installed
+0.6.20-3 packages and printed the known benign rpmdb warning "skipping
+h#   12023 ... non-conformant OpenPGP implementation, rpm issue 2351")
+whereas the after-file ends with `rpm -V sm750hdmifb-mesa`. No mesa file
+differs.
+
+10. Source-level checks after the install
+-----------------------------------------
+  ./tests/check-hardware-cursor.sh   exit 0
+      "cursor fixture 96x96: old mid 0x7bef (reproduces the 0x738e defect),
+       new 0x0000 0x0000 0xffdf"
+      "cursor fixture 24x24: 151 visible, 88 antialiased, 42 touching
+       transparency, ring opaque old 3 new 1, alpha<128 opaque old 3 new 0,
+       non-premultiplied 0"
+      "Hardware cursor plane checks passed (98 assertions, 18 planted
+       controls)"
+      This suite reads the source and the fixtures; it passed while the
+      loaded module is the release-3 build, which is the practical proof that
+      it does not depend on the loaded module.
+  ./tests/audit-release.sh           exit 0
+      "Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt"
+
+11. Commit attribution of the logbook entry
+-------------------------------------------
+The docs/LOGBOOK.md entry appended by this task was staged by the other agent
+working in this repository at the same time and therefore landed inside its
+commit 096842aea2e13859f845f8fda2f638b22140d388 ("AGENTS: epistemic protocol
+v2 (acceptance, extraction lock, self-check)"), not inside this task's commit.
+The entry text is intact and verifiable with
+`git show 096842a:docs/LOGBOOK.md | grep '2026-12-03T18:26Z - T8: release-4'`.
+History was not rewritten to move it. The other agent's commit is local only
+until this task's push publishes both.
+
+12. Discrepancy with the delegation text
+----------------------------------------
+The delegation called this "the cursor-quality commit f3c9366" and asked for
+release 4. The specs at f3c9366 already carried Release 4 for the module; the
+tools spec did not, and it was bumped here as described in section 1. That is
+the only repository change made by this task beyond the evidence file and the
+logbook entry. Both facts are recorded as found, not adjusted.

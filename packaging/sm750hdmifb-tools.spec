@@ -19,7 +19,7 @@
 
 Name:           sm750hdmifb-tools
 Version:        0.6.20
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Monitoring and control utility for SM750G10 HDMI cards
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -71,6 +71,11 @@ install -m 0755 tools/sm750-smi "%{buildroot}%{_bindir}/sm750-smi"
 %{_bindir}/sm750-smi
 
 %changelog
+* Thu Dec 03 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-4
+- Rebuild against the release-4 module carrier, which fixes the hardware
+  cursor sprite quality and register churn; the tools payload is unchanged and
+  both halves move together (sm750-pkg installs one pair and refuses a
+  version or release mismatch).
 * Thu Dec 03 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-3
 - Rebuild against the release-3 module carrier, which lowers the DRM
   framebuffer floor to 1x1 so the cursor plane can be created; the tools
