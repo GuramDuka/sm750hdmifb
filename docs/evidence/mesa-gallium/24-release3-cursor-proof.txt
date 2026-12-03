@@ -1,0 +1,316 @@
+T8: release-3 cursor-plane proof after the 1x1 framebuffer floor change
+=======================================================================
+
+Plan: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, task T8
+(docs/plan/20261202-sm750-mesa-gallium/plan.yaml:463-493).
+Evidence path: docs/evidence/mesa-gallium/24-release3-cursor-proof.txt
+Measurement time: 2026-12-03T16:25Z-16:36Z (uptime 315.66-991.70 s after the
+owner's cold boot at 2026-12-03T19:19:35 local).
+Actor: gem-devops subagent. Read-only for system state except the allowlisted
+`sm750-param` writes (staging_timing Y, then N) and the allowlisted 20 s
+`sm750-mouse` injection. The sweep briefly moved the owner's real pointer; the
+owner approved that window in the task text and stopped further synthetic
+motion after the single sweep. No VT switch, no seat/logind/plasmalogin call,
+no other-uid signal, no module reload, no reboot.
+
+Note on the file number: 22 and 23 were taken by this wave
+(docs/evidence/mesa-gallium/22-cursor-fb-floor.txt,
+docs/evidence/mesa-gallium/23-release3-install.txt), so this transcript took
+the next free number, 24. The plan is not edited here.
+
+1. Purpose
+----------
+The previous arm (docs/evidence/mesa-gallium/21-t8-pointer-step.txt) measured
+the pre-fix module: tools/sm750-cursor-probe.py failed 64x64 addfb2 with
+ret=-22, the hardware cursor plane was never bound (fb=0 crtc=0),
+PANEL_HWC_ADDRESS stayed 0x00000000 and all 236 sweep lines carried
+cursor_us=0. Commit 02a0d42 lowered
+drm->mode_config.min_width/min_height to 1/1 (src/sm750_drm.c:5715-5716) and
+moved the display floor into sm750_mode_valid (MODE_BAD below 320x200,
+src/sm750_drm.c:1620-1621). This transcript measures whether that change makes
+KWin program the SM750 cursor plane at all, and reports the AC4 threshold on
+the same run.
+
+2. Environment at measurement
+-----------------------------
+- Module before the cold boot: sm750hdmidrm version 0.6.20, srcversion
+  680909EDCC6A073D95A22FF (recorded in
+  docs/evidence/mesa-gallium/23-release3-install.txt).
+- Module after the cold boot: version 0.6.20, srcversion
+  4F8166E38F2224BBB9F3865 (the release-3 build on disk,
+  /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz).
+- Boot: 2026-12-03T19:19:35 local; first state capture at uptime 315.66 s
+  (2026-12-03T16:25Z); `uptime -s` and `pgrep -a kwin_wayland` were read then.
+- Card path: `readlink -f /dev/dri/by-path/pci-0000:01:00.0-card` ->
+  /dev/dri/card0 (crw-rw----+ root video, ACL grants the session user).
+- Compositor: kwin_wayland wrapper pid 2240, kwin_wayland pid 2248
+  (/usr/bin/kwin_wayland --wayland-fd 7 ... --xwayland), Xwayland pid 2381.
+- Private stack in the live compositor: `sudo -n /usr/bin/cat /proc/2248/maps`
+  contains 5 mappings of each private object - /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+  (inode 285260858), /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so (inode
+  285260743) and /usr/lib64/gbm/sm750hdmidrm_gbm.so (inode 285260744), 15 lines
+  in total (saved as kwin-maps.txt in the scratch directory). The stock Fedora
+  libgallium is mapped by the same process as well.
+- git HEAD at measurement: 2b1971632b58fe32b18f50999f4e4c2a9e4d1969
+  ("T8: build and install the release-3 module pair"), working tree clean.
+- lsmod: sm750hdmidrm 237568 bytes, refcnt 133; no sm750fb; the nvidia stack
+  and drm_vram_helper/drm_ttm_helper/ttm are loaded but unrelated to this run.
+
+3. The change under test
+------------------------
+- src/sm750_drm.c:5715-5716: `drm->mode_config.min_width = 1;` /
+  `drm->mode_config.min_height = 1;` - the core no longer rejects a 64x64
+  framebuffer before the driver sees it.
+- src/sm750_drm.c:1620-1621: `sm750_mode_valid` returns MODE_BAD for modes
+  narrower than 320 or shorter than 200, so only the framebuffer floor moved;
+  the display mode floor is unchanged and still enforced in the driver.
+
+4. Probe (step 2): the 64x64 cursor framebuffer is now accepted
+---------------------------------------------------------------
+Command: `tools/sm750-cursor-probe.py /dev/dri/card0` -> exit 0. Verbatim:
+
+  /dev/dri/card0 64x64: dumb ret=0 errno=0 handle=1 pitch=256 size=16384 | addfb2 ret=0 errno=0 fb=47
+  /dev/dri/card0 320x200: dumb ret=0 errno=0 handle=1 pitch=1280 size=258048 | addfb2 ret=0 errno=0 fb=47
+  /dev/dri/card0: 64x64 cursor framebuffer accepted
+
+The previous build returned addfb2 ret=-22 errno=22 for the same 64x64 case
+(docs/evidence/mesa-gallium/21-t8-pointer-step.txt). The fix therefore took
+effect: the core accepts a cursor-sized framebuffer and KWin can create one.
+
+5. Timing parameter and dmesg window (step 3)
+---------------------------------------------
+- Before the enable the ring held 0 staging-bench lines (1750 dmesg lines,
+  132700 B, sha256 ebe75e6396888aea9c493ab47b5bd8afc78f935662004923ba0cc38ba68efc61);
+  the exact last line before the window was
+  "[   79.349627] evm: overlay not supported". That line is the window start.
+- `sudo -n /usr/local/sbin/sm750-param set staging_timing Y` ->
+  "staging_timing: N -> Y" at uptime 441.65 s (2026-12-03T16:27Z);
+  `sm750-param get staging_timing` -> Y; sysfs parameter -> Y.
+- The parameter was turned off again after the run:
+  `sm750-param set staging_timing N` at 2026-12-03T16:36:07Z (uptime 991.70 s)
+  -> "staging_timing: Y -> N", get -> N, sysfs -> N. The counter is not left
+  running.
+
+6. Baseline registers, pointer at rest, before any motion (step 4)
+------------------------------------------------------------------
+  PANEL_HWC_ADDRESS  = 0x80fffc00
+  PANEL_HWC_LOCATION = 0x031d033f
+
+0x80fffc00 has BIT(31) set, which is PANEL_HWC_ADDRESS_ENABLE; the masked
+offset is 0x00fffc00. Definition: src/ddk750_reg.h:852-855 (PANEL_HWC_ADDRESS
+0x0800F0, PANEL_HWC_ADDRESS_ENABLE BIT(31)), PANEL_HWC_LOCATION 0x0800F4.
+Unlike the pre-fix arm, where the address register was 0x00000000, KWin had
+already programmed the cursor plane before this run started.
+
+7. The sweep (step 5)
+---------------------
+Command, exactly as recorded in docs/evidence/mesa-gallium/21-t8-pointer-step.txt:
+
+  sudo -n /usr/local/sbin/sm750-mouse --seconds 20 --rate 10 --pattern jitter
+
+Exit 0; output "virtual pointer: /dev/input/event9" and "virtual pointer
+removed after 200 events"; 200 events at 100 ms. Motion markers: T0 = 467.01 s,
+T1 = 487.42 s; the first staging line at or after T0 is at 472.358 s and the
+last line of the window at 487.099 s. No buttons were touched, the pointer was
+not moved by any other means, and no second sweep was run.
+
+8. Post-sweep registers, read immediately after the injection (step 6)
+----------------------------------------------------------------------
+  PANEL_HWC_ADDRESS  = 0x80fffc00
+  PANEL_HWC_LOCATION = 0x037b024a
+
+The address still carries the enable bit and the offset; LOCATION moved from
+0x031d033f to 0x037b024a, so the cursor-plane position writes actually ran
+during the window (src/sm750_drm.c:3665 is the only writer of that register).
+
+9. Sweep statistics (step 6)
+----------------------------
+Parsed with python from the 99 staging-bench lines captured in the bounded
+window (the tool tools/staging-results.py cannot parse a single window; it was
+not modified in this task). dmesg after the window: 1850 lines, 151494 B,
+sha256 c07d6259c8e5f74a254a9cec494cd7ac791a8eec36d714b8d5dca6645d1a172d; the
+window added exactly 100 lines - 99 staging-bench lines plus
+"[  466.872351] input: sm750 probe pointer as /devices/virtual/input/input9".
+Each staging line carries rows=16 frame_bytes=4147200 dma_bytes=0 batches=0,
+i.e. 1920x1080 at 16 bpp for the full frame and no DMA copy.
+
+  window                    n   time range (s)        rows min/med/p90/max  >64  =1080  dma max  dma>16384  cursor_us>0  cursor max  upload_us med/max  ok=1
+  full post-enable window  99  441.491 - 487.099      0 / 22 / 707 / 963    32     0       0          0           0            0          7755 / 26003     99
+  motion window            36  472.358 - 487.099      0 / 22 /  77 / 963     5     0       0          0           0            0          7276 / 26003     36
+  pre-motion (post-enable) 63  441.491 - 464.954      0 / 22 / 710 / 741    27     0       0          0           0            0          8647 / 22946     63
+
+The 63 pre-motion lines are emitted by the compositor's own repaint as the
+counter comes on, not by pointer input; they are included in the full window
+because the AC4 wording is per line, and they are separated here so the motion
+window can be read on its own. Rows-copied histogram of the full window:
+{0:2, 9:1, 17:1, 18:1, 22:57, 31:1, 42:1, 44:1, 52:1, 64:1, 72:1, 77:2,
+482:1, 635:1, 666:1, 688:1, 689:1, 690:1, 694:2, 697:3, 698:2, 699:2, 700:1,
+701:1, 706:1, 707:1, 709:1, 710:1, 717:2, 719:2, 729:1, 741:1, 951:1, 963:1}.
+The steady-state value is 22 rows; the large values are near-full-frame
+updates, including 963 and 951 rows, and they are not pointer-sized.
+
+10. Idle reads after the sweep, pointer at rest (owner req.)
+------------------------------------------------------------
+Two reads, 12 s apart, no synthetic motion and no pointer input:
+
+  idle A, uptime 699.76 s (2026-12-03T16:31:15Z): PANEL_HWC_ADDRESS 0x00000000, PANEL_HWC_LOCATION 0x031c0478
+  idle B, uptime 711.74 s (2026-12-03T16:31:27Z): PANEL_HWC_ADDRESS 0x00000000, PANEL_HWC_LOCATION 0x031c0478
+
+The address register is 0 at both reads, i.e. the cursor plane is disabled at
+rest (0 is written by src/sm750_drm.c:3269 in sm750_cursor_disable_locked),
+and LOCATION is identical across the 12 s despite the owner reporting visible
+idle motion. DPMS was On, plasmashell pid 2641 was running and no
+kscreenlocker process existed at those reads. What moves the visible cursor at
+rest is therefore not an HWC register write in this sample; the idle-wobble
+hypothesis is not resolved by these two reads and needs a sampling that runs
+while the plane is bound (section 11).
+
+11. Cursor plane binding observed while the plane was in use
+------------------------------------------------------------
+Repeated `modetest -p` sampling (no pointer injection):
+
+- 40 of 40 back-to-back reads printed the same line for plane 39:
+  "39\t37\t48\t0,0\t\t0,0\t0       \t0x00000001". Column header of that
+  readout: id, crtc, fb, CRTC x,y, src x,y, gamma size, possible crtcs; so
+  crtc=37, fb=48, positions 0,0/0,0, gamma size 0, possible-crtcs mask
+  0x00000001 (the single CRTC) - the cursor plane was bound at that moment.
+  In the same readout CRTC 37 carried fb 42 on the first capture and fb 45 on
+  a later one, so the compositor's framebuffer ids rotate as well.
+- A later loop of 12 reads printed 12 of 12 "crtc=0 fb=0" (unbound), and three
+  more reads after that were unbound too; the single modetest at 16:31Z also
+  read crtc=0 fb=0. The plane therefore toggles between bound and unbound with
+  cursor visibility, and the framebuffer ids are transient.
+- The bound framebuffer could not be sized after the fact: DRM_IOCTL_MODE_GETFB
+  (0xc01064ad) for fb 48 returned errno=2 ENOENT and GETFB2 (0xc02064b2)
+  returned errno=22 EINVAL, because KWin had destroyed fb 48 by query time.
+  /sys/kernel/debug/dri/0/framebuffer lists only framebuffer[41] allocated by
+  [fbcon], framebuffer[42], [44] and [45] allocated by kwin_wayland - no 48.
+  Control on the same ioctl: fb 42 returns width=1920 height=1080 pitch=7680
+  bpp=32 depth=24, so the query path works and the miss is a destroyed handle.
+  The cursor framebuffer's dimensions are therefore NOT recorded here; the
+  probe's own 64x64 addfb2 success (section 4) is the size evidence.
+- The plane exposes only two properties: 9 type=2 Cursor and 40 pixel blend
+  mode=0 (Pre-multiplied). There is no SRC_X/SRC_Y/SRC_W/SRC_H or
+  CRTC_X/CRTC_Y/CRTC_W/CRTC_H property on this driver (it uses the legacy
+  drm_atomic_helper_update_plane path), so the requested property values do not
+  exist to be read. The primary plane read at the same time was plane 36,
+  crtc 37, fb 42, XR24; the cursor plane format is AR24.
+
+12. Why cursor_us stays 0 in every line
+---------------------------------------
+Read from src at HEAD 2b19716:
+
+- The staging-bench line is printed only at the end of
+  sm750_present_staged_frame (defined src/sm750_drm.c:2958; format
+  src/sm750_drm.c:2966-2979), reached only from the staged full-frame flip
+  paths at src/sm750_drm.c:3192 and src/sm750_drm.c:5273. A cursor-plane-only
+  commit does not reach it.
+- The printed value is `div_u64(READ_ONCE(sdev->cursor_write_ns), 1000)` at
+  src/sm750_drm.c:2980 - the driver-wide last cursor write duration, in
+  microseconds, truncated.
+- `u64 cursor_write_ns` (src/sm750_drm.c:706) is written only at
+  src/sm750_drm.c:3670, inside sm750_cursor_atomic_update
+  (src/sm750_drm.c:3561), after the two register pokes at
+  src/sm750_drm.c:3665 (HWC_LOCATION) and src/sm750_drm.c:3667-3669
+  (HWC_ADDRESS with ENABLE), measured from ktime_get_ns() before the pokes.
+- LOCATION changed across the window (section 8), so that update path ran, and
+  every line still shows cursor_us=0. The only consistent reading is that each
+  measured write completed in less than 1000 ns and the microsecond field
+  truncates to 0. The pre-fix reading "cursor_us=0 means the cursor plane is
+  never used" is superseded by this run: the plane is used, the measurement
+  granularity is too coarse to show it.
+- `sm750_cursor_debug` (src/sm750_drm.c:308/366, default off) would print the
+  source size and physical position before the address poke
+  (sm750_cursor_debug_update, src/sm750_drm.c:3497-3532). It was deliberately
+  not enabled: it is not needed for the verdict and would add ring traffic.
+
+13. Owner observation
+---------------------
+Owner message, recorded verbatim as code points because AGENTS.md requires
+ASCII in every file (each \uXXXX is one UTF-16 code unit of the original; this
+is lossless and nothing else in the quote is changed):
+
+  \u043a\u0443\u0440\u0441\u043e\u0440 \u043c\u044b\u0448\u0438 \u043d\u0435\u043c\u043d\u043e\u0433\u043e \u043f\u043e\u043a\u0430\u0447\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u043a\u043e\u0433\u0434\u0430 \u043d\u0435 \u0448\u0435\u0432\u0435\u043b\u044e \u043c\u044b\u0448\u044c \u0438 \u0435\u0441\u0442\u044c \u043f\u043e \u043a\u0440\u0430\u044f\u043c \u043a\u043e\u043d\u0442\u0443\u0440\u0430 \u0441\u0442\u0440\u0435\u043b\u043a\u0438 \u0441\u043f\u0440\u0430\u0439\u0442\u0430 \u043a\u0443\u0440\u0441\u043e\u0440\u0430 \u043c\u044b\u0448\u0438 \u043f\u0438\u043a\u0441\u0435\u043b\u0438 \u043d\u0435\u0440\u043e\u0432\u043d\u044b\u0435 \u0438\u043b\u0438 \u043d\u0435\u043d\u0443\u0436\u043d\u044b\u0435
+
+English: "the mouse cursor wobbles a little when I am not moving the mouse,
+and around the outline of the arrow sprite there are uneven or unneeded
+pixels."
+
+The owner reports two visible defects: idle wobble with no input, and wrong
+pixels around the sprite edge. Together with sections 6-8 and 11 they establish
+that the hardware cursor is programmed and visible - so this is a different
+state from the pre-fix arm - but they are recorded as observations and are
+neither an acceptance clause nor an upgrade: the verdict in section 14 is
+decided strictly by the acceptance signature and the AC4 threshold, and the
+visual defects do not change it in either direction. A follow-up that samples
+the cursor plane and the two HWC registers while the owner reproduces the
+wobble is the right instrument for those two defects; this run cannot attribute
+them.
+
+14. Verdict
+-----------
+Criterion, from the task's acceptance signature (plan task block,
+docs/plan/20261202-sm750-mesa-gallium/plan.yaml:463-493, and the AC4 decision
+at docs/plan/20261202-sm750-mesa-gallium/plan.yaml:139: "zero staging-bench
+lines, or rows at most 64 and dma_bytes at most 16384 per pointer step"):
+
+  (1) tools/sm750-cursor-probe.py exits 0 and accepts a 64x64 framebuffer.
+      MET: exit 0, addfb2 fb=47 (section 4).
+  (2) PANEL_HWC_ADDRESS is nonzero with the enable bit while the plane is in
+      use. MET: 0x80fffc00 before motion and 0x80fffc00 immediately after the
+      sweep, BIT(31) set (sections 6, 8).
+  (3) At least one staging-bench line with cursor_us > 0 while
+      staging_timing = Y. NOT MET: 0 of 99 lines, max 0 (section 9).
+
+VERDICT: FAIL.
+
+Reason, with numbers: clause 3 is absent (0/99), and the AC4 row threshold fails
+independently - 32 of 99 lines above 64 rows in the full window and 5 of 36 in
+the motion-only window, with a maximum of 963 rows against a limit of 64;
+dma_bytes is 0 on every line, which meets the 16384-byte part, but the
+threshold is a conjunction and the row part is violated. Per
+docs/plan/20261202-sm750-mesa-gallium/plan.yaml:482 the HWC register values and
+cursor_us are diagnostics and "not an acceptance disjunct", so clause 2 alone
+cannot carry a PASS, and per the task text the criterion is not softened here.
+
+The pre-fix blocker named in the last arm is resolved, and the evidence must be
+read that way: KWin 6.7.6 maps the cursor layer to CursorOnly only when
+!plane || isVirtualMachine (src/backends/drm/drm_layer.cpp:34-54), and in the
+pre-fix arm that check failed because the 64x64 cursor plane could not be
+created. With 02a0d42 in the kernel, KWin does create it and does bind it
+(plane 39 crtc=37 fb=48 in 40 of 40 samples, HWC address enable set, LOCATION
+moved by pointer input). Cursor-plane absence is no longer the cause of the
+FAIL; the remaining causes are (a) the compositor still stages near-full-frame
+updates that exceed 64 rows, including during pointer motion, and (b) the
+cursor_us > 0 clause cannot be satisfied through the current instrumentation,
+which samples a sub-microsecond register write into a microsecond field.
+
+15. Limits of this run, and what remains
+----------------------------------------
+- The cursor framebuffer id was captured (fb 48) but not its dimensions: the
+  handle was already destroyed when it was queried (section 11). A run that
+  queries inside the bound window would close this.
+- Plane 39 has no atomic SRC_*/CRTC_* properties on this driver, so those
+  values cannot be read at all; the legacy update path is the reason.
+- cursor_us > 0 cannot be produced by this driver path while the write stays
+  under 1 us (section 12). Either the clause needs a nanoseconds field or the
+  criterion needs an owner decision; neither is changed in this task.
+- Rows above 64 during pointer motion remain the AC4 failure. The lines with
+  963/951 rows are near-full-frame staged copies; identifying what damages the
+  full frame on a cursor move is the next diagnostic, and it is not done here.
+- The idle wobble and the sprite-edge pixels from section 13 are recorded, not
+  explained. The two idle register reads show the plane disabled at rest, so
+  the wobble likely lives in whatever composites the cursor when the plane is
+  off, but that is a hypothesis.
+
+16. Boundary statement
+----------------------
+No src/, mesa/, packaging/, tests/ or docs/plan change was made. The only
+system writes were the allowlisted `sm750-param set staging_timing Y` and the
+restore to N, plus the allowlisted 20 s `sm750-mouse` pointer injection. No VT
+switch, no seat, logind or plasmalogin call, no other-uid signal, no
+/proc/<pid>/environ read, no module reload, no reboot. Scratch captures live
+under /mega/tmp/sm750/t8-proof/ (dmesg-pre.txt, dmesg-post.txt, sweep-lines.txt,
+probe.txt, regs-baseline.txt, regs-post.txt, regs-idle-A.txt, regs-idle-B.txt,
+plane39-sample.txt, plane39-catch.txt, fb48-info.txt, framebuffer-debugfs.txt,
+modetest-planes.txt, kwin-maps.txt, param-restore.txt, NOTES.md).

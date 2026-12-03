@@ -8301,3 +8301,69 @@ module"; that entry named the packaging change, this one carries it to disk.
   commands, digests, payload lists, helper output, post-install state,
   loaded-versus-disk distinction). Files: that evidence file and this
   entry. Commit and push follow in this session.
+
+## 2026-12-03T16:40Z - T8: release-3 cursor-plane proof after the cold boot - probe passes, cursor plane bound, AC4 still FAIL on rows and cursor_us (gem-devops subagent)
+
+Follows the 2026-12-03T12:50Z entry "T8: release-3 module pair built and
+installed through the allowlisted helper"; that build was on disk while the
+previous module was still loaded. The owner cold-booted, so this entry
+measures release 3 in the running kernel.
+
+- State: sm750hdmidrm version 0.6.20, srcversion
+  4F8166E38F2224BBB9F3865 (previously 680909EDCC6A073D95A22FF); boot
+  2026-12-03T19:19:35 local, first capture at uptime 315.66 s; HEAD
+  2b1971632b58fe32b18f50999f4e4c2a9e4d1969, tree clean; kwin_wayland pid 2248
+  and Xwayland pid 2381; `sudo -n /usr/bin/cat /proc/2248/maps` lists the three
+  private objects (libEGL_sm750hdmifb.so.0, libgallium-sm750hdmifb-25.3.6.so,
+  sm750hdmidrm_gbm.so), 15 lines.
+
+- Probe: `tools/sm750-cursor-probe.py /dev/dri/card0` exit 0 - 64x64 dumb and
+  addfb2 ret=0 fb=47, 320x200 ret=0. The fix took effect: the previous build
+  failed the same 64x64 case with addfb2 ret=-22.
+
+- Window: staging_timing N -> Y at uptime 441.65 s with the ring empty (1750
+  dmesg lines, last "[   79.349627] evm: overlay not supported"); 20 s
+  `sm750-mouse --seconds 20 --rate 10 --pattern jitter` (200 events, T0 467.01 s,
+  T1 487.42 s); 99 staging-bench lines captured (dmesg 1850 lines, 151494 B,
+  sha256 c07d6259c8e5f74a254a9cec494cd7ac791a8eec36d714b8d5dca6645d1a172d);
+  parameter restored to N at 16:36:07Z.
+
+- Registers: PANEL_HWC_ADDRESS 0x80fffc00 (BIT(31) enable, masked offset
+  0x00fffc00) before motion and immediately after the sweep;
+  PANEL_HWC_LOCATION 0x031d033f -> 0x037b024a, so the cursor position writes
+  ran. Two idle reads 12 s apart with no input: address 0x00000000 both times,
+  LOCATION 0x031c0478 unchanged. Plane 39 was bound with crtc=37 fb=48 in 40 of
+  40 samples while in use and unbound in 12 of 12 later reads; fb 48 was
+  destroyed before it could be sized (GETFB errno=2), and the plane exposes
+  only the Cursor type and pixel-blend-mode properties.
+
+- Numbers: full 99-line window rows min/med/p90/max 0/22/707/963, 32 lines
+  above 64 rows, dma_bytes 0 on every line, cursor_us 0 of 99; motion-only
+  window 36 lines 0/22/77/963, 5 above 64; upload_us median 7755, max 26003;
+  ok=1 on all lines.
+
+- Verdict: FAIL against the acceptance signature - probe MET, PANEL_HWC_ADDRESS
+  with the enable bit MET, cursor_us > 0 NOT MET (0/99) - and the AC4 row
+  threshold at docs/plan/20261202-sm750-mesa-gallium/plan.yaml:139 fails
+  independently (32 of 99 lines above 64 rows; dma_bytes 0 meets the 16384-byte
+  part). Mechanism: the staging line is printed only from
+  sm750_present_staged_frame (src/sm750_drm.c:2958, call sites :3192 and :5273)
+  and cursor_us truncates cursor_write_ns to whole microseconds
+  (src/sm750_drm.c:2980, written at :3670), so a sub-microsecond register write
+  prints 0; LOCATION moved, so the cursor path did run. The
+  src/backends/drm/drm_layer.cpp:34-54 blocker is resolved - KWin now creates
+  and binds the cursor plane - so cursor-plane absence is no longer the cause
+  of the FAIL.
+
+- Owner observation, recorded verbatim as code points because AGENTS.md
+  requires ASCII: \u043a\u0443\u0440\u0441\u043e\u0440 \u043c\u044b\u0448\u0438 \u043d\u0435\u043c\u043d\u043e\u0433\u043e \u043f\u043e\u043a\u0430\u0447\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u043a\u043e\u0433\u0434\u0430 \u043d\u0435 \u0448\u0435\u0432\u0435\u043b\u044e \u043c\u044b\u0448\u044c \u0438 \u0435\u0441\u0442\u044c \u043f\u043e \u043a\u0440\u0430\u044f\u043c \u043a\u043e\u043d\u0442\u0443\u0440\u0430 \u0441\u0442\u0440\u0435\u043b\u043a\u0438 \u0441\u043f\u0440\u0430\u0439\u0442\u0430 \u043a\u0443\u0440\u0441\u043e\u0440\u0430 \u043c\u044b\u0448\u0438 \u043f\u0438\u043a\u0441\u0435\u043b\u0438 \u043d\u0435\u0440\u043e\u0432\u043d\u044b\u0435 \u0438\u043b\u0438 \u043d\u0435\u043d\u0443\u0436\u043d\u044b\u0435
+  ("the mouse cursor wobbles a little when I am not moving the mouse, and
+  around the outline of the arrow sprite there are uneven or unneeded
+  pixels"). Recorded only; it neither upgrades nor downgrades the verdict.
+
+- Boundary: only the allowlisted sm750-param writes (Y, then N) and the
+  allowlisted 20 s pointer injection. No VT switch, no seat, logind or
+  plasmalogin call, no other-uid signal, no module reload, no reboot, no
+  src/mesa/packaging/plan edit. Evidence:
+  `docs/evidence/mesa-gallium/24-release3-cursor-proof.txt`. Files: that file
+  and this entry. Commit and push follow in this session.
