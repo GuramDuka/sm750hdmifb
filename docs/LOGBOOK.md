@@ -8450,3 +8450,76 @@ signature and it is measured separately.
   tools/staging-results.py, tests/static/whitespace-baseline.txt,
   packaging/sm750hdmifb.spec, this entry. Evidence:
   docs/evidence/mesa-gallium/25-cursor-quality.txt.
+
+## 2026-12-03T20:56Z - owner made evidence discipline a standing rule; recorded in AGENTS.md Rules (orchestrator)
+
+- Action: the owner made evidence discipline a standing mandatory rule of this
+  project. One rule bullet was appended to the `## Rules` section of
+  AGENTS.md, immediately after the "Do not weaken a check to make a suite pass"
+  bullet; no other line of that file was touched. The rule requires every
+  claim, hypothesis and decision to name its verification path (a measured
+  register read, a test with its exit code, a cited `file:line` in `src/`, or a
+  file under `docs/evidence/`), to label each statement measured, inferred or
+  assumed, to give each hypothesis a test that could fail and each new check a
+  planted control, to correct contradicted statements explicitly by name and
+  log the correction, and to record untestable hypotheses in
+  `docs/evidence/EVIDENCE-GAPS.md` rather than conclude around them.
+
+- Dispatch note: this is a re-dispatch. The first T8-RULE-EVIDENCE dispatch was
+  stopped at its precondition because the tree was mid-edit at the time, so no
+  file was written then. This entry is the actual adoption of the rule.
+
+- Motivating cases recorded in the evidence file: the wobble mechanism asserted
+  as fact from a sample taken with no pointer present, later disproved by the
+  KWin audit (see the 2026-12-03T17:49Z entry and
+  docs/evidence/mesa-gallium/24-release3-cursor-proof.txt); and the earlier
+  claim that two rendering engines alternate, corrected with the correcting
+  statement named.
+
+- Plan decision key: docs/plan/20261117-sm750-driver-prod/plan.yaml `decisions:`
+  (:27) holds task-scoped decisions only, no standing process rules, so no
+  decision entry was added and no existing decision was edited.
+
+- Process rule, no code effect: no driver source, test or packaging file
+  changed.
+
+- Files: AGENTS.md, docs/LOGBOOK.md,
+  docs/evidence/mesa-gallium/26-rule-evidence.txt. Evidence:
+  docs/evidence/mesa-gallium/26-rule-evidence.txt. Outcome: rule adopted.
+
+## 2026-12-03T21:08Z - owner replaced the evidence-discipline bullet with the full epistemic protocol; recorded in AGENTS.md (orchestrator)
+
+- Action: the owner replaced the short evidence-discipline bullet with a full
+  mandatory epistemic protocol. The bullet's text was removed from the
+  `## Rules` section and replaced in place by a three-line pointer bullet
+  (AGENTS.md:56-58) of the same style; the full protocol is now the top-level
+  section "Epistemic protocol" at the end of AGENTS.md (AGENTS.md:137-203). The
+  protocol covers role and protocol separation, the six claim categories
+  ([FACT], [INFERENCE], [ASSUMPTION], [HYPOTHESIS], [ACTION], [UNKNOWN]), the
+  evidence lock and INSUFFICIENT EVIDENCE output, pre-action risk and rollback
+  classification, 0.0-1.0 confidence with justification, reproducibility, and
+  symmetric honesty. Typography converts the owner's em dashes to " - "; the
+  wording, order, numbered headings and bracketed tags are unchanged.
+
+- Supersedes: the 2026-12-03T20:56Z entry "owner made evidence discipline a
+  standing rule; recorded in AGENTS.md Rules". That entry recorded the shorter
+  12-line bullet, which the owner then replaced with the full protocol before
+  any commit was made; the replacement is the adopted form.
+
+- Motivating cases still stand and are kept in the evidence file: the wobble
+  mechanism asserted as fact from a sample taken with no pointer present, later
+  disproved by the KWin audit (see the 2026-12-03T17:49Z entry and
+  docs/evidence/mesa-gallium/24-release3-cursor-proof.txt); and the earlier
+  claim that two rendering engines alternate, corrected with the correcting
+  statement named.
+
+- Plan decision key: docs/plan/20261117-sm750-driver-prod/plan.yaml `decisions:`
+  (:27) holds task-scoped decisions only, no standing process rules, so no
+  decision entry was added and no existing decision was edited.
+
+- Process rule, no code effect: no driver source, test or packaging file
+  changed.
+
+- Files: AGENTS.md, docs/LOGBOOK.md,
+  docs/evidence/mesa-gallium/26-rule-evidence.txt. Evidence:
+  docs/evidence/mesa-gallium/26-rule-evidence.txt. Outcome: protocol adopted.
