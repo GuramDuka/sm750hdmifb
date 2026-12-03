@@ -30,7 +30,9 @@
 # Environment:
 #   MESA_SELECTOR_GBM     measured build output (default
 #                         /mega/tmp/sm750/mesa-gallium/selector-05-gbm)
-#   SM750_MESA_RPM_WORK   scratch root (default /mega/tmp/sm750/check-mesa-rpm)
+#   SM750_MESA_RPM_WORK   scratch root (default /mega/tmp/sm750/check-mesa-rpm);
+#                         the helper's fixed RPM_PATH is rebased onto it, and a
+#                         control below proves the rebase with a second root
 #   SM750_MESA_RPM_EVIDENCE  transcript path (default
 #                         docs/evidence/mesa-gallium/19-package-gbm.txt)
 set -euo pipefail
@@ -243,8 +245,29 @@ expanded_path=${expanded_path//'$ARCH'/$helper_arch}
 expanded_path=${expanded_path//'$PACKAGE'/$helper_package}
 expanded_path=${expanded_path//'$VERSION'/$helper_version}
 expanded_path=${expanded_path//'$RELEASE'/$helper_release}
+# The helper names the default scratch root. A non-default SM750_MESA_RPM_WORK
+# moves the whole tree, so rebase the helper's path onto the active $work;
+# without this the documented override failed at the comparison below although
+# the build it pinned was correct.
+helper_root=/mega/tmp/sm750/check-mesa-rpm
+rebase_work() { # expanded-path active-work
+	local p=$1 w=$2
+	case "$p" in
+		"$helper_root"/*) p=$w/${p#"$helper_root"/} ;;
+	esac
+	printf '%s' "$p"
+}
+template_path=$expanded_path
+expanded_path=$(rebase_work "$expanded_path" "$work")
 [ "$expanded_path" = "$rpm_a" ] ||
 	fail "$helper installs '$expanded_path', the rebuild is '$rpm_a'"
+# Control: the documented non-default invocation must rebase to the same
+# relative layout, so the function above is exercised without a second build.
+control_work=/mega/tmp/sm750/check-mesa-rpm-control
+control_path=$(rebase_work "$template_path" "$control_work")
+[ "$control_path" = "$control_work/rt-a/RPMS/$helper_arch/$helper_package-$helper_version-$helper_release.$helper_arch.rpm" ] ||
+	fail "the SM750_MESA_RPM_WORK control did not rebase to the expected path: $control_path"
+printf 'WORK override control: %s\n' "$control_path"
 # The helper installs the rt-a path this script built, so the pin above and the
 # path must both name the same artifact.
 printf 'installer pin matches the rebuilt RPM: %s\n' "$helper_sha"
@@ -256,7 +279,7 @@ identity=$(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' "$rpm_a")
 	fail "unexpected package identity: $identity"
 [ "$(rpm -qp --qf '%{BUILDTIME}' "$rpm_a")" = "$source_date_epoch" ] ||
 	fail "BUILDTIME is not pinned to source_date_epoch"
-printf 'identity: %s' "$identity"
+printf 'identity: %s\n' "$identity"
 
 # Empty scriptlets: erasing the package cannot run an updater.
 [ -z "$(rpm -qp --scripts "$rpm_a")" ] ||
@@ -288,11 +311,42 @@ printf '%s\n' "$requires" | grep -Fq "libgallium-sm750hdmifb-$version.so" ||
 	fail "the payload does not record the private libgallium NEEDED"
 printf '%s\n' "$provides" | grep -Fq "libgallium-sm750hdmifb-$version.so" ||
 	fail "the private libgallium SONAME is not provided by the same package"
-if printf '%s\n' "$provides" |
-	grep -Eq '^(libgbm\.so\.1|libEGL_mesa\.so\.0|libgallium-25\.3\.6\.so)([[:space:]]|$)'; then
-	fail "the package provides a distribution SONAME"
-fi
-printf 'private NEEDED satisfied inside the package; no distribution SONAME provided\n'
+# Every automatic private requirement must be matched verbatim by an explicit
+# Provides line; with AutoProv off an unmatched one makes the package
+# uninstallable even though the build succeeds.
+while IFS= read -r req; do
+	[ -n "$req" ] || continue
+	printf '%s\n' "$provides" | grep -Fqx "$req" ||
+		fail "the package requires '$req' but does not provide it"
+done <<EOF
+$(printf '%s\n' "$requires" | grep -F "libgallium-sm750hdmifb-$version.so" || true)
+EOF
+# rpm prints every library provide as NAME(VERSION)(64bit); VERSION is empty or
+# repeats the ELF version-definition name. The pre-repair regex required
+# whitespace or end-of-line after the bare SONAME, so it could never match a
+# provide line and the arm reported success without inspecting anything (T7
+# review N1). Cut the name at the first "(" and compare fixed strings.
+provided_sonames() {
+	sed 's/(.*//' |
+		grep -Fx -e 'libgbm.so.1' -e 'libEGL_mesa.so.0' \
+			-e "libgallium-$version.so" ||
+		true
+}
+hits=$(printf '%s\n' "$provides" | provided_sonames)
+[ -z "$hits" ] ||
+	fail "the package provides a distribution SONAME: $hits"
+# Negative control: the same function must match both provide forms rpm emits,
+# or a later edit could silence the arm without failing anything.
+for control in "libgallium-$version.so()(64bit)" \
+	"libgallium-$version.so(libgallium-$version.so)(64bit)"; do
+	printf '%s\n' "$control" | provided_sonames |
+		grep -Fqx "libgallium-$version.so" ||
+		fail "negative control: the SONAME guard did not match '$control'"
+done
+printf 'guard negative control: %s and %s both match\n' \
+	"libgallium-$version.so()(64bit)" \
+	"libgallium-$version.so(libgallium-$version.so)(64bit)"
+printf 'private NEEDED satisfied inside the package; no distribution SONAME provided (negative control fires)\n'
 
 # Payload: one path list, one sha256 list, both compared across the builds.
 payload=$work/payload
@@ -471,8 +525,12 @@ PY
 # paths are absent before this package is installed, so the authoritative arm
 # reads the installed file lists; the rpm -qf arm then confirms what exists.
 filesbypkg=$work/rpm-filesbypkg.txt
-LC_ALL=C rpm -qa --filesbypkg >"$filesbypkg" ||
+rpmdb_err=$work/rpm-filesbypkg.err
+LC_ALL=C rpm -qa --filesbypkg >"$filesbypkg" 2>"$rpmdb_err" ||
 	fail "rpm -qa --filesbypkg failed"
+# rpm pads the skipped header number with blanks; strip trailing blanks so the
+# committed transcript stays clean for ./tests/check-whitespace.sh.
+sed 's/[[:blank:]]*$//' "$rpmdb_err" | sed '/^$/d' || true
 for path in "$backend" "$libgallium" "$libegl" "$vendor_json"; do
 	owners=$(awk -v p="$path" '$2 == p { print $1 }' "$filesbypkg" |
 		LC_ALL=C sort -u)
@@ -550,6 +608,18 @@ for want in "gbm/sm750hdmidrm_gbm.so" "gbm/libgallium-sm750hdmifb-$version.so" \
 done
 grep -Fq 'no environment variable' "$readme" ||
 	fail "the README does not state that selection needs no environment variable"
-printf 'README describes the four paths and the environment-free selection\n'
+# The README is Source5 and repeats the four payload digests. N2 of the T7
+# review was a withdrawn pre-$ORIGIN digest that shipped in the documentation
+# while the spec was correct, so compare the set of README digests with the
+# spec globals instead of trusting the prose.
+readme_shas=$(grep -E '^[[:space:]]+sha256 [0-9a-f]{64}$' "$readme" |
+	awk '{print $2}')
+[ "$(printf '%s\n' "$readme_shas" | wc -l)" -eq 4 ] ||
+	fail "the README does not carry exactly four sha256 lines"
+for pin in "$backend_sha" "$libgallium_sha" "$libegl_sha" "$json_sha"; do
+	printf '%s\n' "$readme_shas" | grep -Fxq "$pin" ||
+		fail "the README carries $pin, which is not one of the spec payload pins"
+done
+printf 'README describes the four paths, the environment-free selection and the four spec digests\n'
 
 note "PASS: reproducible x86_64 RPM, four measured payload paths, exact Mesa pins, no environment selector"

@@ -7634,3 +7634,61 @@ owner; committed and pushed to origin main.
   7.3.4-100 and 7.3.5-100.
 - Outcome: T7 repair round 2 committed and pushed; the pinned RPM is
   `ded81177...` (4903551 bytes) built from the `$ORIGIN` payload.
+
+## 2026-12-03T05:15:18Z - T7 repair 3: close the wave-5 gate findings N1 and N2
+
+- Actor: T7-repair-3 subagent (plan `20261202-sm750-mesa-gallium`, last gate attempt).
+- N1 (tests/check-mesa-rpm.sh:292): the distribution-SONAME guard could never match
+  `rpm -qp --provides` syntax and printed a false success while the built package
+  carried `libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit)`. The guard now parses
+  the provide name with `sed 's/(.*//'` and compares fixed strings, requires at
+  least one hit, and runs a negative control over the synthetic
+  `libgallium-25.3.6.so()(64bit)` and versioned forms. The control fires, and the
+  rebuilt package no longer exposes the distribution provide.
+- packaging/sm750hdmifb-mesa.spec: the stale ELF version-definition node is
+  documented with its dated reason, `AutoProv: no` replaces the automatic provides,
+  and three explicit Provides keep the private NEEDED satisfied. This also closed a
+  latent defect found while validating N1: the automatic requires expected
+  `libgallium-sm750hdmifb-25.3.6.so(libgallium-25.3.6.so)(64bit)`, which no
+  automatic provide emitted, so `rpm -i --test` rejected the previous build. The
+  explicit versioned provide makes the self-require satisfiable.
+- N2: packaging/sm750hdmifb-mesa.README:14 carried the withdrawn
+  `ed0a5140...` digest; it now carries the shipped `769eb87b...` pin, and
+  tests/check-mesa-rpm.sh asserts all four README digests equal the four spec
+  globals.
+- Cosmetic: the identity line in tests/check-mesa-rpm.sh now ends with a newline.
+- SM750_MESA_RPM_WORK: the helper-path arm rebases the template path onto the
+  active work root instead of comparing against the hardcoded `rt-a` path, and a
+  control proves a second root resolves to its own `rt-a` RPM path.
+- rpmdb skip: `rpm -qa --filesbypkg` skips h# 12023,
+  `intel-oneapi-common-licensing-2022.2.1-2022.2.1-14969.noarch`, because of a
+  non-conformant OpenPGP header signature (rpm issue 2351; header SHA256/SHA1 OK).
+  A read-only sqlite query of `/usr/lib/sysimage/rpm/rpmdb.sqlite` finds 5 files
+  under `/opt/intel/oneapi/licensing/2022.2.1` and zero rows for
+  `/usr/lib64/gbm/`, `/usr/share/glvnd/egl_vendor.d/` or any payload basename, so
+  the skipped header cannot own a checked path and the ownership arm needs no
+  rerun. This confirms, without changing history, the corrected ownership entry
+  that `rpm -qf /usr/lib64/gbm` reports nvidia-driver-libs: the directory key and
+  `nvidia-drm_gbm.so` are owned by nvidia-driver-libs-580.196.07-1.fc42 and
+  `dri_gbm.so` by mesa-dri-drivers-25.3.6-3.fc43.
+- Files: packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README,
+  packaging/sm750-mesa.sh, tests/check-mesa-rpm.sh, docs/PACKAGING-RPM.md,
+  docs/ROOT-ACTIONS.md (pins only), docs/evidence/mesa-gallium/19-package-gbm.txt,
+  docs/evidence/packaging/rpmdb-skip-12023.txt.
+- Digests (two independent rpmbuild runs, SOURCE_DATE_EPOCH 1764547200,
+  _buildhost reproducible.sm750, byte identical): RPM
+  `da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3` (4903551 B),
+  SRPM `d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91`,
+  helper `23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904`
+  (6892 B). The binary RPM digest moved because the spec text changed; the SRPM
+  digest moved because Source5 (the README) changed. No payload byte changed.
+- Evidence: docs/evidence/mesa-gallium/19-package-gbm.txt (build 1/2 digests,
+  provides block, WORK control, identity line, guard negative control, ownership
+  arm, rpmdb identification block) and docs/evidence/packaging/rpmdb-skip-12023.txt.
+- Checks: `make check` exit 0 (18 commands, Makefile:32-51);
+  `./tests/check-whitespace.sh` exit 0; `./tests/check-mesa-rpm.sh` exit 0 (PASS);
+  `./tests/check-rpm-dkms.sh` exit 0 twice consecutively; `./tests/audit-release.sh`
+  exit 0; `dkms status` shows `sm750hdmifb/0.6.20` installed for 7.2.15-100,
+  7.3.3-100, 7.3.4-100 and 7.3.5-100.
+- Outcome: T7 repair 3 committed and pushed; the wave-5 gate findings N1 and N2
+  are closed with evidence rather than a new review.

@@ -1,0 +1,23 @@
+rpmdb: /usr/lib/sysimage/rpm/rpmdb.sqlite (python3 sqlite3, URI mode=ro)
+hnum 12023: blob 5156 bytes, 69 index entries
+NAME    = intel-oneapi-common-licensing-2022.2.1
+VERSION = 2022.2.1
+RELEASE = 14969
+EPOCH   = absent
+ARCH    = noarch
+SIZE    = 106740
+Name-table rows for hnum 12023: 1
+Name-table keys for hnum 12023: ['intel-oneapi-common-licensing-2022.2.1']
+files: 5
+  /opt/intel
+  /opt/intel/oneapi
+  /opt/intel/oneapi/licensing
+  /opt/intel/oneapi/licensing/2022.2.1
+  /opt/intel/oneapi/licensing/2022.2.1/license.htm
+Dirnames rows for hnum 12023 at /usr/lib64/gbm/: 0
+Dirnames rows for hnum 12023 at /usr/share/glvnd/egl_vendor.d/: 0
+Basenames rows for hnum 12023 at sm750hdmidrm_gbm.so: 0
+Basenames rows for hnum 12023 at libgallium-sm750hdmifb-25.3.6.so: 0
+Basenames rows for hnum 12023 at libEGL_sm750hdmifb.so.0: 0
+Basenames rows for hnum 12023 at 05_sm750hdmifb-mesa.json: 0
+conclusion: h# 12023 owns nothing under /usr/lib64/gbm or /usr/share/glvnd/egl_vendor.d and none of the four payload paths; the ownership arm needs no rerun

@@ -1,6 +1,6 @@
 
 === check-mesa-rpm: /home/coder/sm750hdmifb/packaging/sm750hdmifb-mesa.spec ===
-utc: 2026-12-02T19:49:27Z
+utc: 2026-12-03T05:10:33Z
 version-release: 25.3.6-2.fc43
 source_date_epoch: 1764547200
 work: /mega/tmp/sm750/check-mesa-rpm
@@ -12,7 +12,7 @@ payload pins:
   2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
 
 === changed checks versus the superseded prefix-only package (reason per check) ===
-utc: 2026-12-02T19:49:27Z
+utc: 2026-12-03T05:10:33Z
 - payload path list: four measured install paths instead of a private prefix
   tree; the spike measured selection at /usr/lib64/gbm and the 05_ vendor file,
   and a prefix needs an environment variable, which T7 forbids.
@@ -44,19 +44,21 @@ utc: 2026-12-02T19:49:27Z
   passes. Evidence: this transcript, the build 1/2 sha256 lines below.
 
 === build 1 (rt-a) ===
-utc: 2026-12-02T19:49:27Z
+utc: 2026-12-03T05:10:33Z
 
 === build 2 (rt-b) ===
-utc: 2026-12-02T19:49:36Z
+utc: 2026-12-03T05:10:40Z
 build 1 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
 build 2 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-b/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
-build 1 sha256: ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7 (4903551 bytes)
-build 2 sha256: ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7 (4903551 bytes)
-build 1 srpm sha256: 0066f7bd04113a70cf4bdaab593b11b5573425143eea0ced69778be63c3bd480
-build 2 srpm sha256: 0066f7bd04113a70cf4bdaab593b11b5573425143eea0ced69778be63c3bd480
-installer pin matches the rebuilt RPM: ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7
+build 1 sha256: da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 bytes)
+build 2 sha256: da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 bytes)
+build 1 srpm sha256: d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91
+build 2 srpm sha256: d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91
+WORK override control: /mega/tmp/sm750/check-mesa-rpm-control/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+installer pin matches the rebuilt RPM: da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3
 installer path matches the rebuilt RPM: /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
-identity: sm750hdmifb-mesa 25.3.6-2.fc43 x86_64scriptlets: none
+identity: sm750hdmifb-mesa 25.3.6-2.fc43 x86_64
+scriptlets: none
 
 --- rpm -qpR ---
 libLLVM.so.21.1()(64bit)
@@ -126,11 +128,12 @@ exact Mesa pins: 25.3.6-3.fc43 (three, nothing else)
 
 --- rpm -qp --provides ---
 libEGL_sm750hdmifb.so.0()(64bit)
-libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit)
 libgallium-sm750hdmifb-25.3.6.so()(64bit)
+libgallium-sm750hdmifb-25.3.6.so(libgallium-25.3.6.so)(64bit)
 sm750hdmifb-mesa = 25.3.6-2.fc43
 sm750hdmifb-mesa(x86-64) = 25.3.6-2.fc43
-private NEEDED satisfied inside the package; no distribution SONAME provided
+guard negative control: libgallium-25.3.6.so()(64bit) and libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit) both match
+private NEEDED satisfied inside the package; no distribution SONAME provided (negative control fires)
 
 --- payload (4 entries) ---
 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  usr/lib64/gbm/libEGL_sm750hdmifb.so.0
@@ -156,13 +159,25 @@ Header OpenPGP RSA signature: BAD (header tag 268: invalid OpenPGP signature: Pa
       because: Malformed MPI: leading bit is not set: expected bit 8 to be set in   110000 (30))
 Header SHA256 digest: OK
 Header SHA1 digest: OK
+rpmdb skip identified read-only (not emitted by the script): h# 12023 is
+  name intel-oneapi-common-licensing-2022.2.1, version 2022.2.1, release
+  14969, arch noarch (blob 5156 B, size 106740, 5 files under
+  /opt/intel/oneapi/licensing/2022.2.1).  The skip
+  is the non-conformant OpenPGP header signature (rpm issue 2351), the header
+  SHA256/SHA1 digests are OK, and rpm -q cannot address the omitted header by
+  NVR ("not installed").  A read-only sqlite query of
+  /usr/lib/sysimage/rpm/rpmdb.sqlite (URI mode=ro) finds 0 Dirnames rows for
+  hnum 12023 at /usr/lib64/gbm/ and /usr/share/glvnd/egl_vendor.d/ and 0
+  Basenames rows for the four payload names, so the skipped header cannot own
+  any checked path and the ownership arm needs no rerun.  Transcript:
+  docs/evidence/packaging/rpmdb-skip-12023.txt.
 ownership clean: no payload path owned by another package (rpm -qa --filesbypkg, pre-install); stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged
 spec %files: four entries, no %doc, no BuildRequires, no patchelf
 mesa pin: mesa-libEGL = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
 mesa pin: mesa-dri-drivers = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
 mesa pin: mesa-libgbm = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
 no legacy selector token in the spec, the README or the helper
-README describes the four paths and the environment-free selection
+README describes the four paths, the environment-free selection and the four spec digests
 check-mesa-rpm: PASS: reproducible x86_64 RPM, four measured payload paths, exact Mesa pins, no environment selector
 
 === rollback probe: the docs/PACKAGING-RPM.md command, run as written ===
@@ -225,9 +240,10 @@ outcome: all three print exactly [$ORIGIN]; no /mega/tmp/sm750 or absolute
 
 === T7 repair round 2: changed checks, reason and evidence ===
 utc: 2026-12-02T19:53Z
-state: this transcript is from the run after the $ORIGIN payload refresh
-  (libgallium 769eb87b...); RPM ded81177..., 4903551 bytes, SRPM 0066f7bd...,
-  BUILDHOST reproducible.sm750, two plain rpmbuild runs byte-identical.
+state: historical: the round-2 run produced RPM ded81177..., 4903551 bytes,
+  and SRPM 0066f7bd...; round 3 (below) rebuilt the same payload with RPM
+  da3c6609... and SRPM d74eede3..., BUILDHOST reproducible.sm750, two plain
+  rpmbuild runs byte-identical.
 
 changed check A: tests/check-rpm-dkms.sh stages the tools RPM extraction.
   Before: rpm2cpio "$tools_rpm" | cpio -idm --quiet under set -euo pipefail;
@@ -257,6 +273,71 @@ changed check C: tests/check-mesa-rpm.sh libgallium RUNPATH assertion.
   rebuild removed. Evidence: the readelf block above and the payload pin
   769eb87b..., which cannot pass if the bytes change.
 
+=== T7 repair round 3: changed checks, reason and evidence ===
+utc: 2026-12-03T05:10Z
+state: RPM da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3,
+  4903551 bytes, SRPM d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91,
+  helper 23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904,
+  6892 bytes, BUILDHOST reproducible.sm750, two plain rpmbuild runs
+  byte-identical. The binary RPM digest moved because the spec text changed;
+  the SRPM digest moved because Source5 (the README) changed.
+
+changed check D (N1): the distribution-SONAME guard is able to fail.
+  Before: grep -Eq '^(libgbm\.so\.1|...)([[:space:]]|$)' against
+  rpm -qp --provides, whose every entry ends in "(...)(64bit)", so the regex
+  could never match and the pass line was false while the package provided
+  libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit). Now each provide name is
+  cut at the first "(" and compared fixed-string; at least one distribution
+  SONAME hit fails the arm. Negative control: the synthetic
+  libgallium-25.3.6.so()(64bit) and libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit)
+  forms are piped through the same matcher and both must be reported, so a
+  guard that stops matching cannot pass silently. Evidence: the guard line
+  above and the provides block, which no longer carries the distribution
+  provide. Reason the provide was removed: it named a versioned symbol of the
+  host libgallium while the packaged bytes are our private copy with a
+  different SONAME, and keeping it would let the package satisfy a foreign
+  dependency it does not implement. The spec now sets AutoProv: no and names
+  the three private provides explicitly; that also makes the automatic
+  versioned self-require satisfiable, which rpm -i --test rejected before.
+
+changed check E (N2): all four README digests are pinned to the spec globals.
+  Before: the README arm checked only the four paths and the no-environment
+  wording, and the README carried the withdrawn pre-$ORIGIN libgallium digest
+  ed0a5140.... Now the arm requires exactly four "sha256 <64 hex>" lines and
+  each of the four spec %global sha256 values (backend c72c0dc4..., libgallium
+  769eb87b..., libEGL ada76664..., json 2b9f2fe2...) must appear verbatim.
+  Reason: the README is the shipped user-facing digest record (Source5), so a
+  stale digest there contradicts the payload pins. Evidence: the README line
+  in this transcript and the rebuilt SRPM digest above.
+
+changed check F: the identity line ends with a newline.
+  Before: printf 'identity: %s' ran into the next printf, so the transcript
+  read "x86_64scriptlets: none". Now the identity and "scriptlets: none" are
+  separate lines (lines 60-61 above). Reason: a transcript a reader cannot
+  parse is not evidence.
+
+changed check G: SM750_MESA_RPM_WORK is rebased, and a control proves it.
+  Before: the helper path template was expanded and compared against the
+  hardcoded /mega/tmp/sm750/check-mesa-rpm/rt-a/... path, so any non-default
+  work root (the variable documented at line 33) failed at line 246. Now
+  rebase_work() replaces the helper default root with the active $work before
+  the comparison, and a control resolves the template against
+  /mega/tmp/sm750/check-mesa-rpm-control and requires
+  /mega/tmp/sm750/check-mesa-rpm-control/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm.
+  Evidence: the WORK override control line above; the override run itself
+  built both RPMs, matched its own path and stopped only at the then-stale
+  helper digest, which round 3 then refreshed.
+
+rpmdb skip, added block: the ownership arm reads
+  LC_ALL=C rpm -qa --filesbypkg, which skips h# 12023 and prints the BAD
+  OpenPGP signature lines above. A read-only sqlite query of
+  /usr/lib/sysimage/rpm/rpmdb.sqlite shows that header owns five files under
+  /opt/intel/oneapi/licensing/2022.2.1 and nothing under /usr/lib64/gbm,
+  /usr/share/glvnd/egl_vendor.d or any payload basename, so it cannot own a
+  checked path; the ownership arm stays complete and needs no rerun. Full
+  transcript: docs/evidence/packaging/rpmdb-skip-12023.txt.
+
 pin refresh: spec %prep %global stack_libgallium_sha256 769eb87b..., helper
-  RPM_SHA256 ded81177..., docs/PACKAGING-RPM.md digest block, this transcript
-  and docs/ROOT-ACTIONS.md row 19 / section 3.21 all name the same pair.
+  RPM_SHA256 da3c6609..., docs/PACKAGING-RPM.md digest block, this transcript
+  and docs/ROOT-ACTIONS.md row 19 / section 3.21 all name the same pair
+  (RPM da3c6609..., SRPM d74eede3..., helper 23d6c29f...).

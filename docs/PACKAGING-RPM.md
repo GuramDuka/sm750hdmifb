@@ -746,6 +746,12 @@ rpm behaviour; the conflict check is path ownership, and
 `tests/check-mesa-rpm.sh` asserts that each payload path is either unowned or
 owned by `sm750hdmifb-mesa-*`. `/usr/share/glvnd/egl_vendor.d/05_...json` is
 new; `10_nvidia.json` and `50_mesa.json` are neither shipped nor modified.
+`rpm -qa --filesbypkg` skips one header (`h# 12023`,
+`intel-oneapi-common-licensing-2022.2.1-14969.noarch`) because of a
+non-conformant OpenPGP signature (rpm issue 2351); a read-only sqlite query of
+the rpmdb shows that package owns nothing under `/usr/lib64/gbm` or
+`/usr/share/glvnd/egl_vendor.d`, so the ownership arm is complete (evidence
+`docs/evidence/mesa-gallium/19-package-gbm.txt`).
 
 ### Selection: the kernel driver name, no environment variable
 
@@ -850,14 +856,18 @@ buildhost above, the source date and the four payload sha256. The pair the
 helper pins for the `$ORIGIN` payload is:
 
 ```
-sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm  ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7  4903551 bytes
-sm750hdmifb-mesa-25.3.6-2.fc43.src.rpm    0066f7bd04113a70cf4bdaab593b11b5573425143eea0ced69778be63c3bd480
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm  da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3  4903551 bytes
+sm750hdmifb-mesa-25.3.6-2.fc43.src.rpm    d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91
 ```
 
 An RPM header stores the digest of the source package (`RPMTAG_SOURCESIGMD5`),
 so the binary digest moves whenever the spec text or a payload byte moves: the
 `%global _buildhost` line changed the source package, and the rebuilt
-`libgallium` changed the payload. Editing `_buildhost` or any of the four
+`libgallium` changed the payload. The 2026-12-03 T7 repair moved both digests
+again: `Source5` (the README gallium digest) changed the source package, and
+the explicit `Provides:`/`AutoProv: no` lines changed the spec text that the
+binary header records, so the RPM moved with the SRPM even though no payload
+byte changed. Editing `_buildhost` or any of the four
 sha256 globals therefore requires re-recording both digests in this block, in
 the helper `RPM_SHA256`, in `docs/ROOT-ACTIONS.md` section 3.21 and in the
 transcript; `%prep` stops the build on a stale selector pin instead of shipping

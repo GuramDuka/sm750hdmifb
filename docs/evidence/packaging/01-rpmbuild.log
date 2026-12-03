@@ -1,4 +1,4 @@
-# utc: 2026-12-02T11:37:32Z
+# utc: 2026-12-03T05:14:54Z
 # running kernel: 7.3.5-100.fc43.x86_64
 # uid: 1005
 # command: rpmbuild -ba  --define '_topdir /mega/tmp/sm750/t6/rpmbuild' /home/coder/sm750hdmifb/packaging/sm750hdmifb.spec
@@ -9,8 +9,8 @@ libdrm: pkg-config finds libdrm (PKG_CONFIG_PATH=unset); BuildRequires satisfied
 Building target platforms: noarch
 Building for target noarch
 setting SOURCE_DATE_EPOCH=1796169600
-Executing(%mkbuilddir): /bin/sh -e /var/tmp/rpm-tmp.EZ8xOf
-Executing(%prep): /bin/sh -e /var/tmp/rpm-tmp.Ck40oX
+Executing(%mkbuilddir): /bin/sh -e /var/tmp/rpm-tmp.gHszeA
+Executing(%prep): /bin/sh -e /var/tmp/rpm-tmp.Gx0nWQ
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
@@ -23,7 +23,7 @@ Executing(%prep): /bin/sh -e /var/tmp/rpm-tmp.Ck40oX
 + RPM_EC=0
 ++ jobs -p
 + exit 0
-Executing(%build): /bin/sh -e /var/tmp/rpm-tmp.zH61hc
+Executing(%build): /bin/sh -e /var/tmp/rpm-tmp.h9yd38
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
 + CFLAGS='-O2 -flto=auto -ffat-lto-objects -fexceptions -g -grecord-gcc-switches -pipe -Wall -Werror=format-security -Wp,-U_FORTIFY_SOURCE,-D_FORTIFY_SOURCE=3 -Wp,-D_GLIBCXX_ASSERTIONS -specs=/usr/lib/rpm/redhat/redhat-hardened-cc1 -fstack-protector-strong -specs=/usr/lib/rpm/redhat/redhat-annobin-cc1  -m64 -march=x86-64 -mtune=generic -fasynchronous-unwind-tables -fstack-clash-protection -fcf-protection -mtls-dialect=gnu2 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  '
@@ -50,7 +50,7 @@ Executing(%build): /bin/sh -e /var/tmp/rpm-tmp.zH61hc
 + RPM_EC=0
 ++ jobs -p
 + exit 0
-Executing(%install): /bin/sh -e /var/tmp/rpm-tmp.pLhqxG
+Executing(%install): /bin/sh -e /var/tmp/rpm-tmp.f8fkye
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
 + '[' /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build/BUILDROOT '!=' / ']'
@@ -113,8 +113,8 @@ Scanned 13 directories and 32 files,
                processed 0 inodes,
                0 modified (0 replaced + 0 rewritten),
                0 unsupported format, 0 errors
-Processing files: sm750hdmifb-0.6.20-1.fc43.noarch
-Executing(%doc): /bin/sh -e /var/tmp/rpm-tmp.2bF03V
+Processing files: sm750hdmifb-0.6.20-2.fc43.noarch
+Executing(%doc): /bin/sh -e /var/tmp/rpm-tmp.2LepZQ
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
 + cd sm750hdmifb-0.6.20
@@ -131,7 +131,7 @@ Executing(%doc): /bin/sh -e /var/tmp/rpm-tmp.2bF03V
 + RPM_EC=0
 ++ jobs -p
 + exit 0
-Provides: config(sm750hdmifb) = 0.6.20-1.fc43 sm750hdmi-dkms = 0.6.20-1.fc43 sm750hdmidrm-rgb565-dither-dkms = 0.6.20-1.fc43 sm750hdmidrm-xrgb8888-dkms = 0.6.20-1.fc43 sm750hdmifb = 0.6.20-1.fc43
+Provides: config(sm750hdmifb) = 0.6.20-2.fc43 sm750hdmi-dkms = 0.6.20-2.fc43 sm750hdmidrm-rgb565-dither-dkms = 0.6.20-2.fc43 sm750hdmidrm-xrgb8888-dkms = 0.6.20-2.fc43 sm750hdmifb = 0.6.20-2.fc43
 Requires(interp): /bin/sh /bin/sh /bin/sh
 Requires(rpmlib): rpmlib(CompressedFileNames) <= 3.0.4-1 rpmlib(FileDigests) <= 4.6.0-1 rpmlib(PayloadFilesHavePrefix) <= 4.0-1
 Requires(post): /bin/sh dkms kmod
@@ -140,9 +140,9 @@ Requires(posttrans): /bin/sh
 Requires: /usr/bin/bash
 Obsoletes: sm750hdmi-dkms < 0.6.20 sm750hdmidrm-rgb565-dither-dkms < 0.6.20 sm750hdmidrm-xrgb8888-dkms < 0.6.20
 Checking for unpackaged file(s): /usr/lib/rpm/check-files /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build/BUILDROOT
-Wrote: /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-0.6.20-1.fc43.src.rpm
-Wrote: /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-1.fc43.noarch.rpm
-Executing(rmbuild): /bin/sh -e /var/tmp/rpm-tmp.N1Rkw0
+Wrote: /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-0.6.20-2.fc43.src.rpm
+Wrote: /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-2.fc43.noarch.rpm
+Executing(rmbuild): /bin/sh -e /var/tmp/rpm-tmp.biVDvU
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
 + test -d /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-0.6.20-build
@@ -151,7 +151,7 @@ Executing(rmbuild): /bin/sh -e /var/tmp/rpm-tmp.N1Rkw0
 + RPM_EC=0
 ++ jobs -p
 + exit 0
-# utc: 2026-12-02T11:37:33Z
+# utc: 2026-12-03T05:14:56Z
 # running kernel: 7.3.5-100.fc43.x86_64
 # uid: 1005
 # command: rpmbuild -ba  --define '_topdir /mega/tmp/sm750/t6/rpmbuild' /home/coder/sm750hdmifb/packaging/sm750hdmifb-tools.spec
@@ -159,8 +159,8 @@ Executing(rmbuild): /bin/sh -e /var/tmp/rpm-tmp.N1Rkw0
 
 --- output ---
 setting SOURCE_DATE_EPOCH=1796169600
-Executing(%mkbuilddir): /bin/sh -e /var/tmp/rpm-tmp.UX4Nd7
-Executing(%prep): /bin/sh -e /var/tmp/rpm-tmp.6RHirs
+Executing(%mkbuilddir): /bin/sh -e /var/tmp/rpm-tmp.aK0wIu
+Executing(%prep): /bin/sh -e /var/tmp/rpm-tmp.B4FEWI
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build
@@ -173,7 +173,7 @@ Executing(%prep): /bin/sh -e /var/tmp/rpm-tmp.6RHirs
 + RPM_EC=0
 ++ jobs -p
 + exit 0
-Executing(%build): /bin/sh -e /var/tmp/rpm-tmp.087KJN
+Executing(%build): /bin/sh -e /var/tmp/rpm-tmp.6IHJ18
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build
 + CFLAGS='-O2 -flto=auto -ffat-lto-objects -fexceptions -g -grecord-gcc-switches -pipe -Wall -Werror=format-security -Wp,-U_FORTIFY_SOURCE,-D_FORTIFY_SOURCE=3 -Wp,-D_GLIBCXX_ASSERTIONS -specs=/usr/lib/rpm/redhat/redhat-hardened-cc1 -fstack-protector-strong -specs=/usr/lib/rpm/redhat/redhat-annobin-cc1  -m64 -march=x86-64 -mtune=generic -fasynchronous-unwind-tables -fstack-clash-protection -fcf-protection -mtls-dialect=gnu2 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  '
@@ -204,7 +204,7 @@ Executing(%build): /bin/sh -e /var/tmp/rpm-tmp.087KJN
 + RPM_EC=0
 ++ jobs -p
 + exit 0
-Executing(%install): /bin/sh -e /var/tmp/rpm-tmp.6SZyHW
+Executing(%install): /bin/sh -e /var/tmp/rpm-tmp.hXRWj3
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build
 + '[' /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build/BUILDROOT '!=' / ']'
@@ -257,14 +257,14 @@ Scanned 3 directories and 1 files,
                0 modified (0 replaced + 0 rewritten),
                0 unsupported format, 0 errors
 Reading /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build/SPECPARTS/rpm-debuginfo.specpart
-Processing files: sm750hdmifb-tools-0.6.20-1.fc43.x86_64
-Provides: sm750hdmifb-tools = 0.6.20-1.fc43 sm750hdmifb-tools(x86-64) = 0.6.20-1.fc43
+Processing files: sm750hdmifb-tools-0.6.20-2.fc43.x86_64
+Provides: sm750hdmifb-tools = 0.6.20-2.fc43 sm750hdmifb-tools(x86-64) = 0.6.20-2.fc43
 Requires(rpmlib): rpmlib(CompressedFileNames) <= 3.0.4-1 rpmlib(FileDigests) <= 4.6.0-1 rpmlib(PayloadFilesHavePrefix) <= 4.0-1
 Requires: libc.so.6()(64bit) libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.38)(64bit) libc.so.6(GLIBC_2.4)(64bit) libdrm.so.2()(64bit) rtld(GNU_HASH)
 Checking for unpackaged file(s): /usr/lib/rpm/check-files /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build/BUILDROOT
-Wrote: /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-tools-0.6.20-1.fc43.src.rpm
-Wrote: /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.20-1.fc43.x86_64.rpm
-Executing(rmbuild): /bin/sh -e /var/tmp/rpm-tmp.FWFEj8
+Wrote: /mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-tools-0.6.20-2.fc43.src.rpm
+Wrote: /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.20-2.fc43.x86_64.rpm
+Executing(rmbuild): /bin/sh -e /var/tmp/rpm-tmp.bvumRl
 + umask 022
 + cd /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build
 + test -d /mega/tmp/sm750/t6/rpmbuild/BUILD/sm750hdmifb-tools-0.6.20-build

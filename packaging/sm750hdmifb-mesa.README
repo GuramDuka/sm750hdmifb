@@ -11,7 +11,7 @@ Payload (exactly four files, no directories, no scriptlets)
   /usr/lib64/gbm/sm750hdmidrm_gbm.so
       sha256 c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c
   /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
-      sha256 ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+      sha256 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
   /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
       sha256 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
   /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json

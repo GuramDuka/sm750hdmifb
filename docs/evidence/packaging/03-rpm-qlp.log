@@ -1,7 +1,7 @@
-# utc: 2026-12-02T11:37:37Z
+# utc: 2026-12-03T05:14:59Z
 # running kernel: 7.3.5-100.fc43.x86_64
 # uid: 1005
-# command: rpm -qlp / -qplv / -qpc /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-1.fc43.noarch.rpm
+# command: rpm -qlp / -qplv / -qpc /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-2.fc43.noarch.rpm
 # workdir: /home/coder/sm750hdmifb
 
 --- output ---
@@ -101,14 +101,14 @@ drwxr-xr-x    2 root     root                        0 Dec  2 03:00 /usr/lib/sm7
 -rw-r--r--    1 root     root                      252 Dec  2 03:00 /usr/share/X11/xorg.conf.d/20-sm750hdmidrm.conf
 drwxr-xr-x    2 root     root                        0 Dec  2 03:00 /usr/share/doc/sm750hdmifb
 -rw-r--r--    1 root     root                    17984 Nov 17 18:40 /usr/share/doc/sm750hdmifb/LICENSE
--rw-r--r--    1 root     root                    75201 Dec  2 03:00 /usr/share/doc/sm750hdmifb/README.md
+-rw-r--r--    1 root     root                    77821 Dec  2 03:00 /usr/share/doc/sm750hdmifb/README.md
 -rw-r--r--    1 root     root                    30054 Dec  1 14:15 /usr/share/doc/sm750hdmifb/RELEASE-NOTES.md
 -rw-r--r--    1 root     root                     4173 Nov 18 22:07 /usr/share/doc/sm750hdmifb/TESTING.md
 -rw-r--r--    1 root     root                      686 Nov 17 18:40 /usr/share/doc/sm750hdmifb/copyright
 drwxr-xr-x    2 root     root                        0 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20
 -rw-r--r--    1 root     root                    17984 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/LICENSE
 -rw-r--r--    1 root     root                     7525 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/Makefile
--rw-r--r--    1 root     root                    75201 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/README.md
+-rw-r--r--    1 root     root                    77821 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/README.md
 -rw-r--r--    1 root     root                      337 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/dkms.conf
 drwxr-xr-x    2 root     root                        0 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src
 -rw-r--r--    1 root     root                      385 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/Kconfig
@@ -132,7 +132,7 @@ drwxr-xr-x    2 root     root                        0 Dec  2 03:00 /usr/src/sm7
 -rw-r--r--    1 root     root                     4051 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_color.h
 -rw-r--r--    1 root     root                    17836 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_dither.c
 -rw-r--r--    1 root     root                     3210 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_dither.h
--rw-r--r--    1 root     root                   234942 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c
+-rw-r--r--    1 root     root                   242372 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c
 -rw-r--r--    1 root     root                     2305 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_drm_mode.c
 -rw-r--r--    1 root     root                      658 Dec  2 03:00 /usr/src/sm750hdmifb-0.6.20/src/sm750_drm_mode.h
 --- config files ---
@@ -182,7 +182,7 @@ drwxr-xr-x    2 root     root                        0 Dec  2 03:00 /usr/src/sm7
 --- mode-qualified listing ---
 /usr/bin/sm750-smi	-rwxr-xr-x
 --- verbose ---
--rwxr-xr-x    1 root     root                    58832 Dec  2 03:00 /usr/bin/sm750-smi
+-rwxr-xr-x    1 root     root                    63272 Dec  2 03:00 /usr/bin/sm750-smi
 --- dependencies ---
 libc.so.6()(64bit)
 libc.so.6(GLIBC_2.14)(64bit)

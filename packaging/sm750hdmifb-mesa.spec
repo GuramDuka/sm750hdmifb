@@ -78,12 +78,25 @@ Source5:        sm750hdmifb-mesa.README
 # rebuild that changes the path is visible.
 %global __arch_install_post [ "%{buildarch}" = "noarch" ] || QA_CHECK_RPATHS=1 ; case "${QA_CHECK_RPATHS:-}" in [1yY]*) QA_RPATHS=0x0002 /usr/lib/rpm/check-rpaths ;; esac ; /usr/lib/rpm/check-buildroot
 
-# The two library SONAMEs are private to this stack (libgallium-sm750hdmifb and
-# libEGL_sm750hdmifb), so their automatic provides cannot satisfy a dependency
-# of another package and are kept: the backend and the private EGL both NEED
-# libgallium-sm750hdmifb-25.3.6.so, and that requirement has to be satisfiable
-# from the same transaction. The automatic requires (libgbm.so.1, libdrm.so.2,
+# Both library SONAMEs are private to this stack (libgallium-sm750hdmifb and
+# libEGL_sm750hdmifb), but the ELF version-definition node inside libgallium
+# still carries the distribution name libgallium-25.3.6.so. With automatic
+# provides on, rpm advertises
+# "libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit)", which lets a consumer
+# bind this private copy under a distribution SONAME. AutoProv is therefore
+# off, and the three providers this package needs are listed explicitly.
+#
+# The private libgallium must also provide its versioned form:
+# libgallium-sm750hdmifb-25.3.6.so(libgallium-25.3.6.so)(64bit). The backend
+# and the private EGL declare that name as a NEEDED entry, rpm turns it into an
+# automatic requirement, and without the explicit provide the package's own
+# dependency is unsatisfiable; rpm -i --test refused the automatic-only build
+# (2026-12-03, T7 repair 3). The automatic requires (libgbm.so.1, libdrm.so.2,
 # the X11 libraries) stay as recorded.
+AutoProv:       no
+Provides:       libgallium-sm750hdmifb-25.3.6.so()(64bit)
+Provides:       libgallium-sm750hdmifb-25.3.6.so(libgallium-25.3.6.so)(64bit)
+Provides:       libEGL_sm750hdmifb.so.0()(64bit)
 
 # D2: exact pins. The stack links the distribution libgbm, is loaded by the
 # stock libgbm, and coexists with the distribution EGL vendors; an unannounced
