@@ -8523,3 +8523,98 @@ signature and it is measured separately.
 - Files: AGENTS.md, docs/LOGBOOK.md,
   docs/evidence/mesa-gallium/26-rule-evidence.txt. Evidence:
   docs/evidence/mesa-gallium/26-rule-evidence.txt. Outcome: protocol adopted.
+
+## 2026-12-03T18:26Z - T8: release-4 module pair built and installed through the allowlisted helper (gem-devops subagent)
+
+- Action: built sm750hdmifb-0.6.20-4 and sm750hdmifb-tools-0.6.20-4 from the
+  cursor-quality commit f3c9366 with the rootless recipe of
+  docs/PACKAGING-RPM.md into the helper's fixed artifact root
+  /mega/tmp/sm750/t6/rpmbuild (SM750_RPM_WORK; the default /mega/tmp/sm750/t6
+  dangling-symlink failure is already documented). The four release-3
+  artifacts were moved to /mega/tmp/sm750/t6-rpms-archive/ first so the
+  helper's newest-by-version-then-mtime scan could not pick a stale release.
+  The mesa stack was not rebuilt: sm750hdmifb-mesa 25.3.6-2 is unchanged and
+  already installed.
+- Packaging: packaging/sm750hdmifb.spec already carried Version 0.6.20
+  Release 4 at f3c9366. packaging/sm750hdmifb-tools.spec was still Release 3
+  and was bumped to `Release: 4%{?dist}` with a 0.6.20-4 changelog entry,
+  because /usr/local/sbin/sm750-pkg:323-329 refuses a version/release
+  mismatch between the two halves of the pair. Precedent: the release-3 bump
+  touched both specs.
+- Artifacts (sha256, size): module RPM 170194
+  153f686ebcccf1c1eeb09939b10a9901e64f810ed1c88b96ca105286a8b0e757; tools
+  RPM 35682 ea647d49759edb3515bda8afda20bdb4ee4098fc9dd6dea07cd66d4f289c9aaf;
+  module SRPM 1004844
+  c255c08462c42416a87098975b6f67bd7b1f1882018c3c37263fa7fda9252bf7; tools
+  SRPM 956423 d780691055176dc7880a6a6c5edbbe662363a45e0f1ee04a5fd5803aaeb2df6f.
+- Install: `sudo -n /usr/local/sbin/sm750-pkg remove` then `install`, in that
+  order because DKMS caches by Version and a plain install over 0.6.20
+  reports "already built" (precedent docs/LOGBOOK.md:7028-7050). Both exit 0.
+  dkms built and installed 0.6.20 for 7.2.15-100, 7.3.3-100, 7.3.4-100 and
+  7.3.5-100. No reboot, no module unload/reload, no VT switch, no
+  plasmalogin restart, no seat action.
+- Verification: `make check` exit 0 before the build;
+  ./tests/check-hardware-cursor.sh exit 0 after the install ("Hardware cursor
+  plane checks passed (98 assertions, 18 planted controls)" - source-level, so
+  it passing while the release-3 module is loaded shows it does not depend on
+  the loaded module); ./tests/audit-release.sh exit 0. The four mesa paths,
+  the /usr/lib64/gbm listing and the /usr/lib64/dri listing are byte-identical
+  to the pre-install baseline, and rpm -V is clean for mesa-dri-drivers and
+  sm750hdmifb-mesa.
+- srcversion pair: loaded 4F8166E38F2224BBB9F3865 (the release-3 build, the
+  value recorded as on-disk in the 12:50Z release-3 entry) versus on-disk
+  4B9646D86016082C6C6886E (release 4, identical for all four kernels,
+  85220-byte .ko.xz for 7.3.5-100). The two still differ, which is the
+  required evidence that this boot is not running release 4. The effect of
+  f3c9366 requires a cold boot and cannot be claimed before it.
+- Correction note: the 20:56Z and 21:08Z entries above carry local MSK time
+  with a Z suffix; their commits are 9feadde at 21:11:40+03:00 (18:11:40Z) and
+  f3c9366 at 20:54:08+03:00 (17:54:08Z). This entry uses true UTC from
+  `date -u`, so it sorts before them in wall-clock terms; the two entries are
+  not corrected, only annotated here as required by the correction rule.
+- Files: packaging/sm750hdmifb-tools.spec, docs/LOGBOOK.md,
+  docs/evidence/mesa-gallium/27-release4-install.txt. Evidence:
+  docs/evidence/mesa-gallium/27-release4-install.txt. Outcome: release 4
+  installed for four kernels, loaded module still release 3, cold boot
+  required to activate it.
+
+## 2026-12-03T21:28Z - owner re-issued the epistemic protocol in full; AGENTS.md protocol section replaced with v2 (gem-documentation-writer subagent)
+
+- Action: the owner supplied a longer epistemic protocol that supersedes the
+  version committed in 9feaddef3e13c0bc81cce743bfe562d61431756a. The whole
+  "## Epistemic protocol" section was replaced by "## Epistemic Protocol for an
+  LLM Agent" at AGENTS.md:139-283, with sub-headings "### 0. Acceptance,
+  Persistence, and Reading" through "### 8. Self-Check Before Responding or
+  Acting". The Rules pointer bullet (AGENTS.md:56-59) is kept and now names
+  section 0 acceptance and the section title.
+
+- Content added over the superseded version: section 0 acceptance, persistence
+  and reading; the [EXTRACTED] category and a [FACT] wording that separates
+  identified source from truth; the anti-protocol-theater rule; a mandatory
+  [EXTRACTED] list before any [INFERENCE] or [ACTION] on provided materials; a
+  pre-mortem simulation for irreversible or high-risk actions; a structured
+  calibration procedure for confidence plus recalibration on context change; an
+  operational contradiction trigger in section 7; and a nine-item self-check.
+
+- Typography: ASCII only, em dashes converted to " - ", en dash to "-",
+  typographic quotes to plain. No arrows and no bullets other than "-".
+
+- Checks: `LC_ALL=C grep -nP '[^\x00-\x7F]' AGENTS.md` printed nothing and
+  exited 1; `sha256sum AGENTS.md` is
+  05a8c78921a1c7779920c516075dbbffcac851c0a9f67a54ce4fd78f662cf8a8;
+  `make check` exit 0; `./tests/check-whitespace.sh` exit 0;
+  `./tests/audit-release.sh` exit 0. No check was weakened.
+
+- Supersedes: the 2026-12-03T20:56Z entry "owner made evidence discipline a
+  standing rule; recorded in AGENTS.md Rules" and the 2026-12-03T21:08Z entry
+  "owner replaced the evidence-discipline bullet with the full epistemic
+  protocol; recorded in AGENTS.md". Both recorded an earlier, shorter form of
+  the rule; this entry records the full v2 text that is now in the tree.
+
+- Process rule, no code effect: no driver source, test or packaging file
+  changed. `packaging/sm750hdmifb-tools.spec` belongs to the concurrent
+  release-4 install task and was left uncommitted.
+
+- Files: AGENTS.md, docs/LOGBOOK.md, docs/evidence/mesa-gallium/28-rule-v2.txt.
+  Evidence: docs/evidence/mesa-gallium/28-rule-v2.txt. Outcome: protocol v2
+  adopted.

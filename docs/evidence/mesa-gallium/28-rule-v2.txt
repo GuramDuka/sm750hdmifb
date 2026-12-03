@@ -1,0 +1,65 @@
+Rule change evidence - epistemic protocol v2
+Date: 2026-12-03 (UTC entry 21:28Z)
+Actor: gem-documentation-writer subagent, on owner instruction
+
+[FACT] The owner re-issued the epistemic protocol in full, as a longer text
+superseding the version recorded at AGENTS.md:137-203 in commit
+9feaddef3e13c0bc81cce743bfe562d61431756a ("AGENTS: evidence discipline as a
+standing rule"). Source: the owner's task message to this subagent, which
+carried the new text between BEGIN/END markers.
+
+What changed against the superseded version:
+
+- New section 0, Acceptance, Persistence, and Reading: explicit acceptance
+  statement, persistence for the context, reading before substantive work, and
+  no action before acceptance and reading are complete.
+- New claim category [EXTRACTED]; [FACT] reworded so the marker means a source
+  is identified, not that the claim is true; [HYPOTHESIS] clarified as
+  falsifiability, not low probability.
+- New anti-protocol-theater rule: markers must be backed by actual evidence,
+  extraction, reasoning or testability, otherwise the claim is [UNKNOWN].
+- Section 3, Evidence Lock, now requires a mandatory [EXTRACTED] list before any
+  [INFERENCE] or [ACTION] that relies on provided materials.
+- Section 4 adds a pre-mortem simulation for irreversible or high-risk actions.
+- Section 5 adds a structured calibration procedure (evidence and missing data
+  first, confidence second) and recalibration on context change.
+- Section 7 adds an operational trigger: flag a contradiction with an
+  established [FACT] or [INFERENCE] even when critique was not requested.
+- Section 8 self-check grows from five items to nine, adding protocol
+  acceptance, pre-mortem, protocol theater and recalibration.
+
+Placement and typography:
+
+- Section replaced wholesale: the heading is now
+  "## Epistemic Protocol for an LLM Agent" at AGENTS.md:139, and the section runs
+  to AGENTS.md:283 (end of file). Sub-headings "### 0." to "### 8.".
+- The pointer bullet in the Rules section (AGENTS.md:56-59) is kept and now
+  names section 0 acceptance and the section title.
+- ASCII only: em dash converted to " - ", en dash to "-", typographic quotes to
+  plain quotes. No arrows, no bullets other than "-".
+
+Checks run in this session:
+
+  sha256sum AGENTS.md
+  05a8c78921a1c7779920c516075dbbffcac851c0a9f67a54ce4fd78f662cf8a8  AGENTS.md
+
+  LC_ALL=C grep -nP '[^\x00-\x7F]' AGENTS.md
+  (no output, exit 1 - no non-ASCII byte in AGENTS.md)
+
+  git diff --numstat AGENTS.md
+  125  45  AGENTS.md
+
+  make check
+  exit 0 (tests/check-vblank, tests/test-bbdither-rgb565 and the shell checks
+  pass; tail: "sm750-smi checks passed (27 fields, 16 fixtures, 9 planted
+  controls)")
+
+  ./tests/check-whitespace.sh
+  exit 0 ("Whitespace checks passed: 20 pinned file(s), working tree clean")
+
+  ./tests/audit-release.sh
+  exit 0 ("Release audit passed: dist/RELEASE-AUDIT.txt")
+
+Scope: documentation only. No driver source, test or packaging file changed by
+this task. packaging/sm750hdmifb-tools.spec belongs to the concurrent release-4
+install task and was not touched.
