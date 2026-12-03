@@ -8244,3 +8244,60 @@ owner; committed and pushed to origin main.
 - Files: `packaging/sm750hdmifb-tools.spec`,
   `docs/evidence/mesa-gallium/22-cursor-fb-floor.txt`, `docs/LOGBOOK.md`.
   Commit and push follow in this session.
+
+## 2026-12-03T12:50Z - T8: release-3 module pair built and installed through the allowlisted helper (gem-devops subagent)
+
+Follows the 2026-12-03T11:15Z entry "Correction and completion to the
+11:09Z T8-FIX-MINFB entry: the tools package release moves to 3 with the
+module"; that entry named the packaging change, this one carries it to disk.
+
+- Preconditions: `git status --short` empty, HEAD
+  c4851b8029cc12b2919a9b233903efbb53da07f0. The helper's artifact root is
+  fixed at /mega/tmp/sm750/t6/rpmbuild/RPMS and the sudo allowlist grants no
+  setenv, so that tree is the only install path. It was a dangling symlink
+  to the unmounted SSD tree
+  /mnt/Samsung_SSD_980_PRO_2TB_S69ENX0T719254X/tmp/sm750/t6-tree; it was
+  replaced with a real directory under the scratch area. No tracked file
+  was affected.
+
+- Build (rootless, per docs/PACKAGING-RPM.md): source-excludes.sh plus
+  sm750_dev_only_pathspecs, `git ls-files -z` into tar with
+  `--transform='s|^|sm750hdmifb-0.6.20/|'`; tarball
+  sm750hdmifb-0.6.20-source.tar.gz, 925018 bytes, 198 members;
+  `rpmbuild -ba` for packaging/sm750hdmifb.spec and
+  packaging/sm750hdmifb-tools.spec, both exit 0 (logs under
+  /mega/tmp/sm750/t8-install/).
+
+- Artifacts: sm750hdmifb-0.6.20-3.fc43.noarch.rpm 167722 B sha256
+  c5737f356ed9290edbcb90d8989a85a1ae2b3c810ca658d33dca036861efdabe;
+  sm750hdmifb-tools-0.6.20-3.fc43.x86_64.rpm 35362 B sha256
+  2dd1e127622f96ec6dc5b9c93fbf4a7b9c5506953b0d413c8f7847463399da60.
+  The module RPM payload carries src/sm750_drm.c:5715-5716
+  `min_width = 1` / `min_height = 1`; the tools RPM payload is
+  /usr/bin/sm750-smi.
+
+- Install: `sudo -n /usr/local/sbin/sm750-pkg remove` then `... install`,
+  both exit 0. Remove was required because DKMS caches by Version, not
+  Release. Install rebuilt and signed the module for 7.2.15, 7.3.3, 7.3.4
+  and 7.3.5; the helper reported "sm750hdmifb and sm750hdmifb-tools
+  0.6.20-3.fc43 installed, loaded module reports 0.6.20".
+
+- Post state: rpm -q gives sm750hdmifb-0.6.20-3.fc43.noarch,
+  sm750hdmifb-tools-0.6.20-3.fc43.x86_64 and the unchanged
+  sm750hdmifb-mesa-25.3.6-2.fc43.x86_64; dkms status shows sm750hdmifb
+  0.6.20 installed for all four kernels. The loaded module is still the
+  previous build: srcversion 680909EDCC6A073D95A22FF, refcnt 252, while
+  /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz is the new
+  build (84236 B, srcversion 4F8166E38F2224BBB9F3865). No reload, no
+  reboot, no VT or plasmalogin action; the owner's next cold boot loads
+  release 3.
+
+- Discrepancy recorded, not adjusted: the task text expected the module RPM
+  to carry the four mesa paths. It does not; those paths belong to the
+  separate installed sm750hdmifb-mesa-25.3.6-2.fc43 package, and the module
+  RPM is the noarch DKMS source carrier.
+
+- Evidence: `docs/evidence/mesa-gallium/23-release3-install.txt` (build
+  commands, digests, payload lists, helper output, post-install state,
+  loaded-versus-disk distinction). Files: that evidence file and this
+  entry. Commit and push follow in this session.

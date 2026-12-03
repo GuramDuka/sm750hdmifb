@@ -1,0 +1,225 @@
+Release-3 module and tools: build, artifact audit and helper install
+====================================================================
+Task        : plan 20261202-sm750-mesa-gallium, T8-INSTALL-RELEASE3
+Actor       : gem-devops (subagent)
+UTC         : 2026-12-03T12:50Z
+Repo HEAD   : c4851b8029cc12b2919a9b233903efbb53da07f0
+              ("T8: tool release 3, evidence and logbook for the framebuffer
+              floor fix"; parent 02a0d42 lowered the DRM framebuffer floor)
+Host        : Fedora 43, running kernel 7.3.5-100.fc43.x86_64, rpmbuild 6.0.2
+Purpose     : produce sm750hdmifb-0.6.20-3 and sm750hdmifb-tools-0.6.20-3
+              from this HEAD and install them through the allowlisted helper
+              /usr/local/sbin/sm750-pkg, so the owner can cold-boot into the
+              module that lowers the DRM framebuffer floor to 1x1.
+
+1. Preconditions
+---------------
+- `git status --short` was empty; the build ran from a clean HEAD c4851b8.
+- packaging/sm750hdmifb.spec and packaging/sm750hdmifb-tools.spec are both
+  Version 0.6.20 Release 3%{?dist}; packaging/sm750hdmifb-mesa.spec stays
+  Version 25.3.6 Release 2.
+- The helper has a fixed artifact root, ROOT=${SM750_PKG_ROOT:-
+  /mega/tmp/sm750/t6/rpmbuild/RPMS}, and the sudo allowlist grants no
+  setenv, so the pair must be built into that exact tree.
+  /mega/tmp/sm750/t6 was a dangling symlink to the unmounted SSD tree
+  /mnt/Samsung_SSD_980_PRO_2TB_S69ENX0T719254X/tmp/sm750/t6-tree. It was
+  replaced by a real directory under /mega/tmp/sm750 (scratch area, 3.8T
+  free). No repository file was touched by this.
+
+2. Build commands (rootless, exactly docs/PACKAGING-RPM.md)
+-----------------------------------------------------------
+work=/mega/tmp/sm750/t8-install
+topdir=/mega/tmp/sm750/t6/rpmbuild
+mkdir -p "$topdir"/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
+cd /home/coder/sm750hdmifb
+. ./packaging/source-excludes.sh
+mapfile -t skip < <(sm750_dev_only_pathspecs)
+git ls-files -z -- . "${skip[@]}" > "$work/tracked.list"
+tar -C . -czf "$topdir/SOURCES/sm750hdmifb-0.6.20-source.tar.gz" \
+    --transform='s|^|sm750hdmifb-0.6.20/|' --null -T "$work/tracked.list"
+LC_ALL=C LANG=C rpmbuild -ba --define "_topdir $topdir" \
+    packaging/sm750hdmifb.spec        > "$work/module-build.log" 2>&1  # exit 0
+LC_ALL=C LANG=C rpmbuild -ba --define "_topdir $topdir" \
+    packaging/sm750hdmifb-tools.spec  > "$work/tools-build.log"  2>&1  # exit 0
+
+Tarball: sm750hdmifb-0.6.20-source.tar.gz, 925018 bytes, 198 members.
+Full logs: /mega/tmp/sm750/t8-install/module-build.log,
+           /mega/tmp/sm750/t8-install/tools-build.log
+
+3. Artifacts (sha256, size, NEVRA)
+----------------------------------
+/mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-3.fc43.noarch.rpm   167722  c5737f356ed9290edbcb90d8989a85a1ae2b3c810ca658d33dca036861efdabe
+/mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.20-3.fc43.x86_64.rpm    35362  2dd1e127622f96ec6dc5b9c93fbf4a7b9c5506953b0d413c8f7847463399da60
+/mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-0.6.20-3.fc43.src.rpm        991107  61eef3550947172176b45acd53458d449737dd9d876c943935f04f89a8e83df3
+/mega/tmp/sm750/t6/rpmbuild/SRPMS/sm750hdmifb-tools-0.6.20-3.fc43.src.rpm   944524  dabd98db62468003930c1da7b553a065bb1927b40ed852599f13780840a07600
+NEVRA: sm750hdmifb 0.6.20-3.fc43 noarch
+       sm750hdmifb-tools 0.6.20-3.fc43 x86_64
+
+4. Module RPM payload (rpm -qpl, 41 lines: 4 dirs + 37 files)
+--------------------------------------------------------------
+/etc/modprobe.d/sm750hdmidrm.conf
+/etc/modules-load.d/sm750hdmidrm.conf
+/usr/lib/sm750hdmifb
+/usr/lib/sm750hdmifb/write-xorg-config
+/usr/share/X11/xorg.conf.d/20-sm750hdmidrm.conf
+/usr/share/doc/sm750hdmifb
+/usr/share/doc/sm750hdmifb/LICENSE
+/usr/share/doc/sm750hdmifb/README.md
+/usr/share/doc/sm750hdmifb/RELEASE-NOTES.md
+/usr/share/doc/sm750hdmifb/TESTING.md
+/usr/share/doc/sm750hdmifb/copyright
+/usr/src/sm750hdmifb-0.6.20
+/usr/src/sm750hdmifb-0.6.20/LICENSE
+/usr/src/sm750hdmifb-0.6.20/Makefile
+/usr/src/sm750hdmifb-0.6.20/README.md
+/usr/src/sm750hdmifb-0.6.20/dkms.conf
+/usr/src/sm750hdmifb-0.6.20/src
+/usr/src/sm750hdmifb-0.6.20/src/Kconfig
+/usr/src/sm750hdmifb-0.6.20/src/Makefile
+/usr/src/sm750hdmifb-0.6.20/src/ddk750.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_chip.c
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_chip.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_display.c
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_display.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_hwi2c.c
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_hwi2c.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_mode.c
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_mode.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_power.c
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_power.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_reg.h
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_swi2c.c
+/usr/src/sm750hdmifb-0.6.20/src/ddk750_swi2c.h
+/usr/src/sm750hdmifb-0.6.20/src/sii902x.c
+/usr/src/sm750hdmifb-0.6.20/src/sii902x.h
+/usr/src/sm750hdmifb-0.6.20/src/sm750_color.h
+/usr/src/sm750hdmifb-0.6.20/src/sm750_dither.c
+/usr/src/sm750hdmifb-0.6.20/src/sm750_dither.h
+/usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c
+/usr/src/sm750hdmifb-0.6.20/src/sm750_drm_mode.c
+/usr/src/sm750hdmifb-0.6.20/src/sm750_drm_mode.h
+
+Payload source check, extracted from the RPM:
+  src/sm750_drm.c:5715  drm->mode_config.min_width = 1;
+  src/sm750_drm.c:5716  drm->mode_config.min_height = 1;
+so the packaged source carries the 1x1 floor of commit 02a0d42.
+
+5. Tools RPM payload (rpm -qpl)
+-------------------------------
+/usr/bin/sm750-smi
+
+6. Install through the allowlisted helper
+-----------------------------------------
+Sequence required because DKMS caches by Version, not Release: a plain
+install of 0.6.20-3 over an installed 0.6.20 reports "already built".
+Remove first, then install (precedent: docs/LOGBOOK.md release-2 and
+T5 arm B entries).
+
+  sudo -n /usr/local/sbin/sm750-pkg remove      # exit 0
+  sudo -n /usr/local/sbin/sm750-pkg install     # exit 0
+
+remove (full log /mega/tmp/sm750/t8-install/helper-remove.log):
+- dkms remove --all for 7.3.3, 7.3.4, 7.3.5 printed "Before uninstall,
+  this module version was ACTIVE on this kernel", deleted
+  /lib/modules/<k>/extra/sm750hdmidrm.ko.xz, "Restoring archived original
+  module", depmod done, and finally "Deleting module
+  sm750hdmifb/0.6.20 completely from the DKMS tree."
+- dnf removed sm750hdmifb and sm750hdmifb-tools.
+
+install (full log /mega/tmp/sm750/t8-install/helper-install.log):
+pair: sm750hdmifb 0.6.20-3.fc43 /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-3.fc43.noarch.rpm
+pair: sm750hdmifb-tools 0.6.20-3.fc43 /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.20-3.fc43.x86_64.rpm
+running: dnf install -y --setopt=gpgcheck=True /mega/tmp/sm750/t6/rpmbuild/RPMS/noarch/sm750hdmifb-0.6.20-3.fc43.noarch.rpm /mega/tmp/sm750/t6/rpmbuild/RPMS/x86_64/sm750hdmifb-tools-0.6.20-3.fc43.x86_64.rpm
+...
+  30:>>> Building module(s)...... done.                                              
+  33:>>> Installing /lib/modules/7.2.15-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz     
+  40:>>> Building module(s).... done.                                                
+  43:>>> Installing /lib/modules/7.3.3-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz      
+  50:>>> Building module(s).... done.                                                
+  53:>>> Installing /lib/modules/7.3.4-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz      
+  60:>>> Building module(s).... done.                                                
+  63:>>> Installing /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz      
+  67:Warning: skipped OpenPGP checks for 2 packages from repository: @commandline
+  87:sm750-pkg: sm750hdmifb and sm750hdmifb-tools 0.6.20-3.fc43 installed, loaded module reports 0.6.20
+
+The helper itself is the pin check: it scanned the newest sm750hdmifb and
+sm750hdmifb-tools RPMs under its fixed RPMS root, required matching version
+and release, ran its file-safety checks, installed both in one dnf
+transaction with gpgcheck=True, and compared the loaded module version
+(0.6.20) with the pair version (0.6.20).
+
+7. Post-install state (no reload, no VT/plasmalogin action)
+-----------------------------------------------------------
+=== rpm -q ===
+sm750hdmifb-0.6.20-3.fc43.noarch
+sm750hdmifb-tools-0.6.20-3.fc43.x86_64
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+=== dkms status ===
+bcachefs/1.39.7, 7.3.5-100.fc43.x86_64, x86_64: installed
+nvidia/580.196.07, 7.3.4-100.fc43.x86_64, x86_64: installed
+nvidia/580.196.07, 7.3.5-100.fc43.x86_64, x86_64: installed
+sm750hdmifb/0.6.20, 7.2.15-100.fc43.x86_64, x86_64: installed (Original modules exist)
+sm750hdmifb/0.6.20, 7.3.3-100.fc43.x86_64, x86_64: installed (Original modules exist)
+sm750hdmifb/0.6.20, 7.3.4-100.fc43.x86_64, x86_64: installed (Original modules exist)
+sm750hdmifb/0.6.20, 7.3.5-100.fc43.x86_64, x86_64: installed (Original modules exist)
+=== loaded module ===
+0.6.20
+680909EDCC6A073D95A22FF
+252
+=== on-disk modinfo (7.3.5-100) ===
+0.6.20
+4F8166E38F2224BBB9F3865
+/lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+=== extra dir ===
+total 101064 (ls locale output normalized to ASCII)
+-rw-r--r-- 1 root root 15028892 2026-12-02 20:52 bcachefs.ko.xz
+-rw-r--r-- 1 root root    57056 2026-11-27 15:28 nvidia-drm.ko.xz
+-rw-r--r-- 1 root root 86801288 2026-11-27 15:28 nvidia.ko.xz
+-rw-r--r-- 1 root root   736420 2026-11-27 15:28 nvidia-modeset.ko.xz
+-rw-r--r-- 1 root root     1940 2026-11-27 15:28 nvidia-peermem.ko.xz
+-rw-r--r-- 1 root root   767560 2026-11-27 15:28 nvidia-uvm.ko.xz
+-rw-r--r-- 1 root root    84236 2026-12-03 15:46 sm750hdmidrm.ko.xz
+=== dkms build tree ===
+total 84 (ls locale output normalized to ASCII)
+-rw-r--r-- 1 root root 84236 2026-12-03 15:46 sm750hdmidrm.ko.xz
+=== sha256 installed .ko.xz all kernels ===
+b3432d85ea359b43833f9ddfa3e1df65c0c35d7bb947d62b3afdfca9a39984ef  /lib/modules/7.2.15-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+c7dede607715f7ffc1cb126cf6baf50d96d9b0ab42cac2deae569fdbae6ae522  /lib/modules/7.3.3-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+b9552d877cf0093b4034bf42b2955dc2f54bd95a25ef6763c5ec636c3a7fa0d0  /lib/modules/7.3.4-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+9b93ee2c073ced2ba4930c49acaafa8e18c77e527479a26552d5b4b3df47fa39  /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+=== installed source floor ===
+5715:	drm->mode_config.min_width = 1;
+5716:	drm->mode_config.min_height = 1;
+=== dkms built .ko ===
+sha256sum: /var/lib/dkms/sm750hdmifb/0.6.20/7.3.5-100.fc43.x86_64/x86_64/module/sm750hdmidrm.ko: No such file or directory
+
+8. Loaded module versus on-disk module
+--------------------------------------
+- Loaded: /sys/module/sm750hdmidrm/version = 0.6.20, srcversion
+  680909EDCC6A073D95A22FF, refcnt 252. This is still the previous build
+  from package sm750hdmifb-0.6.20-2, which is the image this boot loaded;
+  the running kernel cannot pick up the new .ko without a reboot.
+- On disk: /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz,
+  84236 bytes, built by the %posttrans dkms pass at 15:46 local,
+  version 0.6.20 and srcversion 4F8166E38F2224BBB9F3865. The differing
+  srcversion is the evidence that this file is a different, newer build
+  even though the version string is identical.
+- dkms 3.4.4 keeps only the compressed module at
+  /var/lib/dkms/sm750hdmifb/0.6.20/7.3.5-100.fc43.x86_64/x86_64/module/
+  sm750hdmidrm.ko.xz; an uncompressed sm750hdmidrm.ko is not present in
+  that directory, so only the .ko.xz digest is recorded.
+
+EXPLICIT: the loaded module is still the previous build (release 2 source)
+until the owner reboots. The release-3 module is installed on disk for
+7.2.15, 7.3.3, 7.3.4 and 7.3.5 and will be loaded by the next boot. No
+reboot, module unload/reload, VT switch, plasmalogin restart or seat
+action was performed by this task.
+
+9. Discrepancy with the delegation text
+---------------------------------------
+The task text expected the module RPM to carry "the four mesa paths plus
+the kernel module payload". The specs do not do that: sm750hdmifb-0.6.20-3
+is the noarch DKMS source carrier (grep of its qpl for gbm/glvnd/mesa
+returns nothing) and the four mesa paths belong to the separate installed
+package sm750hdmifb-mesa-25.3.6-2.fc43. The tools RPM payload is the single
+binary /usr/bin/sm750-smi. Both facts are recorded as found, not adjusted.
