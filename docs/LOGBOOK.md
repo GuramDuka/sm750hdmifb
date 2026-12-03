@@ -8112,3 +8112,86 @@ owner; committed and pushed to origin main.
 - Outcome: the whitespace gate is green without touching the transcript, and the
   pinned count may only shrink from here. `make check` is green again after
   fceb411's AC4 FAIL note.
+
+## 2026-12-03T11:09Z - T8-FIX-MINFB: framebuffer floor lowered to 1x1, display floor moved into sm750_mode_valid (gem-implementer subagent)
+
+- Actor: gem-implementer subagent (uid 1005), no root, no install, no module
+  reload, no VT/seat/logind/plasmalogin action, no KWin change; plan
+  20261202-sm750-mesa-gallium, task T8-FIX-MINFB. Base main
+  4a50f5b92bf980288eac381008dda40b836370ba, HEAD verified before starting.
+
+- Cause, previously proven and not re-investigated: the DRM core rejects
+  addfb2 for 319x200, 320x199, 320x64, 64x64 and 16x16 with -22 EINVAL because
+  `drm->mode_config.min_width = 320` and `min_height = 200` were set at
+  `src/sm750_drm.c:5708-5709` at the base commit; 320x200 and larger succeed.
+  KWin therefore cannot create its cursor-plane buffer, PANEL_HWC_ADDRESS stays
+  0x00000000 (`docs/evidence/mesa-gallium/21-t8-pointer-step.txt:431`) and
+  cursor_us is 0 on all 236 staging-bench lines (:472).
+
+- Action, source: `src/sm750_drm.c:5707-5716` now sets
+  `drm->mode_config.min_width = 1;` (:5715) and `min_height = 1;` (:5716) with
+  a five-line comment giving the reason (cursor-plane buffers are
+  cursor-sized; the compositor allocates every layer buffer at its targetRect
+  size; the display-mode floor stays in sm750_mode_valid). 1, not 64, because
+  theme cursors are 24, 32 and 48 px as well as 64.
+
+- Action, source: `src/sm750_drm.c:1620-1621`, first statement after
+  `int ret;` in `sm750_mode_valid` (definition :1609, prototype :795), adds
+  `if (mode->hdisplay < 320 || mode->vdisplay < 200)` followed by
+  `return MODE_BAD;`, so lowering the framebuffer floor cannot admit a tiny
+  mode through the mode-config minimums. No other behaviour changed.
+
+- Action, coverage: extended `tests/check-hardware-cursor.sh` (the existing
+  src/sm750_drm.c cursor-invariant asserter with a planted-control harness,
+  run by make check without a module or device; check-drm-module.sh was not
+  used because it drives no second test and needs a built module and a
+  read-write DRM node). New `check_framebuffer_floor()` at :177, called at
+  :234, requires the exact 1x1 assignments, rejects any restored 320/200
+  assignment, and checks the mode_valid guard text plus its boundary
+  evaluation: 319x200 and 320x199 reject, 320x200 and 1920x1080 accept. Two
+  new planted controls (:285-327) mutate a copy to 320 and replace the guard
+  with `false`; both must be rejected. The `body_of` helper now excludes
+  prototype lines ending in `;` so the :795 prototype no longer shadows the
+  definition. Result: `Hardware cursor plane checks passed (57 assertions, 5
+  planted controls)`. No existing assertion was removed or relaxed.
+
+- Action, negative controls outside the tree: mutated copies under
+  `/mega/tmp/sm750/t8-fix-minfb/neg-floor` and `neg-guard` make the extended
+  check exit 1 with the floor-restored and guard-missing messages; log at
+  `/mega/tmp/sm750/t8-fix-minfb/negative-controls.log`. Nothing in place was
+  mutated.
+
+- Action, probe deliverable: `tools/sm750-cursor-probe.py` (mode 755),
+  recovered from `/mega/tmp/sm750/t8-cursor-drv/probe3.py` on 2026-12-03 with
+  a purpose/usage/needs/provenance header, no root, card path argument,
+  ARGB8888 64x64 and 320x200 addfb2 checks, exit 1 when 64x64 is rejected. On
+  the current un-rebuilt module it prints `64x64: ... addfb2 ret=-22 errno=22
+  fb=0`, `320x200: ... addfb2 ret=0 errno=0 fb=47`, exit 1.
+
+- Action, packaging: `packaging/sm750hdmifb.spec:27` Release 2 -> 3 (Version
+  stays 0.6.20) and a new top changelog entry at :362, because
+  `sm750-pkg install` is a no-op when Version and Release are unchanged. DKMS
+  keys its cache on the version string, so if install reports "already built"
+  the rebuild path is `sm750-pkg remove` then `install` (docs/LOGBOOK.md:7040).
+
+- Evidence: `docs/evidence/mesa-gallium/22-cursor-fb-floor.txt`, with the
+  before state (package 0.6.20-2, PANEL_HWC_ADDRESS 0x00000000, cursor_us 0),
+  the base `src/sm750_drm.c:5708-5709` and the after `:5715-5716` and
+  `:1620-1621`, the test and negative-control output, the probe output, and
+  the make check tail.
+
+- Checks: `make check` exit 0 (18 recipe commands; log
+  `/mega/tmp/sm750/t8-fix-minfb/make-check.log`), `./tests/check-whitespace.sh`
+  exit 0 (`Whitespace checks passed: 19 pinned file(s), working tree clean`),
+  `./tests/audit-release.sh` exit 0 (`Release audit passed`).
+
+- Hardware-cursor acceptance is still unproven: the running module is
+  0.6.20-2 and still rejects a 64x64 framebuffer, so PANEL_HWC_ADDRESS remains
+  0x00000000. Acceptance requires the owner to install the rebuilt module
+  (root), release the card and reload it, then run a 20 s sweep and observe
+  PANEL_HWC_ADDRESS nonzero with cursor_us > 0. That is the next task.
+
+- Files: `src/sm750_drm.c`, `tests/check-hardware-cursor.sh`,
+  `tools/sm750-cursor-probe.py`, `packaging/sm750hdmifb.spec`,
+  `docs/evidence/mesa-gallium/22-cursor-fb-floor.txt`, `docs/LOGBOOK.md`.
+  Commit and push follow in this session.

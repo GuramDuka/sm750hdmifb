@@ -1,0 +1,180 @@
+T8-FIX-MINFB: lower the DRM framebuffer floor so the cursor plane can exist
+============================================================================
+
+Plan: docs/plan/20261202-sm750-mesa-gallium/plan.yaml, task T8-FIX-MINFB.
+Evidence path: docs/evidence/mesa-gallium/22-cursor-fb-floor.txt
+Measurement time: 2026-12-03 (register and probe state below is the module
+loaded during this session, package 0.6.20-2).
+Actor: gem-implementer subagent. Read-only for system state: no root, no
+module reload, no plasmalogin/VT/seat/logind action, no KWin change. Scratch
+under /mega/tmp/sm750/t8-fix-minfb/ and /mega/tmp/sm750/t8-cursor-drv/.
+
+1. Purpose
+----------
+The hardware cursor is never programmed because KWin cannot create the
+cursor-plane buffer: drmModeAddFB2 for a cursor-sized framebuffer returns
+-EINVAL from the DRM core before the driver's own plane check is reached.
+docs/evidence/mesa-gallium/21-t8-pointer-step.txt:431 records
+PANEL_HWC_ADDRESS 0x00000000 and :472 records cursor_us=0 on all 236 lines,
+so sm750_cursor_atomic_update never runs. This file records the source cause,
+the fix, and the checks that keep it fixed. It does not claim a working
+hardware cursor: that requires the rebuilt module, which is the owner's root
+step and the next task.
+
+2. Before state
+---------------
+- Package: sm750hdmifb-0.6.20-2 (packaging/sm750hdmifb.spec:26-27 at base).
+- Loaded module: sm750hdmidrm version 0.6.20 (docs/evidence/mesa-gallium/
+  21-t8-pointer-step.txt:36).
+- Hardware cursor: PANEL_HWC_ADDRESS 0x00000000 (21-t8-pointer-step.txt:431),
+  cursor_us=0 on every staging-bench line (:146-155, summarised at :472), and
+  hardware_cursor absent from the debug output (:96).
+- addfb2 probe, run against the loaded 0.6.20-2 module on this host, current
+  binary of the wrapper that becomes tools/sm750-cursor-probe.py:
+
+  /dev/dri/card0: 64x64 ARGB8888 framebuffer rejected; the framebuffer floor still blocks the cursor plane
+  /dev/dri/card0 64x64: dumb ret=0 errno=0 handle=1 pitch=256 size=16384 | addfb2 ret=-22 errno=22 fb=0
+  /dev/dri/card0 320x200: dumb ret=0 errno=0 handle=1 pitch=1280 size=258048 | addfb2 ret=0 errno=0 fb=47
+  exit=1
+
+  The dumb buffer succeeds at 64x64 (pitch 256, size 16384), so the failure is
+  not allocation: it is the framebuffer-size validation. 320x200 is accepted,
+  which matches the audit: 319x200, 320x199, 320x64, 64x64 and 16x16 all
+  return -22; 320x200 and larger succeed.
+
+3. Cause at the base commit
+---------------------------
+src/sm750_drm.c:5708-5709 (base 4a50f5b92bf980288eac381008dda40b836370ba):
+
+  drm->mode_config.min_width = 320;
+  drm->mode_config.min_height = 200;
+
+drm_atomic_add_affected_planes and the addfb2 path validate a framebuffer
+against mode_config.min_width/min_height, so every cursor-sized buffer is
+rejected with EINVAL even though the cursor plane accepts a source rectangle
+up to 64x64 (src/sm750_drm.c:3526-3557) and the encoder resamples any width
+into its 64-wide buffer (:3365-3399, :3598-3639). The plane itself is
+correctly declared: DRM_PLANE_TYPE_CURSOR "sm750-cursor" (:5737-5742),
+ARGB8888 only (:5697), PREMULTI blend (:5765), DRM_CAP_CURSOR_WIDTH/HEIGHT
+64/64 (:5770-5771). Only PANEL_HWC_ADDRESS is missing, and only
+sm750_cursor_atomic_update writes it (:3663-3667).
+
+4. Change
+---------
+4.1 Framebuffer floor, src/sm750_drm.c:5707-5716 (after):
+
+  drm->mode_config.fb_modifiers_not_supported = 1;
+  /*
+   * Cursor-plane buffers are cursor-sized and the compositor allocates
+   * every layer buffer at its targetRect size, so the framebuffer floor is
+   * 1; the display-mode floor stays in sm750_mode_valid.
+   */
+  drm->mode_config.min_width = 1;
+  drm->mode_config.min_height = 1;
+
+1, not 64, because theme cursors are 24, 32 and 48 px as well as 64; the
+plane's own source check still bounds what can be scanned out.
+
+4.2 Display-mode floor, src/sm750_drm.c:1620-1621 inside sm750_mode_valid
+(definition at :1609, prototype at :795). First statement after `int ret;`:
+
+  if (mode->hdisplay < 320 || mode->vdisplay < 200)
+          return MODE_BAD;
+
+This keeps the 320x200 display minimum that the framebuffer floor no longer
+enforces, so lowering the fb floor cannot admit a tiny display mode through
+the mode-config minimums. No other behaviour in the function changed.
+
+5. Regression coverage
+----------------------
+Extended the existing asserter for src/sm750_drm.c cursor invariants rather
+than check-drm-module.sh: tests/check-hardware-cursor.sh already parses the
+source and runs planted controls without a module or device, and make check
+runs it (make check recipe, hardware-cursor line). tests/check-drm-module.sh
+does not drive a second test and its full run needs a built module and a
+read-write DRM device.
+
+- tests/check-hardware-cursor.sh:177 `check_framebuffer_floor()`:
+  (a) requires the exact strings `drm->mode_config.min_width = 1;` and
+      `drm->mode_config.min_height = 1;`;
+  (b) rejects any `drm->mode_config.min_(width|height) = (320|200);`;
+  (c) extracts the sm750_mode_valid body (the prototype at :795 is excluded by
+      requiring the signature line not to end in `;`), requires the guard
+      `if (mode->hdisplay < 320 || mode->vdisplay < 200)` followed by
+      `return MODE_BAD;`, and evaluates the boundary cases: 319x200 and
+      320x199 must be rejected, 320x200 and 1920x1080 must be accepted.
+- Callsite tests/check-hardware-cursor.sh:234.
+- Planted controls 4 and 5, tests/check-hardware-cursor.sh:285-327:
+  control 4 copies src/sm750_drm.c, restores min_width = 320, and requires
+  check_framebuffer_floor to fail; control 5 copies it, replaces the guard
+  condition with `false`, and requires check_framebuffer_floor to fail.
+  These are the negative controls that fail if 320/200 comes back.
+- Result under make check:
+
+  Hardware cursor plane checks passed (57 assertions, 5 planted controls)
+
+- Mutated-copy proof outside the tree (nothing in place was changed), log at
+  /mega/tmp/sm750/t8-fix-minfb/negative-controls.log:
+
+  === mutated copy: floor ===
+  Missing framebuffer-floor requirement in /mega/tmp/sm750/t8-fix-minfb/neg-floor/src/sm750_drm.c: drm->mode_config.min_width = 1;
+  Framebuffer floor restored to 320/200 in /mega/tmp/sm750/t8-fix-minfb/neg-floor/src/sm750_drm.c
+  exit=1
+  === mutated copy: guard ===
+  sm750_mode_valid does not reject sub-320x200 modes in /mega/tmp/sm750/t8-fix-minfb/neg-guard/src/sm750_drm.c
+  sm750_mode_valid minimum guard does not return MODE_BAD in /mega/tmp/sm750/t8-fix-minfb/neg-guard/src/sm750_drm.c
+  sm750_mode_valid minimum guard does not reject 319x200/320x199 and accept 320x200/1920x1080 in /mega/tmp/sm750/t8-fix-minfb/neg-guard/src/sm750_drm.c
+  exit=1
+
+No existing assertion was removed, relaxed or skipped.
+
+6. Probe deliverable
+--------------------
+tools/sm750-cursor-probe.py (mode 755), recovered from
+/mega/tmp/sm750/t8-cursor-drv/probe3.py on 2026-12-03 for T8-FIX-MINFB.
+Usage: tools/sm750-cursor-probe.py [/dev/dri/card0]. No root; needs
+libdrm.so.2 and a read-write DRM node (video group). It creates a 64x64 and a
+320x200 ARGB8888 dumb buffer, calls drmModeAddFB2, prints rc, errno, handle,
+pitch, size and fb id for each, and exits 1 when 64x64 is rejected, so it is
+the pre/post check for this fix. Its output on the current, un-rebuilt module
+is the block in section 2: exit 1, 64x64 addfb2 ret=-22, 320x200 ret=0.
+After the owner installs 0.6.20-3 and the module is reloaded, the same
+command must exit 0 with both addfb2 calls returning 0.
+
+7. Release
+----------
+packaging/sm750hdmifb.spec:27 Release 2 -> 3 (Version stays 0.6.20) and a new
+top changelog entry at :362. `sm750-pkg install` is a no-op when the Version
+and Release pair is unchanged, so the release bump is what makes the new RPM
+replace the installed one. DKMS keys its cache on the DKMS version string
+(0.6.20), so logbook 2026-12-03 (docs/LOGBOOK.md:7040) shows a plain install
+can still report "already built"; in that case remove followed by install is
+the rebuild path.
+
+8. Checks run
+-------------
+- make check: exit 0, 18 recipe commands, 464-line log at
+  /mega/tmp/sm750/t8-fix-minfb/make-check.log. Tail:
+
+  planted control 'minus-one-is-malformed' rejected: active_crtc -1 reported as malformed (exit 3): 'crtc.index: n/a (malformed active_crtc attribute)'
+  planted control 'set-ignores-mode-bits' rejected: read-only parameter attempted, exit 1: 'sm750-smi: /mega/tmp/sm750/tmp/sm750-smi-gate.QfFQQz/plant6-fixture/sys/module/sm750hdmidrm/parameters/read_only_param: cannot write: Permission denied (EACCES)'
+  planted control 'access-instead-of-mode-bits' rejected: mode 0444/0422 classified by access(2), not by the mode bits
+  planted control 'set-skips-domain-check' rejected: color_gain_red=20 written past the 50..150 domain (exit 0)
+  planted control 'set-does-not-write' rejected: --set alpha_param=2 exited 0 and left ''
+  sm750-smi checks passed (27 fields, 16 fixtures, 9 planted controls)
+
+- tests/check-whitespace.sh: exit 0, "Whitespace checks passed: 19 pinned
+  file(s), working tree clean".
+- tests/audit-release.sh: exit 0, "Release audit passed:
+  /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt".
+  Combined log: /mega/tmp/sm750/t8-fix-minfb/release-checks.log.
+
+9. What is not proven
+---------------------
+The hardware cursor is still unproven. The running module is 0.6.20-2 and
+still rejects a 64x64 framebuffer, so KWin still cannot create the cursor
+plane buffer and PANEL_HWC_ADDRESS is still 0x00000000. Acceptance needs:
+the owner installs the rebuilt module (root), the card is released and the
+module reloaded, then a 20 s pointer sweep with sm750-mouse and a register
+read showing PANEL_HWC_ADDRESS nonzero and staging-bench cursor_us > 0.
+That is the next task.

@@ -1617,6 +1617,8 @@ sm750_mode_valid(const struct drm_display_mode *mode, u32 vram_size)
 	u64 size;
 	int ret;
 
+	if (mode->hdisplay < 320 || mode->vdisplay < 200)
+		return MODE_BAD;
 	if (mode->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN))
 		return MODE_NO_INTERLACE;
 	if (!edid_only && !sm750_mode_is_catalogued(mode))
@@ -5705,8 +5707,13 @@ static int sm750_modeset_init(struct sm750_drm_device *sdev)
 	drm->mode_config.funcs = sdev->shadow_scanout ?
 		&sm750_shadow_mode_config_funcs : &sm750_mode_config_funcs;
 	drm->mode_config.fb_modifiers_not_supported = 1;
-	drm->mode_config.min_width = 320;
-	drm->mode_config.min_height = 200;
+	/*
+	 * Cursor-plane buffers are cursor-sized and the compositor allocates
+	 * every layer buffer at its targetRect size, so the framebuffer floor is
+	 * 1; the display-mode floor stays in sm750_mode_valid.
+	 */
+	drm->mode_config.min_width = 1;
+	drm->mode_config.min_height = 1;
 	drm->mode_config.max_width = SM750_DRM_MAX_WIDTH;
 	drm->mode_config.max_height = SM750_DRM_MAX_HEIGHT;
 	drm->mode_config.preferred_depth = 24;

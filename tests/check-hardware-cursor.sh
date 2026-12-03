@@ -16,9 +16,11 @@ bad() {
 }
 
 # body_of FILE SIGNATURE: print the body of the function whose first line is
-# SIGNATURE, up to the closing brace in column 1.
+# SIGNATURE, up to the closing brace in column 1. A prototype line ends in a
+# semicolon and must not start the body: sm750_mode_valid has one above its
+# definition.
 body_of() {
-	awk -v sig="$2" 'index($0, sig) == 1 { in_fn = 1 }
+	awk -v sig="$2" 'index($0, sig) == 1 && $0 !~ /;[[:space:]]*$/ { in_fn = 1 }
 		in_fn { print }
 		in_fn && /^}/ { exit }' "$1"
 }
@@ -166,6 +168,71 @@ check_cursor_debug() {
 
 check_cursor_debug "$source_file" || exit 1
 
+# The framebuffer floor is 1: the compositor allocates each layer buffer at its
+# targetRect size and the cursor layer is 24..64 px, so a 320x200 floor makes
+# the cursor framebuffer AddFB2 fail with EINVAL and the cursor plane is never
+# enabled. The display minimum stays in sm750_mode_valid, which must reject a
+# sub-320x200 mode before the lowered framebuffer floor can admit it.
+# Returns nonzero and names the defect in $file.
+check_framebuffer_floor() {
+	local file=$1
+	local f=0 body guard hmin vmin after
+
+	probe_floor() {
+		if ! grep -F -- "$1" "$file" >/dev/null; then
+			echo "Missing framebuffer-floor requirement in $file: $1" >&2
+			f=1
+		fi
+		assertions=$((assertions + 1))
+	}
+
+	probe_floor 'drm->mode_config.min_width = 1;'
+	probe_floor 'drm->mode_config.min_height = 1;'
+	# The negative control: a restored 320/200 floor re-breaks the cursor fb.
+	if grep -E 'drm->mode_config\.min_(width|height) = (320|200);' "$file" >/dev/null; then
+		echo "Framebuffer floor restored to 320/200 in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+
+	body=$(body_of "$file" 'sm750_mode_valid(')
+	guard=$(printf '%s\n' "$body" |
+		grep -E 'if \(mode->hdisplay < [0-9]+ \|\| mode->vdisplay < [0-9]+\)')
+	hmin=$(printf '%s\n' "$guard" | sed -E 's/.*hdisplay < ([0-9]+).*/\1/')
+	vmin=$(printf '%s\n' "$guard" | sed -E 's/.*vdisplay < ([0-9]+).*/\1/')
+	if [ "$hmin" != 320 ] || [ "$vmin" != 200 ]; then
+		echo "sm750_mode_valid does not reject sub-320x200 modes in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+	after=$(printf '%s\n' "$body" |
+		awk '/if \(mode->hdisplay < [0-9]+ \|\| mode->vdisplay < [0-9]+\)/ {
+			if (getline > 0) print
+			exit
+		}')
+	if [ "$(printf '%s\n' "$after" | tr -d '[:space:]')" != 'returnMODE_BAD;' ]; then
+		echo "sm750_mode_valid minimum guard does not return MODE_BAD in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+	# Evaluate that guard for the boundary cases the cursor fbs must not open:
+	# 319x200 and 320x199 reject, 320x200 and 1920x1080 still accept.
+	awk -v hmin="$hmin" -v vmin="$vmin" 'BEGIN {
+		if (!((319 < hmin) || (200 < vmin))) exit 1
+		if (!((320 < hmin) || (199 < vmin))) exit 1
+		if ((320 < hmin) || (200 < vmin)) exit 1
+		if ((1920 < hmin) || (1080 < vmin)) exit 1
+	}' || {
+		echo "sm750_mode_valid minimum guard does not reject 319x200/320x199 and accept 320x200/1920x1080 in $file" >&2
+		f=1
+	}
+	assertions=$((assertions + 1))
+
+	return "$f"
+}
+
+check_framebuffer_floor "$source_file" || exit 1
+
 scratch=$(mktemp -d "${TMPDIR}/hwc-cursor.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 
@@ -216,6 +283,40 @@ PY
 controls=$((controls + 1))
 if ( check_cursor_debug "$scratch/format.c" ) >/dev/null 2>&1; then
 	echo "Planted control accepted: visible token removed" >&2
+	fail=1
+fi
+
+# Planted control 4: restore the 320 framebuffer floor that rejected the
+# cursor framebuffer with EINVAL.
+cp "$source_file" "$scratch/floor.c"
+sed -i 's/drm->mode_config.min_width = 1;/drm->mode_config.min_width = 320;/' \
+	"$scratch/floor.c"
+if ! grep -F 'drm->mode_config.min_width = 320;' "$scratch/floor.c" >/dev/null; then
+	echo "Planted control did not apply: framebuffer floor restored to 320" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_framebuffer_floor "$scratch/floor.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: framebuffer floor restored to 320" >&2
+	fail=1
+fi
+
+# Planted control 5: drop the mode_valid minimum, so lowering the framebuffer
+# floor would let a sub-320x200 display mode through the mode-config minimums.
+cp "$source_file" "$scratch/mode-valid.c"
+python3 - "$scratch/mode-valid.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+old = "if (mode->hdisplay < 320 || mode->vdisplay < 200)"
+new = "if (false)"
+text = open(path, encoding="ascii").read()
+assert text.count(old) == 1, text.count(old)
+open(path, "w", encoding="ascii").write(text.replace(old, new))
+PY
+controls=$((controls + 1))
+if ( check_framebuffer_floor "$scratch/mode-valid.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: mode_valid minimum removed" >&2
 	fail=1
 fi
 

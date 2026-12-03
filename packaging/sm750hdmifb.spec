@@ -24,7 +24,7 @@
 
 Name:           sm750hdmifb
 Version:        0.6.20
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -359,6 +359,10 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Thu Dec 03 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-3
+- Release 0.6.20-3: lower the DRM framebuffer floor to 1x1 so the compositor's
+  cursor-sized ARGB8888 framebuffer is accepted and the hardware cursor plane
+  can be enabled; sm750_mode_valid keeps the 320x200 display minimum.
 * Wed Dec 02 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-2
 - Rebuild carrier at release 2: the shipped source tree now matches HEAD
   54b4662, whose staging-bench line appends cursor_us (commit 3037ec7).
