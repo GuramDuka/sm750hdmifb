@@ -8067,3 +8067,48 @@ owner; committed and pushed to origin main.
   the plan is not edited. `./tests/check-whitespace.sh` still fails on the
   pre-existing trailing whitespace in `20-t8-preflight.txt` (3 lines), not on
   this file.
+
+## 2026-12-03T10:13Z - Whitespace pin for the T8 preflight transcript, and the release-archive rule measured (gem-implementer subagent)
+
+- Actor: gem-implementer subagent for plan 20261202-sm750-mesa-gallium,
+  follow-up to TOOLS-INVENTORY (2a8eae1).
+- Action: `docs/evidence/mesa-gallium/20-t8-preflight.txt`, committed by the T8
+  session in 7092f8d, is a captured transcript whose lines 331, 427 and 428 end
+  in a blank: line 331 is the `< ` prompt echo and lines 427 and 428 are the
+  `EGL_DRIVER: ` and `EGL_MESA_query_driver: ` value lines, so the blanks are
+  part of the captured tool output and not formatting. The transcript is not
+  rewritten. The three lines are pinned in `tests/static/whitespace-baseline.txt`
+  at their measured count, under a dated comment naming the file, the line
+  numbers and that reason. The gate already skips comment lines
+  (`tests/check-whitespace.sh:71`), so the baseline format needed no extension:
+  the entry is the ordinary `3` + TAB + path line. The pin is narrow: a staged
+  throwaway `tools/.whitespace-probe.txt` holding one trailing blank made the
+  gate exit 1 with `tools/.whitespace-probe.txt has 1 line(s) ending in
+  whitespace or a space before a tab`; after `git rm --cached` and deleting the
+  file the gate exited 0 again.
+- Action, dist: `dist/` is generated and gitignored (`.gitignore:13`); the audit
+  compares the archive manifest, not its bytes (`tests/audit-release.sh:146-158`
+  lists the unpacked archive and diffs it against `git ls-files` minus the
+  `sm750_dev_only` excludes from `packaging/source-excludes.sh:14`). So a commit
+  that adds a tracked path stales `dist/`, and a commit that adds none cannot:
+  2a8eae1 added the four recovered tools and staled the archive until the 10:16
+  `./build-package.sh`; b59393d added no path (`docs/LOGBOOK.md` is excluded)
+  and the audit exit 0 it recorded came after the rebuild in the same command
+  chain. This retracts the implication in b59393d's entry that b59393d itself
+  left the archive stale; the lesson stands for added paths only. Measured here:
+  `dist/sm750hdmifb-0.6.20-source.tar.gz` was 922398 bytes, sha256
+  3ba004bb... before the rebuild this change needed for its shipped bytes, and
+  922604 bytes, sha256 02a7a33e... after it; the manifest audit passed before
+  and after, and the rebuild was run so the archive carries the new baseline
+  text.
+- Files: `tests/static/whitespace-baseline.txt` (comment block and the pinned
+  `3` entry), `docs/LOGBOOK.md` (this entry). `dist/` and `build/` were rebuilt,
+  both gitignored.
+- Evidence: `docs/evidence/mesa-gallium/20-t8-preflight.txt` lines 331, 427 and
+  428; `dist/RELEASE-AUDIT.txt`.
+- Checks: `./tests/check-whitespace.sh` exit 0 (`Whitespace checks passed: 19
+  pinned file(s), working tree clean`); `./tests/audit-release.sh` exit 0
+  (`Release audit passed`); `make check` exit 0 with its 18 recipe commands.
+- Outcome: the whitespace gate is green without touching the transcript, and the
+  pinned count may only shrink from here. `make check` is green again after
+  fceb411's AC4 FAIL note.

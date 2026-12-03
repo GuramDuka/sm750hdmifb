@@ -21,3 +21,10 @@
 2	docs/evidence/runtime/18-a27-fix-install.txt
 8	docs/evidence/runtime/20-rollback.txt
 3	docs/evidence/runtime/22-dkms-stale-purge.txt
+# docs/evidence/mesa-gallium/20-t8-preflight.txt is a verbatim capture of the
+# T8 preflight, committed in 7092f8d on 2026-12-03. Its lines 331, 427 and 428
+# end in a blank because the blank is in the captured tool output itself:
+# line 331 is the "< " prompt echo, lines 427 and 428 are the "EGL_DRIVER: "
+# and "EGL_MESA_query_driver: " value lines. The transcript is not rewritten
+# to satisfy this gate, so those three lines are pinned at their count here.
+3	docs/evidence/mesa-gallium/20-t8-preflight.txt
