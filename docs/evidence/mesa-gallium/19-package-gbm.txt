@@ -1,6 +1,6 @@
 
 === check-mesa-rpm: /home/coder/sm750hdmifb/packaging/sm750hdmifb-mesa.spec ===
-utc: 2026-12-03T05:10:33Z
+utc: 2026-12-03T09:45:46Z
 version-release: 25.3.6-2.fc43
 source_date_epoch: 1764547200
 work: /mega/tmp/sm750/check-mesa-rpm
@@ -12,7 +12,7 @@ payload pins:
   2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
 
 === changed checks versus the superseded prefix-only package (reason per check) ===
-utc: 2026-12-03T05:10:33Z
+utc: 2026-12-03T09:45:46Z
 - payload path list: four measured install paths instead of a private prefix
   tree; the spike measured selection at /usr/lib64/gbm and the 05_ vendor file,
   and a prefix needs an environment variable, which T7 forbids.
@@ -44,10 +44,10 @@ utc: 2026-12-03T05:10:33Z
   passes. Evidence: this transcript, the build 1/2 sha256 lines below.
 
 === build 1 (rt-a) ===
-utc: 2026-12-03T05:10:33Z
+utc: 2026-12-03T09:45:46Z
 
 === build 2 (rt-b) ===
-utc: 2026-12-03T05:10:40Z
+utc: 2026-12-03T09:45:56Z
 build 1 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
 build 2 rpm:  /mega/tmp/sm750/check-mesa-rpm/rt-b/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
 build 1 sha256: da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 bytes)
@@ -159,18 +159,6 @@ Header OpenPGP RSA signature: BAD (header tag 268: invalid OpenPGP signature: Pa
       because: Malformed MPI: leading bit is not set: expected bit 8 to be set in   110000 (30))
 Header SHA256 digest: OK
 Header SHA1 digest: OK
-rpmdb skip identified read-only (not emitted by the script): h# 12023 is
-  name intel-oneapi-common-licensing-2022.2.1, version 2022.2.1, release
-  14969, arch noarch (blob 5156 B, size 106740, 5 files under
-  /opt/intel/oneapi/licensing/2022.2.1).  The skip
-  is the non-conformant OpenPGP header signature (rpm issue 2351), the header
-  SHA256/SHA1 digests are OK, and rpm -q cannot address the omitted header by
-  NVR ("not installed").  A read-only sqlite query of
-  /usr/lib/sysimage/rpm/rpmdb.sqlite (URI mode=ro) finds 0 Dirnames rows for
-  hnum 12023 at /usr/lib64/gbm/ and /usr/share/glvnd/egl_vendor.d/ and 0
-  Basenames rows for the four payload names, so the skipped header cannot own
-  any checked path and the ownership arm needs no rerun.  Transcript:
-  docs/evidence/packaging/rpmdb-skip-12023.txt.
 ownership clean: no payload path owned by another package (rpm -qa --filesbypkg, pre-install); stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged
 spec %files: four entries, no %doc, no BuildRequires, no patchelf
 mesa pin: mesa-libEGL = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
@@ -178,7 +166,7 @@ mesa pin: mesa-dri-drivers = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
 mesa pin: mesa-libgbm = 25.3.6-3.fc43 (installed 25.3.6-3.fc43)
 no legacy selector token in the spec, the README or the helper
 README describes the four paths, the environment-free selection and the four spec digests
-check-mesa-rpm: PASS: reproducible x86_64 RPM, four measured payload paths, exact Mesa pins, no environment selector
+check-mesa-rpm: PASS: reproducible x86_64 RPM /mega/tmp/sm750/check-mesa-rpm/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm, four measured payload paths, exact Mesa pins, no environment selector
 
 === rollback probe: the docs/PACKAGING-RPM.md command, run as written ===
 utc: 2026-12-02T19:52Z
@@ -341,3 +329,38 @@ pin refresh: spec %prep %global stack_libgallium_sha256 769eb87b..., helper
   RPM_SHA256 da3c6609..., docs/PACKAGING-RPM.md digest block, this transcript
   and docs/ROOT-ACTIONS.md row 19 / section 3.21 all name the same pair
   (RPM da3c6609..., SRPM d74eede3..., helper 23d6c29f...).
+
+=== T7 repair round 4: SM750_MESA_RPM_WORK override proven end to end ===
+utc: 2026-12-03T09:44Z
+reproduction of the earlier failure: the round-3 report listed the override
+  build run as exit 1. The failing line in the saved transcript
+  (/mega/tmp/sm750/t7r3/19-override-control.txt:57) was:
+    check-mesa-rpm: /home/coder/sm750hdmifb/packaging/sm750-mesa.sh pins
+    'ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7', the
+    rebuild is da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3;
+    update RPM_SHA256
+  Both rpmbuild runs in that run were rc=0 and the WORK rebase arm had
+  already passed; the exit 1 came from the helper digest pin still carrying
+  the pre-repair RPM. The pin was refreshed in round 3, so the override had
+  no remaining defect; no code change was needed for the rebase itself.
+
+documented invocation, rerun read-only after the pin refresh:
+  cmd: SM750_MESA_RPM_WORK=/mega/tmp/sm750/t7-repair3/ovr \
+       SM750_MESA_RPM_EVIDENCE=/mega/tmp/sm750/t7-repair3/19-ovr.txt \
+       ./tests/check-mesa-rpm.sh
+  exit: 0
+  build 1 rpm: /mega/tmp/sm750/t7-repair3/ovr/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+  build 1 sha256: da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 bytes)
+  build 1 srpm sha256: d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91
+  WORK override control: /mega/tmp/sm750/check-mesa-rpm-control/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+  installer pin matches the rebuilt RPM: da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3
+  installer path matches the rebuilt RPM: /mega/tmp/sm750/t7-repair3/ovr/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+  PASS: reproducible x86_64 RPM /mega/tmp/sm750/t7-repair3/ovr/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm, four measured payload paths, exact Mesa pins, no environment selector
+  So the documented override builds, pins and names an RPM under the
+  overridden root; the default-root PASS line above is unchanged except that
+  it now names its own RPM, so the reader can tell which root ran.
+
+digests unchanged by this round: RPM da3c6609... (4903551 bytes), SRPM
+  d74eede3..., helper 23d6c29f... (6892 bytes), byte-identical to the round-3
+  values; the only source change is the trailing RPM path in the PASS note of
+  tests/check-mesa-rpm.sh and the transcript text it prints.

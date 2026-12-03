@@ -622,4 +622,4 @@ for pin in "$backend_sha" "$libgallium_sha" "$libegl_sha" "$json_sha"; do
 done
 printf 'README describes the four paths, the environment-free selection and the four spec digests\n'
 
-note "PASS: reproducible x86_64 RPM, four measured payload paths, exact Mesa pins, no environment selector"
+note "PASS: reproducible x86_64 RPM $rpm_a, four measured payload paths, exact Mesa pins, no environment selector"

@@ -1,4 +1,4 @@
-# utc: 2026-12-03T05:15:00Z
+# utc: 2026-12-03T09:46:59Z
 # running kernel: 7.3.5-100.fc43.x86_64
 # uid: 1005
 # command: sh posttrans.sh with SM750_RPM_MODULES_ROOT (rootless)
@@ -65,7 +65,7 @@ removing stale DKMS registration: sm750hdmifb/0.6.1
 Error! Could not locate dkms.conf file.
 File: /var/lib/dkms/sm750hdmifb/0.6.1/source/dkms.conf does not exist.
 warning: dkms remove sm750hdmifb/0.6.1 failed; remove it by hand
-warning: removing broken DKMS registration tree: /mega/tmp/sm750/t6/posttrans/broken/dkmsroot/sm750hdmifb/0.6.1
+warning: removing broken DKMS registration tree: /mega/tmp/sm750/t7-repair3/rpmdkms-work/posttrans/broken/dkmsroot/sm750hdmifb/0.6.1
 --- recorded calls (broken-tree run) ---
 dkms status
 dkms remove -m sm750hdmifb -v 0.6.1 --all
@@ -87,8 +87,8 @@ earlier; do_install() reads the version out of the link and dies 6
 trying to uninstall it, so no kernel receives the module. The purge
 must remove both links, keep the resolvable one and the version purge.
 removing stale DKMS registration: sm750hdmifb/0.6.0
-removing dangling DKMS kernel link: /mega/tmp/sm750/t6/posttrans/dangling/dkmsroot/sm750hdmifb/kernel-7.2.15-100.fc43.x86_64-x86_64
-removing dangling DKMS kernel link: /mega/tmp/sm750/t6/posttrans/dangling/dkmsroot/sm750hdmifb/kernel-7.3.3-100.fc43.x86_64-x86_64
+removing dangling DKMS kernel link: /mega/tmp/sm750/t7-repair3/rpmdkms-work/posttrans/dangling/dkmsroot/sm750hdmifb/kernel-7.2.15-100.fc43.x86_64-x86_64
+removing dangling DKMS kernel link: /mega/tmp/sm750/t7-repair3/rpmdkms-work/posttrans/dangling/dkmsroot/sm750hdmifb/kernel-7.3.3-100.fc43.x86_64-x86_64
 warning: no kernel received the module; check the warnings above and run: dkms install -m sm750hdmifb -v 0.6.20 -k <kernel>
 --- recorded calls (dangling-link run) ---
 dkms status

@@ -7767,3 +7767,57 @@ owner; committed and pushed to origin main.
 - Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`, `docs/LOGBOOK.md`.
 - Outcome: plan revision 11 committed and pushed; T7 remains in repair and the
   `SM750_MESA_RPM_WORK` item stays with the packaging session.
+
+## 2026-12-03T09:50:39Z - T7 repair 4: SM750_MESA_RPM_WORK override proven end to end
+
+- Actor: packaging session (subagent), repo path /home/coder/sm750hdmifb, base
+  3761778 (plan revision 11 on top of 7bd2191).
+- Trigger: the round-3 handoff reported the override control run as exit 1 while
+  the documented knob is supposed to work. Reproduced read-only first.
+- Cause: both rpmbuilds in that run were rc=0 and the WORK rebase arm passed;
+  the exit 1 came from the helper digest pin still carrying the pre-repair RPM.
+  The failing line, from the saved transcript
+  /mega/tmp/sm750/t7r3/19-override-control.txt:57:
+  `check-mesa-rpm: /home/coder/sm750hdmifb/packaging/sm750-mesa.sh pins
+  'ded81177171307c35e4322142ac3f7a8006ff058e45409172bc576a8e3f6c1d7', the
+  rebuild is da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3;
+  update RPM_SHA256`. Round 3 refreshed that pin, so no rebase code change was
+  needed.
+- Fix (option a): the final PASS note in tests/check-mesa-rpm.sh now names the
+  RPM under the active root:
+  `note "PASS: reproducible x86_64 RPM $rpm_a, four measured payload paths,
+  exact Mesa pins, no environment selector"`.
+- Evidence: `SM750_MESA_RPM_WORK=/mega/tmp/sm750/t7-repair3/ovr
+  SM750_MESA_RPM_EVIDENCE=/mega/tmp/sm750/t7-repair3/19-ovr.txt
+  ./tests/check-mesa-rpm.sh` exit 0; build 1 rpm
+  /mega/tmp/sm750/t7-repair3/ovr/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm
+  sha256 da3c6609... (4903551 bytes); SRPM d74eede3...; the WORK override
+  control and the installer path both resolve under the overridden root. The
+  transcript block is appended to docs/evidence/mesa-gallium/19-package-gbm.txt
+  under `=== T7 repair round 4: SM750_MESA_RPM_WORK override proven end to end ===`
+  (utc 2026-12-03T09:44Z). ./tests/check-mesa-rpm.sh run twice with defaults,
+  both exit 0, evidence 169 lines plus the restored manual tail.
+- Digests unchanged: RPM da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3
+  (4903551 bytes), SRPM d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91,
+  helper packaging/sm750-mesa.sh 23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904
+  (6892 bytes). packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README
+  and packaging/sm750-mesa.sh were not touched this round.
+- Check-rpm-dkms note: `./tests/check-rpm-dkms.sh` with its default scratch root
+  failed at `mkdir: cannot create directory '/mega/tmp/sm750/t6': File exists`.
+  That path is a foreign symlink dated 2026-11-21 to
+  /mnt/Samsung_SSD_980_PRO_2TB_S69ENX0T719254X/tmp/sm750/t6-tree and the 2 TB
+  device is not mounted, so the target does not exist. The owner's symlink was
+  left untouched; the run was made with the documented variable instead,
+  `SM750_RPM_WORK=/mega/tmp/sm750/t7-repair3/rpmdkms-work`, exit 0
+  (`RPM/DKMS checks passed: sm750hdmifb 0.6.20 (+ sm750hdmifb-tools
+  0.6.20/x86_64), sandbox built, 8 planted controls rejected, root-only steps
+  skipped`). The committed logs docs/evidence/packaging/01-06 therefore carry
+  that scratch root in their command lines.
+- Checks: `make check` exit 0 (18 commands, log
+  /mega/tmp/sm750/t7-repair3/make-check-round4.log); `./tests/check-whitespace.sh`
+  exit 0; `./tests/check-mesa-rpm.sh` exit 0 twice with defaults; check-rpm-dkms
+  exit 0 with the work override; `./tests/audit-release.sh` exit 0.
+- Files: tests/check-mesa-rpm.sh, docs/evidence/mesa-gallium/19-package-gbm.txt,
+  docs/evidence/packaging/01-06, docs/LOGBOOK.md.
+- Outcome: override item closed under option (a); the three digests stay valid;
+  commit and push follow in this session.
