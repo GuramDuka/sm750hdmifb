@@ -1,0 +1,529 @@
+20-t8-preflight: read-only pre-restart proof of the installed sm750hdmifb-mesa-25.3.6-2.fc43 stack
+utc: 2026-12-03T09:51:38Z
+actor: gem-devops subagent (uid 1005); task 20261202-sm750-mesa-gallium T8-preflight, retries_used 0
+host: deneb 7.3.5-100.fc43.x86_64; HEAD f23c463c822465943d54233c5313cd339eed2d63
+
+scope: this file proves, before any plasmalogin restart and without root, that the four installed
+payload paths are byte-identical to the pinned payload, that the private stack is self-contained
+(RUNPATH exactly [$ORIGIN], private SONAMEs, private NEEDED resolving under /usr/lib64/gbm), that
+the Fedora-owned state is unchanged, that a fresh env-free EGL client on card0 reaches the SM750
+vendor while an NVIDIA card still declines it, and what the running compositor state is.
+
+constraints honoured: no root, no install, no dnf, no rpm -i, no systemctl, no VT change, no
+compositor start, no signal/attach/trace of any process, no read of another user's environment.
+All commands below are read-only queries or fresh client processes under env -i.
+
+reference pins: docs/evidence/mesa-gallium/19-package-gbm.txt:9-12 (committed at HEAD)
+  backend  c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c
+  gallium  769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+  libEGL   ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c
+  vendor   2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77
+  RPM      da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 B)
+
+== C1: installed paths, digests and sizes against the pinned payload ==
+$ rpm -q sm750hdmifb-mesa
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+[exit 0]
+
+$ rpm -ql sm750hdmifb-mesa
+/usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+/usr/lib64/gbm/sm750hdmidrm_gbm.so
+/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+[exit 0]
+
+$ for f in /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so /usr/lib64/gbm/sm750hdmidrm_gbm.so /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json; do sha256sum "$f"; stat -c '%s %n' "$f"; done
+ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+483545 /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+22540585 /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c  /usr/lib64/gbm/sm750hdmidrm_gbm.so
+36961 /usr/lib64/gbm/sm750hdmidrm_gbm.so
+2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+127 /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+[exit 0]
+
+$ rpm -V sm750hdmifb-mesa
+[exit 0]
+
+$ rpm -qf /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so /usr/lib64/gbm/sm750hdmidrm_gbm.so /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+[exit 0]
+
+digest comparison:
+  backend: installed c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c pinned c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c -> MATCH
+  gallium: installed 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 pinned 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 -> MATCH
+  libEGL: installed ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c pinned ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c -> MATCH
+  vendor: installed 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 pinned 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 -> MATCH
+
+$ ls -l /usr/lib64/gbm/
+total 22592
+-rwxr-xr-x 1 root root    57768 Mar 24  2026 dri_gbm.so
+-rwxr-xr-x 1 root root   483545 Dec  1  2025 libEGL_sm750hdmifb.so.0
+-rwxr-xr-x 1 root root 22540585 Dec  1  2025 libgallium-sm750hdmifb-25.3.6.so
+lrwxrwxrwx 1 root root       36 Oct  8 03:14 nvidia-drm_gbm.so -> ../libnvidia-allocator.so.580.196.07
+-rwxr-xr-x 1 root root    36961 Dec  1  2025 sm750hdmidrm_gbm.so
+[exit 0]
+
+== C2: RUNPATH, SONAME and NEEDED resolution of the installed libraries ==
+$ readelf -d /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so | grep -E 'NEEDED|SONAME|RUNPATH|RPATH'
+ 0x0000000000000001 (NEEDED)             Shared library: [libdrm.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libLLVM.so.21.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libz.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libzstd.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-randr.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-dri3.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-present.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-sync.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxshmfence.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-xfixes.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x000000000000000e (SONAME)             Library soname: [libgallium-sm750hdmifb-25.3.6.so]
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN]
+[exit 0]
+
+RUNPATH+RPATH entry count for /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so: 1
+RUNPATH value: $ORIGIN
+
+$ readelf -d /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 | grep -E 'NEEDED|SONAME|RUNPATH|RPATH'
+ 0x0000000000000001 (NEEDED)             Shared library: [libgallium-sm750hdmifb-25.3.6.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgbm.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libX11-xcb.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libX11.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-randr.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-xfixes.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-shm.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libdrm.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-dri3.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libxcb-present.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x000000000000000e (SONAME)             Library soname: [libEGL_sm750hdmifb.so.0]
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN]
+[exit 0]
+
+RUNPATH+RPATH entry count for /usr/lib64/gbm/libEGL_sm750hdmifb.so.0: 1
+RUNPATH value: $ORIGIN
+
+$ readelf -d /usr/lib64/gbm/sm750hdmidrm_gbm.so | grep -E 'NEEDED|SONAME|RUNPATH|RPATH'
+ 0x0000000000000001 (NEEDED)             Shared library: [libgallium-sm750hdmifb-25.3.6.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libdrm.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x000000000000000e (SONAME)             Library soname: [sm750hdmidrm_gbm.so]
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN]
+[exit 0]
+
+RUNPATH+RPATH entry count for /usr/lib64/gbm/sm750hdmidrm_gbm.so: 1
+RUNPATH value: $ORIGIN
+
+$ strings -a /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so | grep -E '^/mega|^\$ORIGIN' | sort -u
+$ORIGIN
+[exit 0]
+
+$ env -i PATH=/usr/bin:/bin LC_ALL=C ldd /usr/lib64/gbm/sm750hdmidrm_gbm.so
+	linux-vdso.so.1 (0x00007ffff7fc3000)
+	libgallium-sm750hdmifb-25.3.6.so => /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so (0x00007ffff6a00000)
+	libdrm.so.2 => /lib64/libdrm.so.2 (0x00007ffff7f72000)
+	libc.so.6 => /lib64/libc.so.6 (0x00007ffff680e000)
+	libLLVM.so.21.1 => /lib64/libLLVM.so.21.1 (0x00007fffede00000)
+	libz.so.1 => /lib64/libz.so.1 (0x00007ffff7f4a000)
+	libzstd.so.1 => /lib64/libzstd.so.1 (0x00007ffff7e85000)
+	libxcb.so.1 => /lib64/libxcb.so.1 (0x00007ffff67e4000)
+	libxcb-randr.so.0 => /lib64/libxcb-randr.so.0 (0x00007ffff7e73000)
+	libxcb-dri3.so.0 => /lib64/libxcb-dri3.so.0 (0x00007ffff7e6d000)
+	libxcb-present.so.0 => /lib64/libxcb-present.so.0 (0x00007ffff7e68000)
+	libxcb-sync.so.1 => /lib64/libxcb-sync.so.1 (0x00007ffff7e60000)
+	libxshmfence.so.1 => /lib64/libxshmfence.so.1 (0x00007ffff67de000)
+	libxcb-xfixes.so.0 => /lib64/libxcb-xfixes.so.0 (0x00007ffff67d5000)
+	libstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007fffeda00000)
+	libm.so.6 => /lib64/libm.so.6 (0x00007fffedd0b000)
+	libgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007ffff67a9000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007ffff7fc5000)
+	libffi.so.8 => /lib64/libffi.so.8 (0x00007ffff6797000)
+	libedit.so.0 => /lib64/libedit.so.0 (0x00007fffedcd1000)
+	libxml2.so.2 => /lib64/libxml2.so.2 (0x00007fffed8a2000)
+	libXau.so.6 => /lib64/libXau.so.6 (0x00007ffff6792000)
+	libtinfo.so.6 => /lib64/libtinfo.so.6 (0x00007fffedca4000)
+	liblzma.so.5 => /lib64/liblzma.so.5 (0x00007fffed86d000)
+[exit 0]
+
+$ env -i PATH=/usr/bin:/bin LC_ALL=C ldd /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+	linux-vdso.so.1 (0x00007ffff7fc3000)
+	libdrm.so.2 => /lib64/libdrm.so.2 (0x00007ffff7f7b000)
+	libLLVM.so.21.1 => /lib64/libLLVM.so.21.1 (0x00007fffee000000)
+	libz.so.1 => /lib64/libz.so.1 (0x00007ffff7f53000)
+	libzstd.so.1 => /lib64/libzstd.so.1 (0x00007ffff7e90000)
+	libxcb.so.1 => /lib64/libxcb.so.1 (0x00007ffff7e66000)
+	libxcb-randr.so.0 => /lib64/libxcb-randr.so.0 (0x00007ffff69ee000)
+	libxcb-dri3.so.0 => /lib64/libxcb-dri3.so.0 (0x00007ffff69e8000)
+	libxcb-present.so.0 => /lib64/libxcb-present.so.0 (0x00007ffff7e5f000)
+	libxcb-sync.so.1 => /lib64/libxcb-sync.so.1 (0x00007ffff69e0000)
+	libxshmfence.so.1 => /lib64/libxshmfence.so.1 (0x00007ffff69dc000)
+	libxcb-xfixes.so.0 => /lib64/libxcb-xfixes.so.0 (0x00007ffff69d3000)
+	libstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007fffedc00000)
+	libm.so.6 => /lib64/libm.so.6 (0x00007fffedf0b000)
+	libgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007ffff69a5000)
+	libc.so.6 => /lib64/libc.so.6 (0x00007fffeda0e000)
+	libffi.so.8 => /lib64/libffi.so.8 (0x00007ffff6995000)
+	libedit.so.0 => /lib64/libedit.so.0 (0x00007fffeded1000)
+	libxml2.so.2 => /lib64/libxml2.so.2 (0x00007fffed8b0000)
+	libXau.so.6 => /lib64/libXau.so.6 (0x00007ffff698e000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007ffff7fc5000)
+	libtinfo.so.6 => /lib64/libtinfo.so.6 (0x00007fffedea4000)
+	liblzma.so.5 => /lib64/liblzma.so.5 (0x00007fffed87b000)
+[exit 0]
+
+$ env -i PATH=/usr/bin:/bin LC_ALL=C ldd /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+	linux-vdso.so.1 (0x00007ffff7fc3000)
+	libgallium-sm750hdmifb-25.3.6.so => /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so (0x00007ffff6a00000)
+	libgbm.so.1 => /lib64/libgbm.so.1 (0x00007ffff7f24000)
+	libX11-xcb.so.1 => /lib64/libX11-xcb.so.1 (0x00007ffff7f20000)
+	libX11.so.6 => /lib64/libX11.so.6 (0x00007ffff68bb000)
+	libxcb.so.1 => /lib64/libxcb.so.1 (0x00007ffff7ef6000)
+	libxcb-randr.so.0 => /lib64/libxcb-randr.so.0 (0x00007ffff7ee2000)
+	libxcb-xfixes.so.0 => /lib64/libxcb-xfixes.so.0 (0x00007ffff7ed9000)
+	libxcb-shm.so.0 => /lib64/libxcb-shm.so.0 (0x00007ffff7ed5000)
+	libdrm.so.2 => /lib64/libdrm.so.2 (0x00007ffff7ebe000)
+	libxcb-dri3.so.0 => /lib64/libxcb-dri3.so.0 (0x00007ffff7eb8000)
+	libxcb-present.so.0 => /lib64/libxcb-present.so.0 (0x00007ffff7eb3000)
+	libm.so.6 => /lib64/libm.so.6 (0x00007ffff67c6000)
+	libgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007ffff7e85000)
+	libc.so.6 => /lib64/libc.so.6 (0x00007ffff65d4000)
+	libLLVM.so.21.1 => /lib64/libLLVM.so.21.1 (0x00007fffedc00000)
+	libz.so.1 => /lib64/libz.so.1 (0x00007ffff65ac000)
+	libzstd.so.1 => /lib64/libzstd.so.1 (0x00007fffedb3d000)
+	libxcb-sync.so.1 => /lib64/libxcb-sync.so.1 (0x00007ffff7e7b000)
+	libxshmfence.so.1 => /lib64/libxshmfence.so.1 (0x00007ffff7e77000)
+	libstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007fffed800000)
+	libexpat.so.1 => /lib64/libexpat.so.1 (0x00007ffff6580000)
+	libXau.so.6 => /lib64/libXau.so.6 (0x00007ffff7e72000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007ffff7fc5000)
+	libffi.so.8 => /lib64/libffi.so.8 (0x00007ffff7e60000)
+	libedit.so.0 => /lib64/libedit.so.0 (0x00007fffedb03000)
+	libxml2.so.2 => /lib64/libxml2.so.2 (0x00007fffed6a2000)
+	libtinfo.so.6 => /lib64/libtinfo.so.6 (0x00007fffedad6000)
+	liblzma.so.5 => /lib64/liblzma.so.5 (0x00007fffedaa1000)
+[exit 0]
+
+$ env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u /mega/tmp/sm750/t8/dlopen-egl.py
+DLSYM: __egl_Main -> 0x7ffff72c25d0
+DLOPEN: /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 ok
+MAPPED: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+MAPPED: /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+[exit 0]
+
+dlopen script body (scratch, /mega/tmp/sm750/t8/dlopen-egl.py):
+#!/usr/bin/env python3
+"""dlopen the installed private libEGL under env -i and print resolved maps.
+
+Read-only: opens the library, resolves eglGetPlatformDisplay, then reports the
+absolute paths the dynamic loader chose from /proc/self/maps.
+"""
+import ctypes
+import os
+import sys
+
+PATH = "/usr/lib64/gbm/libEGL_sm750hdmifb.so.0"
+lib = ctypes.CDLL(PATH)
+sym = None
+for name in ("__egl_Main", "eglGetPlatformDisplay", "eglGetProcAddress"):
+    try:
+        sym = getattr(lib, name)
+        print("DLSYM: %s -> 0x%x" % (name, ctypes.cast(sym, ctypes.c_void_p).value))
+        break
+    except AttributeError:
+        print("DLSYM: %s undefined" % name)
+print("DLOPEN: %s ok" % PATH)
+seen = []
+with open("/proc/self/maps", "r", encoding="ascii", errors="replace") as f:
+    for line in f:
+        fields = line.split()
+        if len(fields) < 6:
+            continue
+        p = fields[5]
+        if "libEGL" in p or "libgallium" in p or p.endswith("_gbm.so"):
+            if p not in seen:
+                seen.append(p)
+for p in seen:
+    print("MAPPED: %s" % p)
+sys.exit(0)
+
+RUNPATH assertion:
+  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so: entries=1 value=[$ORIGIN] -> GREEN
+  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0: entries=1 value=[$ORIGIN] -> GREEN
+  /usr/lib64/gbm/sm750hdmidrm_gbm.so: entries=1 value=[$ORIGIN] -> GREEN
+NEEDED assertion (every non-system NEEDED resolves inside /usr/lib64/gbm):
+  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so: ldd not-found entries=0
+  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0: ldd not-found entries=0
+  /usr/lib64/gbm/sm750hdmidrm_gbm.so: ldd not-found entries=0
+
+== C3: Fedora-owned state unchanged ==
+$ ls -1 /usr/lib64/dri | wc -l
+63
+[exit 0]
+
+$ ls -l /usr/lib64/dri | grep -c -- ' -> libdril_dri.so'
+60
+[exit 0]
+
+$ ls -l /usr/lib64/dri | grep -- '->' | sed 's/.*-> //' | sort | uniq -c
+     60 libdril_dri.so
+[exit 0]
+
+$ find /usr/lib64/dri -maxdepth 1 -type f
+/usr/lib64/dri/libdril_dri.so
+/usr/lib64/dri/iHD_drv_video.so
+/usr/lib64/dri/i965_drv_video.so
+[exit 0]
+
+$ sha256sum /lib64/libgallium-25.3.6.so
+4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730  /lib64/libgallium-25.3.6.so
+[exit 0]
+
+$ ls -l /usr/lib64/libgallium-25.3.6.so
+-rwxr-xr-x 1 root root 50951456 Mar 24  2026 /usr/lib64/libgallium-25.3.6.so
+[exit 0]
+
+$ rpm -q mesa-dri-drivers mesa-libEGL mesa-libgbm libglvnd
+mesa-dri-drivers-25.3.6-3.fc43.x86_64
+mesa-libEGL-25.3.6-3.fc43.x86_64
+mesa-libgbm-25.3.6-3.fc43.x86_64
+libglvnd-1.7.0-8.fc43.x86_64
+[exit 0]
+
+$ rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} %{INSTALLTIME:date}\n' mesa-dri-drivers mesa-libEGL mesa-libgbm libglvnd
+mesa-dri-drivers-25.3.6-3.fc43.x86_64 Sun Nov 15 10:14:25 2026
+mesa-libEGL-25.3.6-3.fc43.x86_64 Sun Nov 15 10:14:26 2026
+mesa-libgbm-25.3.6-3.fc43.x86_64 Sun Nov 15 10:14:25 2026
+libglvnd-1.7.0-8.fc43.x86_64 Sat Feb 28 18:39:50 2026
+[exit 0]
+
+$ rpm -V mesa-dri-drivers mesa-libEGL mesa-libgbm libglvnd
+[exit 0]
+
+$ ls -l /usr/share/glvnd/egl_vendor.d/
+total 12
+-rw-r--r-- 1 root root 127 Dec  1  2025 05_sm750hdmifb-mesa.json
+-rw-r--r-- 1 root root 107 Oct  7 21:56 10_nvidia.json
+-rw-r--r-- 1 root root 105 Mar 24  2026 50_mesa.json
+[exit 0]
+
+$ sha256sum /usr/share/glvnd/egl_vendor.d/50_mesa.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369  /usr/share/glvnd/egl_vendor.d/50_mesa.json
+9e6f14afaa7523370ad96e6675d3357441ee3985e60405cb3e0ced30b2ddaf76  /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+[exit 0]
+
+$ ls -ld /usr/lib64/sm750hdmifb-mesa
+ls: cannot access '/usr/lib64/sm750hdmifb-mesa': No such file or directory
+[exit 2]
+
+dri listing diff against docs/evidence/packaging/11-t5-before.txt (trailing blank line ignored):
+65d64
+< 
+[diff exit 1 (1 = only the baseline trailing blank line)]
+
+expected noise from the known rpmdb header (recorded, not a failure):
+  h#12023 intel-oneapi-common-licensing-2022.2.1 has a non-conformant OpenPGP header
+  signature (rpm issue 2351); it owns no checked path (docs/evidence/packaging/rpmdb-skip-12023.txt).
+  rpm -V over the four Fedora packages above printed nothing, so the header was not iterated;
+  rpm -qa --last does print it. Disposition: expected noise, no action.
+
+== C4: 05_ vendor file, ordering rationale, env-free selection and NVIDIA decline ==
+$ cat /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+{
+    "file_format_version" : "1.0.0",
+    "ICD" : {
+        "library_path" : "/usr/lib64/gbm/libEGL_sm750hdmifb.so.0"
+    }
+}
+[exit 0]
+
+$ od -c /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json
+0000000   {  \n                   "   f   i   l   e   _   f   o   r   m
+0000020   a   t   _   v   e   r   s   i   o   n   "       :       "   1
+0000040   .   0   .   0   "   ,  \n                   "   I   C   D   "
+0000060       :       {  \n                                   "   l   i
+0000100   b   r   a   r   y   _   p   a   t   h   "       :       "   /
+0000120   u   s   r   /   l   i   b   6   4   /   g   b   m   /   l   i
+0000140   b   E   G   L   _   s   m   7   5   0   h   d   m   i   f   b
+0000160   .   s   o   .   0   "  \n                   }  \n   }  \n
+0000177
+[exit 0]
+
+$ grep -n -A6 'enumerates and loads every available vendor' /usr/share/doc/libglvnd/README.md
+220:instead, it enumerates and loads every available vendor library. Loading every
+221-vendor is also needed to support extensions such as
+222-EGL\_EXT\_device\_enumeration.
+223-
+224-In order to find the available vendor libraries, each vendor provides a JSON
+225-file in a well-known directory, similar to how Vulkan ICD's are loaded.
+226-Please see [EGL ICD enumeration](src/EGL/icd_enumeration.md) for more details.
+[exit 0]
+
+$ grep -n -B3 -A3 'until it finds one that succeeds' /usr/share/doc/libglvnd/README.md
+226-Please see [EGL ICD enumeration](src/EGL/icd_enumeration.md) for more details.
+227-
+228-When the application calls eglGetPlatformDisplay, EGL will simply call into
+229:each vendor library until it finds one that succeeds. After that, whichever
+230-vendor succeeded owns that display.
+231-
+232-As with GLX, vendor libraries must provide dispatch stubs for any display or
+[exit 0]
+
+$ ls /usr/share/doc/libglvnd/
+README.md
+[exit 0]
+
+ordering: glvnd reads the vendor files by filename (icd_enumeration.md, not shipped in this
+package), so 05_sm750hdmifb-mesa.json sorts before 10_nvidia.json and 50_mesa.json; the private
+vendor is consulted first, and glvnd stops at the first vendor that succeeds. On card0 the 05_
+vendor succeeds; on card1 it declines and the native NVIDIA vendor (10_) succeeds. That 05-first
+ordering is also proved empirically by the arm A/B in docs/evidence/mesa-gallium/15-no-env-selector.txt.
+
+$ env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0
+CARD: /dev/dri/card0
+KERNEL_DRIVER: sm750hdmidrm
+PCI_IDS: 0x126f:0x0750
+DRM_IS_MASTER: 0
+pci id for fd 5: 126f:0750, driver (null)
+sm750hdmidrm: SM750 screen created
+GBM_BACKEND: drm
+GBM_BACKEND_OBJECTS: /usr/lib64/gbm/sm750hdmidrm_gbm.so
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: sm750hdmidrm
+EGL_MESA_query_driver: sm750hdmidrm
+EGL_CONTEXT: 0x55555594eed0
+GL_RENDERER: llvmpipe (LLVM 21.1.8, 256 bits)
+GL_VENDOR: Mesa
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+[exit 0]
+
+$ env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card1
+CARD: /dev/dri/card1
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x1b81
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+GBM_BACKEND_OBJECTS: (none)
+PLATFORM: EGL_PLATFORM_GBM_KHR (0x31d7)
+ENTRY: eglGetPlatformDisplayEXT
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER: 
+EGL_MESA_query_driver: 
+EGL_CONTEXT: 0x5555559491b1
+GL_RENDERER: NVIDIA GeForce GTX 1070/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so sha256=769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+RESULT: PASS
+[exit 0]
+
+pre-install decline reference on the same card (docs/evidence/mesa-gallium/15-no-env-selector.txt:105-118):
+== arm: decline, /dev/dri/card1 (nvidia), 05 first ==
+CARD: /dev/dri/card1
+KERNEL_DRIVER: nvidia-drm
+PCI_IDS: 0x10de:0x1b81
+DRM_IS_MASTER: 1
+GBM_BACKEND: nvidia
+DISPLAY: created
+EGL_VERSION: 1.5
+EGL_DRIVER:
+EGL_CONTEXT: 0x55555593c551
+GL_RENDERER: NVIDIA GeForce GTX 1070/PCIe/SSE2
+GL_VENDOR: NVIDIA Corporation
+LIBGALLIUM: /mega/tmp/sm750/mesa-gallium/selector-05/lib/libgallium-sm750hdmifb-25.3.6.so sha256=ed0a51405e647088921c7b5838030168b449466800919e35e3cd03d376077459
+LIBGALLIUM: /usr/lib64/libgallium-25.3.6.so sha256=4eafb909626556e25ef74d846af631dd655a8da423580df418718ae2af74d730
+GL_ERROR: 0
+
+== C5: running compositor before the restart ==
+$ ps -o pid,user,uid,lstart,etimes,args -p 2696,2829
+    PID USER       UID                  STARTED ELAPSED COMMAND
+   2696 duka      1000 Thu Dec  3 07:40:42 2026   18657 /usr/bin/kwin_wayland --wayland-fd 7 --socket wayland-0 --xwayland-fd 8 --xwayland-fd 9 --xwayland-display :0 --xwayland-xauthority /run/user/1000/xauth_RpDkSt --xwayland
+   2829 duka      1000 Thu Dec  3 07:40:45 2026   18655 /usr/bin/Xwayland :0 -auth /run/user/1000/xauth_RpDkSt -listenfd 8 -listenfd 9 -displayfd 107 -wm 112 -rootless
+[exit 0]
+
+$ awk '/btime/{print "btime_epoch="$2}' /proc/stat
+btime_epoch=1796272826
+[exit 0]
+
+$ awk '{print "kwin starttime_ticks="$22}' /proc/2696/stat
+kwin starttime_ticks=1690
+[exit 0]
+
+$ rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} INSTALLTIME=%{INSTALLTIME} (%{INSTALLTIME:date})\n' sm750hdmifb-mesa
+sm750hdmifb-mesa-25.3.6-2.fc43.x86_64 INSTALLTIME=1796291212 (Thu Dec  3 12:46:52 2026)
+[exit 0]
+
+$ head -1 /proc/2696/maps
+head: cannot open '/proc/2696/maps' for reading: Permission denied
+[exit 1]
+
+$ head -1 /proc/2696/smaps
+head: cannot open '/proc/2696/smaps' for reading: Permission denied
+[exit 1]
+
+$ head -1 /proc/2829/maps
+head: cannot open '/proc/2829/maps' for reading: Permission denied
+[exit 1]
+
+identity: the compositor is uid 1000 (user duka), this session is uid 1005.
+The kernel denies maps/smaps of another uid's process (ptrace_may_access), so the pre-restart
+mapped-image list cannot be read by this agent without signalling or attaching, which this task
+forbids. The ordering fact is still proved without assumption:
+  btime 1796272826 + 16.90 s = 1796272842 -> kwin and Xwayland start 2026-12-03T04:40:42Z
+  install INSTALLTIME 1796291212 -> 2026-12-03T09:46:52Z, 18370 s (5 h 6 m) later,
+so neither process can ever have mapped /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+or libEGL_sm750hdmifb.so.0: those paths did not exist when the processes started.
+The owner captures the after-restart maps as part of T8 (docs/evidence/mesa-gallium/20-pointer-step.txt).
+
+== verdicts ==
+C1 GREEN: all four installed sha256 and sizes equal the pinned payload; rpm -V sm750hdmifb-mesa
+  is silent (exit 0); rpm -ql lists exactly the four paths; all four are owned by this package.
+C2 GREEN: each library has exactly one RUNPATH entry, value [$ORIGIN]; SONAMEs are the private
+  names; the only non-system NEEDED (libgallium-sm750hdmifb-25.3.6.so) resolves to
+  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so; ldd under env -i reports no not-found;
+  dlopen of the private libEGL under env -i maps both private files from /usr/lib64/gbm and
+  resolves __egl_Main. No /mega/tmp path remains in the payload.
+C3 GREEN: /usr/lib64/dri still 63 entries, 60 symlinks all to libdril_dri.so, listing identical
+  to docs/evidence/packaging/11-t5-before.txt; /lib64/libgallium-25.3.6.so still 4eafb909...;
+  mesa 25.3.6-3.fc43 and libglvnd 1.7.0-8.fc43 not reinstalled today; rpm -V silent on all four;
+  50_mesa.json still cd3881df...; the superseded /usr/lib64/sm750hdmifb-mesa prefix is gone.
+C4 GREEN: 05_ names the absolute private libEGL; it sorts first and glvnd consults vendors in
+  order until one succeeds; a fresh env-free client on card0 reports GBM_BACKEND drm,
+  GBM_BACKEND_OBJECTS /usr/lib64/gbm/sm750hdmidrm_gbm.so, EGL_DRIVER sm750hdmidrm, GL_ERROR 0,
+  RESULT PASS; card1 (10de:1b81) still reports GBM_BACKEND nvidia, empty EGL_DRIVER and
+  GL_RENDERER NVIDIA GeForce GTX 1070/PCIe/SSE2, identical to the pre-install decline arm.
+C5 RED for the literal maps read, GREEN for identity and ordering: /proc/2696/maps is
+  Permission denied for uid 1005 (kernel ptrace_may_access, owner uid 1000); recorded above
+  with the exact error. The predates-install fact is proved from starttime and RPM INSTALLTIME.
+  No process was signalled, attached or traced and no other user's environment was read.
+
+== owner-facing next step ==
+After the owner restarts plasmalogin (exactly one command, run by the owner):
+  sudo systemctl restart plasmalogin.service
+and logs in again, the first post-restart capture is:
+  pid=$(pgrep -u duka -x kwin_wayland | head -1)
+  grep -E 'sm750hdmidrm_gbm|libgallium-sm750hdmifb|libgallium-25.3.6|libEGL_mesa' /proc/$pid/maps
+  journalctl -b --since '<login time>' | grep -c 'sm750hdmidrm: SM750 screen created'
+  env -i PATH=/usr/bin:/bin HOME=/mega/tmp/sm750 LC_ALL=C python3 -u tools/mesa-gallium/probe/gbm-display.py --card /dev/dri/card0
+which must show both gallium images mapped, the private gbm backend, EGL_DRIVER sm750hdmidrm,
+and the pointer A/B then writes docs/evidence/mesa-gallium/20-pointer-step.txt with AC4 PASS or FAIL.
+Rollback stays available and unexecuted: rpm -e sm750hdmifb-mesa (T7 test at
+docs/evidence/mesa-gallium/18-rollback.txt, executed only if the owner keeps or drops the package).

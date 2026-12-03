@@ -7821,3 +7821,53 @@ owner; committed and pushed to origin main.
   docs/evidence/packaging/01-06, docs/LOGBOOK.md.
 - Outcome: override item closed under option (a); the three digests stay valid;
   commit and push follow in this session.
+
+## 2026-12-03T09:52Z - T8 preflight: installed private stack proven against the pinned payload, Fedora state unchanged (gem-devops subagent)
+
+- Actor: gem-devops subagent (uid 1005), read-only; no root, no install, no
+  systemctl, no VT change, no compositor start, no signal/attach/trace, no other
+  user's environment read. plasmalogin was not touched.
+- Action: verified on the base commit `f23c463` the rpmdb state after the owner
+  install of `sm750hdmifb-mesa-25.3.6-2.fc43.x86_64` (payload 4903551 B,
+  sha256 `da3c6609`) and wrote the pre-restart evidence file before any restart
+  is commanded.
+- Installed payload: the four `rpm -ql` paths
+  (`/usr/lib64/gbm/libEGL_sm750hdmifb.so.0`,
+  `/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so`,
+  `/usr/lib64/gbm/sm750hdmidrm_gbm.so`,
+  `/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json`) are byte-identical
+  to `docs/evidence/mesa-gallium/19-package-gbm.txt:9-12`: libEGL `ada76664`
+  483545 B, gallium `769eb87b` 22540585 B, backend `c72c0dc4` 36961 B, JSON
+  `2b9f2fe2` 127 B; `rpm -V sm750hdmifb-mesa` silent exit 0.
+- Self-contained: each of the three libraries has exactly one RUNPATH entry with
+  value `[$ORIGIN]` and no RPATH; SONAMEs are the private names; the only
+  non-system NEEDED resolves to
+  `/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so`; `ldd` under `env -i`
+  reports no not-found; `dlopen` of the private libEGL under `env -i` maps only
+  the two private files under `/usr/lib64/gbm`; no `/mega/tmp` path remains in
+  the payload. This closes the pkgshim finding at the installed level.
+- Fedora side unchanged: `/usr/lib64/dri` still 63 entries with 60 symlinks to
+  `libdril_dri.so`, listing identical to
+  `docs/evidence/packaging/11-t5-before.txt`; `/lib64/libgallium-25.3.6.so` still
+  `4eafb909`; mesa 25.3.6-3.fc43 and libglvnd 1.7.0-8.fc43 not reinstalled today;
+  `rpm -V` silent on all four; `50_mesa.json` still `cd3881df`; the superseded
+  `/usr/lib64/sm750hdmifb-mesa` prefix is gone.
+- Selection: `05_sm750hdmifb-mesa.json` still names the absolute private libEGL;
+  a fresh env-free client on `/dev/dri/card0` reports `GBM_BACKEND drm`,
+  `GBM_BACKEND_OBJECTS /usr/lib64/gbm/sm750hdmidrm_gbm.so`,
+  `EGL_DRIVER sm750hdmidrm`, `GL_ERROR 0`, `RESULT PASS`; `/dev/dri/card1`
+  (10de:1b81) still reports `GBM_BACKEND nvidia`, empty `EGL_DRIVER` and
+  `GL_RENDERER NVIDIA GeForce GTX 1070/PCIe/SSE2`, matching the pre-install
+  decline arm at `docs/evidence/mesa-gallium/15-no-env-selector.txt:105-118`.
+- Compositor: kwin_wayland pid 2696 and Xwayland pid 2829 (uid 1000) started at
+  2026-12-03T04:40:42Z, 18370 s before the RPM INSTALLTIME of
+  2026-12-03T09:46:52Z, so they cannot have mapped the private paths; the literal
+  `/proc/<pid>/maps` read is denied to this uid (exact `Permission denied`
+  recorded), so the after-restart map list is captured by the owner in T8.
+- Files: docs/evidence/mesa-gallium/20-t8-preflight.txt, docs/LOGBOOK.md.
+- Evidence: docs/evidence/mesa-gallium/20-t8-preflight.txt (529 lines, 27051 B,
+  ASCII-only, every command and its exact output, verdicts C1-C5 and the owner
+  restart step).
+- Outcome: pre-restart gate is GO for the owner-commanded
+  `sudo systemctl restart plasmalogin.service`; no package action was taken in
+  this session. Commit and push follow in this session.
