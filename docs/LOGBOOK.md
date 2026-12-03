@@ -8195,3 +8195,52 @@ owner; committed and pushed to origin main.
   `tools/sm750-cursor-probe.py`, `packaging/sm750hdmifb.spec`,
   `docs/evidence/mesa-gallium/22-cursor-fb-floor.txt`, `docs/LOGBOOK.md`.
   Commit and push follow in this session.
+
+## 2026-12-03T11:15Z - Correction and completion to the 11:09Z T8-FIX-MINFB entry: the tools package release moves to 3 with the module (gem-implementer subagent)
+
+- Actor: gem-implementer subagent (uid 1005), no root, no install, no module
+  reload, no VT/seat/logind/plasmalogin action, no KWin change. Names and
+  corrects the 2026-12-03T11:09Z T8-FIX-MINFB entry, which named only
+  `packaging/sm750hdmifb.spec` in its release bump.
+
+- Finding: `sm750-pkg install` selects the newest sm750hdmifb and
+  sm750hdmifb-tools RPMs from one build tree and refuses a version or release
+  mismatch (`/usr/local/sbin/sm750-pkg`, find_pair: "release mismatch"). The
+  tools spec still carried Release 2, so the module at 0.6.20-3 alone would
+  have made the owner's next install refuse. The two specs move together, as
+  the tools changelog already records for every earlier release.
+
+- Action: `packaging/sm750hdmifb-tools.spec:22` Release 2 -> 3 (Version stays
+  0.6.20) and a new top changelog entry at :74 saying the tools payload is
+  unchanged and both halves move together.
+
+- Action: `docs/evidence/mesa-gallium/22-cursor-fb-floor.txt` section 7 now
+  records the tools spec bump and the pair rule; the `Files:` line in the
+  11:09Z entry is thereby incomplete, not wrong. This entry is the addition.
+
+- State, read-only: `sm750-pkg status` reports "install would refuse: build
+  tree /mega/tmp/sm750/t6/rpmbuild/RPMS is missing" and the loaded module is
+  still 0.6.20 with the card held (lsmod refcount 251), so no owner action was
+  simulated. The owner must build the 0.6.20-3 module and tools RPMs into that
+  tree (rootless rpmbuild, both specs), then install.
+
+- Hardware-cursor acceptance is still unproven: the running module predates
+  this change and PANEL_HWC_ADDRESS remains 0x00000000. It needs the rebuilt
+  module and a 20 s sweep showing PANEL_HWC_ADDRESS nonzero with cursor_us > 0.
+
+- Probe, re-run at 11:56Z on the uncommitted tree:
+  `tools/sm750-cursor-probe.py /dev/dri/card0` exits 1 on the loaded 0.6.20-2
+  module with `64x64: ... addfb2 ret=-22 errno=22 fb=0` and
+  `320x200: ... addfb2 ret=0 errno=0 fb=43`; the only change from the 11:09Z
+  run is the fb id (47 -> 43). The failure is expected until the module is
+  rebuilt and loaded.
+
+- Checks, re-run at 11:56Z: `make check` exit 0 (18 recipe commands,
+  hardware-cursor line "57 assertions, 5 planted controls"),
+  `./tests/check-whitespace.sh` exit 0, `./tests/audit-release.sh` exit 0,
+  `./tests/check-hardware-cursor.sh` exit 0. Logs under
+  `/mega/tmp/sm750/t8-finish/`.
+
+- Files: `packaging/sm750hdmifb-tools.spec`,
+  `docs/evidence/mesa-gallium/22-cursor-fb-floor.txt`, `docs/LOGBOOK.md`.
+  Commit and push follow in this session.

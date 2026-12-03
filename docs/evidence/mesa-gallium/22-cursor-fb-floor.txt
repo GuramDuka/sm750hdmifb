@@ -104,7 +104,7 @@ read-write DRM device.
       `return MODE_BAD;`, and evaluates the boundary cases: 319x200 and
       320x199 must be rejected, 320x200 and 1920x1080 must be accepted.
 - Callsite tests/check-hardware-cursor.sh:234.
-- Planted controls 4 and 5, tests/check-hardware-cursor.sh:285-327:
+- Planted controls 4 and 5, tests/check-hardware-cursor.sh:289-321:
   control 4 copies src/sm750_drm.c, restores min_width = 320, and requires
   check_framebuffer_floor to fail; control 5 copies it, replaces the guard
   condition with `false`, and requires check_framebuffer_floor to fail.
@@ -144,12 +144,17 @@ command must exit 0 with both addfb2 calls returning 0.
 7. Release
 ----------
 packaging/sm750hdmifb.spec:27 Release 2 -> 3 (Version stays 0.6.20) and a new
-top changelog entry at :362. `sm750-pkg install` is a no-op when the Version
-and Release pair is unchanged, so the release bump is what makes the new RPM
-replace the installed one. DKMS keys its cache on the DKMS version string
-(0.6.20), so logbook 2026-12-03 (docs/LOGBOOK.md:7040) shows a plain install
-can still report "already built"; in that case remove followed by install is
-the rebuild path.
+top changelog entry at :362. The tools package moves with it:
+packaging/sm750hdmifb-tools.spec:22 Release 2 -> 3 with a new top changelog
+entry, because sm750-pkg install selects the module and tools RPMs as one pair
+and refuses a release mismatch; the tools payload itself is unchanged, the
+spec says so, and both halves of the release move together.
+
+`sm750-pkg install` is a no-op when the Version and Release pair is unchanged,
+so the release bump is what makes the new RPM replace the installed one. DKMS
+keys its cache on the DKMS version string (0.6.20), so logbook 2026-12-03
+(docs/LOGBOOK.md:7040) shows a plain install can still report "already built";
+in that case remove followed by install is the rebuild path.
 
 8. Checks run
 -------------
@@ -168,6 +173,22 @@ the rebuild path.
 - tests/audit-release.sh: exit 0, "Release audit passed:
   /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt".
   Combined log: /mega/tmp/sm750/t8-fix-minfb/release-checks.log.
+
+- Re-run at completion, 2026-12-03T11:56Z, on the uncommitted tree; logs under
+  /mega/tmp/sm750/t8-finish/:
+  make check exit 0 (18 recipe commands, 429-line log, hardware-cursor line
+  "57 assertions, 5 planted controls"), tests/check-whitespace.sh exit 0,
+  tests/audit-release.sh exit 0, tests/check-hardware-cursor.sh exit 0
+  ("57 assertions, 5 planted controls"). tools/sm750-cursor-probe.py
+  /dev/dri/card0 still exits 1, as expected before the module is rebuilt:
+
+  /dev/dri/card0: 64x64 ARGB8888 framebuffer rejected; the framebuffer floor still blocks the cursor plane
+  /dev/dri/card0 64x64: dumb ret=0 errno=0 handle=1 pitch=256 size=16384 | addfb2 ret=-22 errno=22 fb=0
+  /dev/dri/card0 320x200: dumb ret=0 errno=0 handle=1 pitch=1280 size=258048 | addfb2 ret=0 errno=0 fb=43
+  exit=1
+
+  Only the fb id differs from the section 2 run (43 vs 47); 64x64 addfb2
+  still returns -22 with errno 22.
 
 9. What is not proven
 ---------------------
