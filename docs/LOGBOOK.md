@@ -8021,3 +8021,49 @@ owner; committed and pushed to origin main.
 - Outcome: the committed tree and the release archive agree again; the
   recorded lesson is that any commit adding tracked files needs
   `./build-package.sh` before `./tests/audit-release.sh` can pass.
+
+## 2026-12-03T10:06Z - T8 measurement: pointer-step sweep on the installed private stack, AC4 FAIL (3 of 236 lines above 64 rows, cursor plane never bound) (gem-implementer subagent)
+
+- Actor: gem-implementer subagent; the owner was present for the whole sweep.
+  Read-only for system state except the allowlisted `sm750-param` write and
+  the 20 s allowlisted `sm750-mouse` pointer injection; no VT, seat, logind or
+  plasmalogin change, no module reload, no reboot, no other-uid signal, no
+  /proc/<pid>/environ read. The sweep moves the on-screen pointer for 20 s.
+- Action: measured task T8 on the installed
+  `sm750hdmifb-mesa-25.3.6-2.fc43.x86_64` (RPM sha256 `da3c6609...15c3`) as
+  loaded by the restarted KWin (pid 3527059 maps 5 `libEGL_sm750hdmifb.so.0` +
+  5 `libgallium-sm750hdmifb-25.3.6.so` + 5 `sm750hdmidrm_gbm.so`; Xwayland
+  pid 3529099 maps 5+5), module 0.6.20 (srcversion
+  `680909EDCC6A073D95A22FF`). Set `staging_timing` N->Y through
+  `/usr/local/sbin/sm750-param` (readback Y), took a 14.17 s still baseline
+  (0 staging-bench lines), ran
+  `sudo /usr/local/sbin/sm750-mouse --seconds 20 --rate 10 --pattern jitter`
+  (200 events, exit 0), then restored Y->N.
+- Numbers: 236 staging lines in 20.13 s; rows_copied median 0, p90 44, max
+  1080; 3 lines above 64 rows (102, 1080, 1080; the two 1080 lines are the full
+  4147200-byte frame); dma_bytes 0; cursor_us 0 on all 236 lines; upload_us
+  median 7287.5; upload_us max 29706. Still baseline: 0 lines.
+- AC4: FAIL against the unchanged predicate (plan.yaml:7, plan.yaml:139):
+  3 of 236 lines exceed 64 rows and zero staging lines was not achieved;
+  dma_bytes=0 satisfies the byte half only because staging is CPU-copied.
+  cursor_us=0 on every line and PANEL_HWC_ADDRESS=0x00000000 in the 49-register
+  dump at 2026-12-03T10:05:15Z, so the SM750 hardware cursor plane is never
+  bound: KWin 6.7.6 maps Cursor to CursorOnly only when !plane ||
+  isVirtualMachine (`src/backends/drm/drm_layer.cpp:34-54`), and the driver
+  selection alone did not move the cursor plane. Threshold reported, not
+  relaxed; KWin not patched.
+- Evidence: `docs/evidence/mesa-gallium/21-t8-pointer-step.txt` (490 lines,
+  59098 B) carries the maps lines, parameter readbacks, the register dump, the
+  236 raw staging lines verbatim as a delimited 236-line block, the two raw
+  capture sha256s, the computed table, the comparison with arm A (`89d8c86`)
+  and arm B2 (`54b4662`), and the AC4 FAIL reason. Raw captures under
+  `/mega/tmp/sm750/t8/` are transient.
+- Files: `docs/evidence/mesa-gallium/21-t8-pointer-step.txt`,
+  `docs/LOGBOOK.md`. No `src/`, `mesa/`, `packaging/`, `tests/` or
+  `docs/plan` change.
+- Outcome: the T8 measurement is recorded and AC4 FAIL returns T8 to its wave.
+  The plan's T8 block names `20-pointer-step.txt`, but 20 is the preflight file
+  `20-t8-preflight.txt`; this evidence is 21 per the orchestrator assignment and
+  the plan is not edited. `./tests/check-whitespace.sh` still fails on the
+  pre-existing trailing whitespace in `20-t8-preflight.txt` (3 lines), not on
+  this file.
