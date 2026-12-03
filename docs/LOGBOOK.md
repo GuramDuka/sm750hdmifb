@@ -7692,3 +7692,78 @@ owner; committed and pushed to origin main.
   7.3.3-100, 7.3.4-100 and 7.3.5-100.
 - Outcome: T7 repair 3 committed and pushed; the wave-5 gate findings N1 and N2
   are closed with evidence rather than a new review.
+
+## 2026-12-03T09:46Z Plan revision 11: wave-5 gate exhausted, N1/N2 closed, digests pinned
+
+- Actor: gem-planner (planning only; no code, spec, test, README, helper or
+  evidence file touched).
+- Action: wrote revision 11 of `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`
+  on top of revision 10 at `d7a9ee4`, recording the wave-5 gate outcome and the
+  repair round committed at `7bd2191`.
+- Kept byte-identical: the objective, the five acceptance criteria, the
+  `baseline` block, and the T1-T5 task blocks (T5 stays completed with its
+  NO-GO at `95d9381`).
+- Recorded (D-gate): the wave-5 gate is exhausted after exactly two attempts -
+  attempt 1 had both reviewers blocking, attempt 2 had the code reviewer
+  (`ses_dc7ac4140ffea9Te1ZJIgx7btx`) blocking on N1 and N2 and the integration
+  reviewer (`ses_dc7ac2005ffeklCW88J4GNNoVn`) warning with no blocker and six
+  non-blocking warnings - so no third attempt may be scheduled; repairs
+  continue as ordinary tasks and T6 is the acceptance path, extended to verify
+  N1 and N2 are closed by name. Owner instruction `m00730` to proceed without
+  waiting is the authority for not pausing.
+- Recorded (N1, N2 closed at `7bd2191`): the guard cuts every provide at the
+  first `(` and fixed-string compares `libgbm.so.1`, `libEGL_mesa.so.0` and
+  `libgallium-25.3.6.so`, with a negative control over the synthetic forms;
+  `packaging/sm750hdmifb-mesa.README:14` is `769eb87b` and
+  `tests/check-mesa-rpm.sh` asserts exactly four README sha256 lines equal to
+  the four spec globals. `AutoProv: no` plus three explicit Provides removed
+  the distribution provide `libgallium-25.3.6.so(...)` and a latent unsatisfied
+  auto-require.
+- Recorded (D-digests): accepted RPM
+  `da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3`
+  (4903551 B), SRPM
+  `d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91`, helper
+  `23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904`
+  (6892 B), byte-identical over two builds with `SOURCE_DATE_EPOCH 1764547200`
+  and `_buildhost reproducible.sm750`; the withdrawn `ded81177`, `0066f7bd` and
+  `0de8e659` are history only. The RPM moved with the spec text and the SRPM
+  with Source5; no payload byte changed. The three values are pinned in six
+  places and T7 and T6 verify all six agree, closing the no-plan-side-digest-pin
+  warning.
+- Recorded (D-F1F4, D-rpm-query): F1 rollback probe executable, F2 staged cpio
+  in `tests/check-rpm-dkms.sh`, F3 RUNPATH exactly `[$ORIGIN]`, F4 non-vacuous
+  ownership loop, with the plan text authoritative and the two other documents'
+  label variants marked superseded rather than rewritten; the file-list check is
+  `rpm -qpl` (rpm 6.0.2 rejects `rpm -qp --files`) and ownership is read with
+  `rpm -qa --filesbypkg`. The superseded wording in revision 10 is left in place
+  as history and superseded by the dated decision, not edited.
+- Recorded (rpmdb h#12023): identified read-only as
+  `intel-oneapi-common-licensing-2022.2.1` (106740 B, five files under
+  `/opt/intel/oneapi/licensing/2022.2.1`); the sqlite query of
+  `/usr/lib/sysimage/rpm/rpmdb.sqlite` returns zero rows for `/usr/lib64/gbm`,
+  `/usr/share/glvnd/egl_vendor.d` and the four payload basenames, so the skipped
+  header cannot own a checked path. Evidence:
+  `docs/evidence/packaging/rpmdb-skip-12023.txt`.
+- Amended: T7 stays in repair until the `SM750_MESA_RPM_WORK` item lands (the
+  control build exited 1 after the rebase; either the override is made to work
+  end to end or it is removed with the build root documented, and that repair
+  must not change the spec, the README or the helper so the digests stay valid),
+  and its criteria now include the `rpm -qpl` wording, the Provides/AutoProv
+  closure, the N1/N2 guard assertions, the six-place digest agreement, the
+  override resolution and the h#12023 disposition. T8 gains the owner's root
+  helper refresh as its first step (`sudo install -m 0755 -o root -g root
+  packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa`, because the installed
+  helper's `RPM_SHA256` pin is stale and would reject the new RPM) and keeps the
+  installed `[$ORIGIN]` assertion, the `/proc/<kwin-pid>/maps` identity proof,
+  the no-env selection run, the owner-moved pointer A/B against arm A `89d8c86`
+  and the rollback transcript at `docs/evidence/mesa-gallium/18-rollback.txt`.
+  T6 gains the gate record, the four dated decisions, the N1/N2 closure by name,
+  the digest agreement, the h#12023 disposition and the post-repair T7
+  completion.
+- Validation: `python3 yaml.safe_load` parses the file (revision 11,
+  replan_count 8, waves T7 5 / T8 6 / T6 7, no task depending on a later wave);
+  an ASCII scan found no non-ASCII byte; the objective and all five acceptance
+  criteria compare equal to `d7a9ee4`.
+- Files: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`, `docs/LOGBOOK.md`.
+- Outcome: plan revision 11 committed and pushed; T7 remains in repair and the
+  `SM750_MESA_RPM_WORK` item stays with the packaging session.

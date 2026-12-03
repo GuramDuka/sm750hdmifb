@@ -32,99 +32,86 @@ risk_signals:
   - runpath_injection
   - review_findings_open
   - t7_in_repair
+  - work_override_unproven
+  - rpmdb_header_skip
 status: "pending"
 tldr: |
-  Revision 10 keeps the objective and the five acceptance criteria unchanged
-  and acts on the wave-5 review gate, where both reviewers blocked, one of them
-  on a security defect in the shipped bytes. The payload digests, the rollback
-  commands and two plan-level criteria are corrected, and T7 is recorded as in
-  repair until its commit and re-pinned RPM land.
+  Revision 11 keeps the objective and the five acceptance criteria unchanged
+  and records the wave-5 gate outcome: the gate is exhausted after exactly two
+  attempts, so no third attempt may be scheduled, repairs continue as ordinary
+  tasks, and the wave-7 independent acceptance (T6) is the acceptance path.
 
-  (1) T5 delivered its verdict as NO-GO at 95d9381
-  (docs/evidence/mesa-gallium/15-no-env-selector.txt; criteria 2, 3, 6, 7 and
-  8 failed). The glvnd-only vendor cannot take over the screen: stock
-  /usr/lib64/libgbm.so.1 loads /usr/lib64/gbm/dri_gbm.so inside
-  gbm_create_device, that backend maps Fedora libgallium and creates the
-  kms_swrast screen before any EGL vendor runs (loader.c:756 logs
-  driver (null)), and platform_drm.c:50-53 then reads a dri_private that never
-  existed. The evidence is kept and the task is not re-run; revision 9 records
-  that the NO-GO no longer stops the plan.
+  (1) Wave-5 attempt 2, the last allowed: the code reviewer blocked on two
+  findings. N1: the distribution-SONAME guard at tests/check-mesa-rpm.sh:292
+  was vacuous, because rpm provides
+  libgallium-25.3.6.so(libgallium-25.3.6.so)(64bit) and the old expression
+  could never match, while line 295 printed a false "no distribution SONAME
+  provided". N2: packaging/sm750hdmifb-mesa.README:14 still carried the
+  withdrawn libgallium digest ed0a5140. The integration reviewer returned a
+  warning with no blocker: every check reproduced at rc=0, two byte-identical
+  builds, and six non-blocking warnings (the stale README digest, the invalid
+  "rpm -qp --files" wording, the rpmdb skipped header h#12023, the unusable
+  SM750_MESA_RPM_WORK override, conflicting F1-F4 numbering, no plan-side
+  digest pin).
 
-  (2) R2 is GO at bbf458d (docs/evidence/mesa-gallium/17-gbm-backend-spike.txt,
-  RESULT PASS, 34-row criterion table). Stock libgbm selects
-  /usr/lib64/gbm/sm750hdmidrm_gbm.so by drmGetVersion(fd)->name
-  (src/gbm/main/backend.c:148-163), so the SM750 screen exists before any EGL
-  vendor runs; the private EGL vendor then hands that already-SM750 gbm device
-  to the private gallium. Measured under unshare -r -m plus env -i carrying
-  only PATH/HOME/LC_ALL: EGL_DRIVER sm750hdmidrm, GL_ERROR 0, the SM750 screen
-  line once per process in two processes, 3/3 NVIDIA fds refused with their own
-  renderers intact, and the negative control with the backend renamed away
-  reverts to kms_swrast.
+  (2) T7 repair round 3 at 7bd2191 closed N1, N2 and three of the warnings:
+  AutoProv: no plus three explicit Provides for the private libraries, which
+  also removed the distribution provide libgallium-25.3.6.so(...) and a latent
+  unsatisfied auto-require; README:14 is 769eb87b and tests/check-mesa-rpm.sh
+  asserts exactly four README sha256 lines equal to the four spec globals; the
+  guard cuts every provide at the first '(' and fixed-string compares
+  libgbm.so.1, libEGL_mesa.so.0 and libgallium-25.3.6.so, with a negative
+  control over the synthetic forms; SM750_MESA_RPM_WORK is rebased from the
+  helper default root.
 
-  (3) Security finding and remediation: the selector-05-gbm
-  libgallium-sm750hdmifb-25.3.6.so was built with RUNPATH
-  /mega/tmp/sm750/mesa-gallium/pkgshim. /mega/tmp/sm750 is mode 0777
-  non-sticky, so any local user could plant libLLVM.so.21.1 or libdrm.so.2
-  there and inject code into every process that loads the private stack,
-  root-run EGL clients included. Fixed at 94139e6: mesa/build.sh:167 and :195
-  patchelf --set-rpath '$ORIGIN' on both selector copies,
-  tests/check-mesa-gallium.sh asserts an exact [$ORIGIN] match, and
-  docs/evidence/mesa-gallium/17 carries the remediation arm. The gallium
-  digest moved from ed0a5140 to 769eb87b; the EGL ada76664, the backend
-  c72c0dc4 and the json 2b9f2fe2 are unchanged. The old pin is withdrawn, not
-  silently rewritten, and the RPM pins stay stale until this task rebuilds.
+  (3) D-digests: the accepted build is RPM da3c6609 (4903551 bytes), SRPM
+  d74eede3 and helper 23d6c29f (6892 bytes), byte-identical over two builds
+  with SOURCE_DATE_EPOCH 1764547200 and _buildhost reproducible.sm750. The RPM
+  moved with the spec text and the SRPM with Source5 (the README); no payload
+  byte changed. The withdrawn digests ded81177, 0066f7bd and 0de8e659 are
+  history only. The three values are pinned in six places and T6 checks all six
+  agree, which closes the no-plan-side-digest-pin warning.
 
-  (4) T7 ships exactly the four selector-05-gbm MANIFEST paths with the
-  remediated sha256: /usr/lib64/gbm/sm750hdmidrm_gbm.so c72c0dc4,
-  /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so 769eb87b,
-  /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 ada76664 and
-  /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json 2b9f2fe2. Every path
-  is uniquely named, no Fedora-owned byte is replaced, and the backend file is
-  the third entry in /usr/lib64/gbm beside dri_gbm.so and nvidia-drm_gbm.so.
+  (4) The rpmdb skipped header h#12023 is identified read-only as
+  intel-oneapi-common-licensing-2022.2.1 (106740 bytes, five files under
+  /opt/intel/oneapi/licensing/2022.2.1); a sqlite query of
+  /usr/lib/sysimage/rpm/rpmdb.sqlite returns zero rows for /usr/lib64/gbm,
+  /usr/share/glvnd/egl_vendor.d and the four payload basenames, so it cannot
+  own a checked path (docs/evidence/packaging/rpmdb-skip-12023.txt).
 
-  (5) Two dated decisions resolve plan-level conflicts. (a) T7's owned-path
-  set includes four whitespace-only edits - docs/evidence/mesa-gallium/
-  15-no-env-selector.txt, docs/evidence/mesa-gallium/17-gbm-backend-spike.txt,
-  mesa/patches/0002-no-env-selector.patch and
-  mesa/patches/0003-sm750-gbm-backend.patch - because make check runs
-  tests/check-whitespace.sh and those files were red at d13598b; without them
-  T7 criterion 8 and criterion 9 cannot both hold. (b) T7 criterion 4 is
-  re-anchored by content, not by line number, because the spec rewrite moved
-  the selector text away from spec:88/:124/:132 and
-  tests/check-mesa-rpm.sh:251.
+  (5) Still open in a follow-up session: the SM750_MESA_RPM_WORK control build
+  exited 1 despite the rebase. Either the override is made to work end to end
+  or it is removed and the build root documented as fixed; the repair must not
+  change the spec, the README or the helper, so the three digests stay valid.
+  T7 completes with that commit and its result recorded, and T8 depends on it.
 
-  (6) The four reviewer findings are closed with evidence: the rollback
-  commands now call the existing tools/mesa-gallium/probe/gbm-display.py
-  instead of nonexistent gbm-probe/egl-probe; tests/check-rpm-dkms.sh stages
-  the rpm2cpio output instead of aborting rc=141 on SIGPIPE under pipefail;
-  the RUNPATH defect is the fix in (3); and the pre-install ownership loop in
-  tests/check-mesa-rpm.sh:459 plus the /usr/lib64/gbm ownership wording in
-  docs/PACKAGING-RPM.md and docs/LOGBOOK.md are corrected. T6 verifies each
-  closure against a named evidence path.
+  (6) D-F1F4 ends the label conflict: F1 rollback probe executable, F2 staged
+  cpio in tests/check-rpm-dkms.sh, F3 RUNPATH exactly [$ORIGIN], F4 non-vacuous
+  ownership loop; this plan is authoritative and the two other documents'
+  variants are superseded, not rewritten. D-rpm-query ends the file-list
+  wording: the query is rpm -qpl (rpm 6.0.2 rejects rpm -qp --files) and
+  ownership is read with rpm -qa --filesbypkg.
 
-  (7) T8 stays owner-gated install plus measurement and now also proves the
-  installed bytes: readelf -d on the three installed libraries prints exactly
-  [$ORIGIN] with no /mega/tmp path, the installed sha256 equal the four pins,
-  /proc/<kwin-pid>/maps lists the backend and the private gallium, and the
-  SM750 screen line appears once in the session journal. It reports AC4 PASS
-  or FAIL with numbers; stock KWin 6.7.6 uses CursorOnly only when !plane ||
-  isVirtualMachine (src/backends/drm/drm_layer.cpp:34-54), so a FAIL names
-  that and does not patch KWin.
+  (7) T8 gains the owner's root helper refresh as its first step, sudo install
+  -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa,
+  because the installed helper still pins the superseded RPM and would reject
+  the da3c6609 bytes. It keeps the installed [$ORIGIN] assertion on all three
+  libraries, the /proc/<kwin-pid>/maps identity proof, the no-env selection
+  run, the owner-moved pointer A/B against the recorded arm A 89d8c86, and the
+  rollback transcript at docs/evidence/mesa-gallium/18-rollback.txt.
 
-  (8) Rollback is the named four-path removal test in
-  docs/evidence/mesa-gallium/18-rollback.txt, executed at T8 through
-  tools/mesa-gallium/probe/gbm-display.py under env -i: the four payload
-  paths disappear, /usr/lib64/gbm returns to dri_gbm.so and
-  nvidia-drm_gbm.so, the /usr/lib64/dri and vendor listings are unchanged,
-  50_mesa.json keeps cd3881df, and EGL_DRIVER is kms_swrast again.
+  (8) T6 gains the wave-5 gate record, the four dated decisions, the N1 and N2
+  closure by name, the digest agreement across the six places, the h#12023
+  disposition and the post-repair T7 completion, so the acceptance review
+  covers what this revision changed.
 
-  Waves: T7 package (wave 5, in repair at revision 10), T8 install and pointer
-  A/B (wave 6), T6 acceptance (wave 7). T5 stays in the dependency chain as
-  the recorded NO-GO.
+  Waves: T7 package (wave 5, in repair until the override item lands), T8
+  install and pointer A/B (wave 6), T6 acceptance (wave 7). T5 stays in the
+  dependency chain as the recorded NO-GO.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 10
-replan_count: 7
+revision: 11
+replan_count: 8
 planner_revision_used: true
 
 decisions:
@@ -170,6 +157,15 @@ decisions:
   - "2026-12-02 (revision 10, reviewer finding F2 closed): tests/check-rpm-dkms.sh:583 aborted rc=141 in two of two runs because rpm2cpio piped into cpio dies on SIGPIPE under pipefail. The check now stages the rpm2cpio output in a file and feeds cpio from that file, so T7 criterion 8 and criterion 5 are reproducible."
   - "2026-12-02 (revision 10, reviewer finding F4 closed): the ownership loop at tests/check-mesa-rpm.sh:459 was vacuous before install and the /usr/lib64/gbm ownership was stated wrongly at docs/PACKAGING-RPM.md:740, :866 and docs/LOGBOOK.md:7355. The loop now checks the built header list against rpm -qp --files and the directory is recorded as owned by nvidia-driver-libs-580.196.07-1.fc42.x86_64."
   - "2026-12-02 (revision 10, T7 status is in repair): 76867d0 delivered the four-path package and 94139e6 replaced the pkgshim RUNPATH, but at b0f4997 the repair commit and the RPM and helper sha256 rebuilt from the 769eb87b bytes were still uncommitted; this revision claims no T7 completion and T8 depends on the re-pinned RPM."
+  - "2026-12-03 (revision 11, D-gate): the wave-5 gate is exhausted after exactly two attempts - attempt 1 had both reviewers blocking, attempt 2 had the code reviewer blocking on N1 and N2 and the integration reviewer warning with no blocker - so no third wave-5 attempt may be scheduled; repairs continue as ordinary tasks and the wave-7 independent acceptance T6 is the acceptance path, extended to verify N1 and N2 are closed by named evidence. Owner instruction m00730 to proceed without waiting is the authority for not pausing."
+  - "2026-12-03 (revision 11, D-digests): the accepted build is RPM da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 bytes), SRPM d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91 and helper packaging/sm750-mesa.sh 6892 bytes sha256 23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904, byte-identical over two builds with SOURCE_DATE_EPOCH 1764547200 and _buildhost reproducible.sm750; the withdrawn digests ded81177, 0066f7bd and 0de8e659 are history only. The RPM digest moved with the spec text and the SRPM digest with Source5 (the README); no payload byte changed."
+  - "2026-12-03 (revision 11, D-F1F4): F1-F4 mean F1 the rollback probe is executable (tools/mesa-gallium/probe/gbm-display.py), F2 the rpm2cpio archive is staged in tests/check-rpm-dkms.sh, F3 the RUNPATH is exactly [$ORIGIN], F4 the ownership loop is non-vacuous; this plan text is authoritative and the label variants in docs/PACKAGING-RPM.md and docs/evidence/mesa-gallium/19-package-gbm.txt are superseded, not rewritten."
+  - '2026-12-03 (revision 11, D-rpm-query): the file-list check is rpm -qpl (or rpm -qp --qf "[%{FILENAMES}\n]"), not rpm -qp --files, which rpm 6.0.2 rejects; ownership is read with rpm -qa --filesbypkg. This supersedes the rpm -qp --files wording in the revision-10 F4 decision and in T7 criterion 2, which could not have run as written.'
+  - "2026-12-03 (revision 11, N1 and N2 closed): N1 closed at 7bd2191 - every provide is cut at the first '(' and fixed-string compared against libgbm.so.1, libEGL_mesa.so.0 and libgallium-25.3.6.so, with a negative control over the synthetic forms; N2 closed at 7bd2191 - packaging/sm750hdmifb-mesa.README:14 is 769eb87b and tests/check-mesa-rpm.sh asserts exactly four README sha256 lines equal to the four spec globals. Evidence: docs/evidence/mesa-gallium/19-package-gbm.txt."
+  - "2026-12-03 (revision 11, rpmdb h#12023): the skipped header h#12023 with a BAD OpenPGP signature is intel-oneapi-common-licensing-2022.2.1 (106740 bytes, five files under /opt/intel/oneapi/licensing/2022.2.1); a read-only sqlite query of /usr/lib/sysimage/rpm/rpmdb.sqlite returns zero rows for /usr/lib64/gbm, /usr/share/glvnd/egl_vendor.d and the four payload basenames, so it cannot own a checked path and the ownership arm needs no rerun (docs/evidence/packaging/rpmdb-skip-12023.txt)."
+  - "2026-12-03 (revision 11, plan-side digest pin): the three D-digests values are pinned in six places - the spec globals and %prep gate, packaging/sm750-mesa.sh:50 RPM_SHA256, tests/check-mesa-rpm.sh, docs/ROOT-ACTIONS.md row 19, docs/PACKAGING-RPM.md:853-854 and docs/evidence/mesa-gallium/19-package-gbm.txt - and T7 and T6 verify all six agree, which closes the reviewer warning that the plan itself carried no digest pin."
+  - "2026-12-03 (revision 11, T7 completion condition): T7 stays in repair until the SM750_MESA_RPM_WORK item lands - the control build exited 1 after the rebase, so either the override is made to work end to end or it is removed and the build root documented as fixed; that commit must not change packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README or packaging/sm750-mesa.sh, so the three D-digests values stay valid, and the result is recorded in docs/evidence/mesa-gallium/19-package-gbm.txt."
+  - "2026-12-03 (revision 11, T8 first step): the owner's root helper refresh comes first - sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa - because the installed helper's RPM_SHA256 pin is stale and would reject the da3c6609 RPM; the install is refused until the installed helper is 6892 bytes sha256 23d6c29f... with RPM_SHA256 da3c6609..."
 
 assumptions:
   - "glvnd loads vendor libraries with RTLD_LOCAL, reads vendor files from /usr/share/glvnd/egl_vendor.d in filename sort order and takes the first vendor that returns a display."
@@ -197,16 +193,15 @@ assumptions:
 
 planning_context:
   relevant_context:
-    - "HEAD b0f4997 (parents 94139e6, 76867d0): 76867d0 packaged the four measured gbm files at 76867d0, 94139e6 fixed the /mega/tmp/sm750/mesa-gallium/pkgshim RUNPATH to $ORIGIN at mesa/build.sh:167 and :195, and the repair of the four review findings was still uncommitted in seven files."
-    - "docs/evidence/mesa-gallium/17-gbm-backend-spike.txt is 898 lines with the remediation arm at 580-600; selector-05-gbm digests are libgallium 769eb87b (was ed0a5140 with the pkgshim RUNPATH), libEGL ada76664, backend c72c0dc4, json 2b9f2fe2."
-    - "Wave-5 gate attempt 1: both reviewers blocking; code review ses_dc7d8dbdbffepGXlWwHjw4vrLx (nonexistent gbm-probe/egl-probe at docs/PACKAGING-RPM.md:898-899 plus three non-blocking doc inaccuracies), integration review ses_dc7d8fc19ffe2wmQCW31zowL4w (tests/check-rpm-dkms.sh:583 rc=141 in 2/2 runs, the RUNPATH defect, tests/check-mesa-rpm.sh:459 vacuous ownership loop, /usr/lib64/gbm ownership misstated at docs/PACKAGING-RPM.md:740/:866 and docs/LOGBOOK.md:7355)."
+    - "HEAD 7bd2191 (mesa: close the T7 gate SONAME and README digest findings), branch main pushed to origin; logbook entry 2026-12-03T05:15:18Z."
+    - "Wave-5 gate attempt 2, last allowed and the gate is now exhausted: code reviewer ses_dc7ac4140ffea9Te1ZJIgx7btx, verdict blocking, failure_type fixable, blocking only on N1 (tests/check-mesa-rpm.sh:292 vacuous guard, false no-distribution-SONAME line at :295) and N2 (packaging/sm750hdmifb-mesa.README:14 ed0a5140); integration reviewer ses_dc7ac2005ffeklCW88J4GNNoVn, verdict warning, no blocker, all checks rc=0, two byte-identical builds, six non-blocking warnings."
+    - "T7 repair round 3 at 7bd2191: AutoProv: no plus three explicit Provides at packaging/sm750hdmifb-mesa.spec:96-99, README:14 769eb87b with four asserted README sha256 lines equal to the four spec globals, the provide guard at tests/check-mesa-rpm.sh:306-349 cutting at the first '(' with a negative control, and SM750_MESA_RPM_WORK rebased from the helper default root."
+    - "D-digests values: RPM da3c6609 (4903551 bytes), SRPM d74eede3, helper 23d6c29f (6892 bytes) carried by the spec globals and %prep gate, packaging/sm750-mesa.sh:50, tests/check-mesa-rpm.sh, docs/ROOT-ACTIONS.md row 19, docs/PACKAGING-RPM.md:853-854 and docs/evidence/mesa-gallium/19-package-gbm.txt."
     - "The four payload paths remain /usr/lib64/gbm/{sm750hdmidrm_gbm.so,libgallium-sm750hdmifb-25.3.6.so,libEGL_sm750hdmifb.so.0} and /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json; /usr/lib64/gbm is owned by nvidia-driver-libs-580.196.07-1.fc42.x86_64 and holds dri_gbm.so and nvidia-drm_gbm.so."
     - "docs/evidence/mesa-gallium/18-rollback.txt is the T8 rollback test; its probe is tools/mesa-gallium/probe/gbm-display.py under env -i with GBM_BACKEND_OBJECTS /usr/lib64/gbm/dri_gbm.so and EGL_DRIVER kms_swrast, RESULT PASS."
-    - "docs/evidence/mesa-gallium/19-package-gbm.txt is the T7 evidence file and is the place where F1-F4 are closed with a named path each."
-    - "The RPM pin in packaging/sm750-mesa.sh and the docs/ROOT-ACTIONS.md row 19 still carry sha256 d551cc48... (4903574 bytes) built from the old gallium bytes; both are stale until the packaging round rebuilds from 769eb87b."
-    - "tests/check-mesa-gallium.sh:247-254 and :325 assert an exact $ORIGIN RUNPATH; mesa/build.sh:167/:195 set it; the RUNPATH class is recorded in the plan risk_signals as runpath_injection."
-    - "make check runs tests/check-whitespace.sh, which was red at d13598b for the four files T7 now owns, so T7 criterion 8 and criterion 9 can only hold together with the extended owned set."
-
+    - "docs/evidence/mesa-gallium/19-package-gbm.txt is the T7 evidence file and closes F1-F4 with a named path each; docs/evidence/packaging/rpmdb-skip-12023.txt is the read-only h#12023 identification."
+    - "In flight in a follow-up session: the SM750_MESA_RPM_WORK control build exited 1 after the rebase (the control lives at tests/check-mesa-rpm.sh:248-269); the repair must not change packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README or packaging/sm750-mesa.sh."
+    - "tests/check-mesa-gallium.sh:247-254 and :325 assert an exact $ORIGIN RUNPATH; mesa/build.sh:167/:195 set it; the installed helper refresh is the first T8 step because its RPM_SHA256 pin is stale."
 
 baseline:
   objective: "Build a real Mesa gallium driver for the SM750 inside this project, packaged through this project's DKMS/RPM build, so KWin's standard cursor and presentation path stops costing a full staged frame per pointer step."
@@ -219,7 +214,7 @@ baseline:
   captured_at: "2026-12-02T20:30:00Z"
 
 replan:
-  reason: "Wave 5 gate attempt 1 blocked on both reviewers. Revision 10 keeps the objective and the five acceptance criteria unchanged, records the $ORIGIN RUNPATH defect and its 94139e6 fix with the new digests, writes the two dated T7 decisions (extended owned-path set with the make check reason, criterion 4 re-anchored by content), adds the four findings F1-F4 to the closure evidence, marks T7 in repair rather than complete, adds the installed-image $ORIGIN assertion and the probe-based rollback proof to T8, and requires T6 to verify both decisions and all four findings. Waves stay 5, 6, 7 in that order."
+  reason: "Wave-5 gate attempt 2, the last allowed, blocked in code review on N1 and N2 and warned in integration review. Revision 11 keeps the objective and the five acceptance criteria unchanged, records the gate as exhausted with no third attempt, records the four dated decisions D-gate/D-digests/D-F1F4/D-rpm-query, closes N1 and N2 at 7bd2191 with named evidence, pins the three accepted digests in six places and has T6 verify them, fixes the impossible rpm -qp --files wording, records the h#12023 disposition, marks T7 in repair until the SM750_MESA_RPM_WORK item lands, makes the owner helper refresh T8's first step, and extends T6 to the gate record and the two findings. Waves stay 5, 6, 7 in that order."
   changed_tasks: [T7, T8, T6]
   added_tasks: []
   removed_tasks: []
@@ -230,17 +225,18 @@ replan:
     - "Per pointer step the staged copy is at most 64 rows / 16384 bytes, or zero staging lines."
     - "Independent acceptance review of the whole tree and its evidence."
   new_risks:
-    - "AC4 may remain unmet: stock KWin never binds the Cursor plane (drm_layer.cpp:34-54), so driver selection alone may not reduce the staged rows; T8 must report that honestly rather than claim success."
-    - "The four payload paths live in /usr/lib64/gbm, a Fedora-owned directory; the package adds only new names, but a future mesa-libgbm update or a cleanup that prunes unknown files would remove them."
-    - "A RUNPATH into a writable directory is a privilege boundary: /mega/tmp/sm750 was 0777 non-sticky, so a pkgshim RUNPATH let any local user hijack libLLVM.so.21.1 or libdrm.so.2 for root EGL clients; the shipped bytes must carry [$ORIGIN] only and T8 checks it on the installed images."
-    - "T7 is in repair at this revision: 76867d0 plus 94139e6 are committed but the four-finding repair, the re-pinned RPM and the helper sha256 were still uncommitted at b0f4997, so T7 can regress if that work is lost."
-    - "The RPM pin in packaging/sm750-mesa.sh and the docs/ROOT-ACTIONS.md row 19 still describe the withdrawn d551cc48 build; shipping that pin would install the pkgshim RUNPATH, so both must be rebuilt from the 769eb87b bytes."
-  progress_signal: "T7 delivered at 76867d0; RUNPATH fix at 94139e6; HEAD b0f4997; seven repair files uncommitted; no new RPM or helper sha256 yet; revision 10 written on top of revision 9 at d13598b."
+    - "AC4 may remain unmet: stock KWin never binds the Cursor plane (src/backends/drm/drm_layer.cpp:34-54), so driver selection alone may not reduce the staged rows; T8 must report that honestly rather than claim success."
+    - "The SM750_MESA_RPM_WORK override is unproven: the control build exited 1 after the rebase, so a green default-path run does not yet show the check is independent of the build root."
+    - "Three digest values now pin one build; any later edit to the spec, the README or the helper invalidates them, so T7 must rebuild and re-pin rather than adjust the pin to the artifact."
+    - "rpm -qa --filesbypkg is not exhaustive on this host because of the skipped header h#12023, so the ownership arm relies on rpm -qf for the four paths plus the read-only sqlite cross-check."
+    - "T7 is still in repair at this revision: the delivery is committed and pushed at 7bd2191, but the override item lands in a follow-up session, so T8 cannot start before it is recorded."
+  progress_signal: "HEAD 7bd2191; wave-5 gate exhausted after two attempts (attempt 2: code blocking on N1/N2, integration warning); N1, N2 and three warnings closed at 7bd2191; digests RPM da3c6609 / SRPM d74eede3 / helper 23d6c29f; the SM750_MESA_RPM_WORK item is in flight; revision 11 written on top of revision 10 at d7a9ee4."
   invalidated_tasks: []
   invalidated_assumptions:
-    - "A /mega/tmp/sm750/mesa-gallium/pkgshim RUNPATH is acceptable for the shipped private gallium."
-    - "The line numbers spec:88, :124, :132 and tests/check-mesa-rpm.sh:251 still anchor the selector text after the spec rewrite."
-    - "The rollback commands may name gbm-probe and egl-probe."
+    - "rpm -qp --files is a usable way to list a package's payload under rpm 6.0.2."
+    - "The distribution-SONAME guard could pass only by matching a distribution provide."
+    - "The SM750_MESA_RPM_WORK override works after the rebase onto the helper default root."
+
 tasks:
   - id: T1
     title: "Prove the build, load and KWin mechanism for an out-of-tree SM750 gallium driver"
@@ -421,33 +417,37 @@ tasks:
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/19-package-gbm.txt records two builds of the x86_64 RPM from the same inputs with identical RPM and SRPM sha256, an identical payload path list and identical per-file sha256."
-      - "Verify the payload is exactly the four selector-05-gbm MANIFEST paths with their measured sha256 - /usr/lib64/gbm/sm750hdmidrm_gbm.so c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c, /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9, /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c and /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 - and rpm -qp --files lists no path that rpm -qf reports as owned by another package."
+      - "Verify the payload is exactly the four selector-05-gbm MANIFEST paths with their measured sha256 - /usr/lib64/gbm/sm750hdmidrm_gbm.so c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c, /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9, /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c and /usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json 2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77 - and rpm -qpl lists exactly those four paths with no other payload path; rpm -qpl is the query form used because rpm 6.0.2 rejects the withdrawn rpm -qp --files wording (D-rpm-query)."
       - "Verify the installed library properties match the repaired spike: the backend SONAME is sm750hdmidrm_gbm.so with NEEDED libgallium-sm750hdmifb-25.3.6.so, the private EGL SONAME is libEGL_sm750hdmifb.so.0 with the same NEEDED, all three libraries carry DT_RUNPATH or DT_RPATH of exactly [$ORIGIN] with no /mega/tmp path, the vendor json parses with ICD.library_path /usr/lib64/gbm/libEGL_sm750hdmifb.so.0, and its name sorts before 10_nvidia.json and 50_mesa.json."
+      - "Verify rpm -qp --provides lists exactly the three private library names and no distribution SONAME: packaging/sm750hdmifb-mesa.spec:96 sets AutoProv: no and provides libgallium-sm750hdmifb-25.3.6.so, libEGL_sm750hdmifb.so.0 and sm750hdmidrm_gbm.so explicitly, no libgallium-25.3.6.so(...) provide appears, and rpm -qpR shows no auto-require that no installed package provides."
       - "Verify selection is described by content, not by line number: packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README, packaging/sm750-mesa.sh and tests/check-mesa-rpm.sh contain zero occurrences of 60-sm750hdmifb-mesa.json, LD_LIBRARY_PATH and __EGL_VENDOR_LIBRARY_FILENAMES, each names the four payload paths and the single no-env selection, and the evidence file and the logbook entry state a reason for every check changed by this task; cited line numbers are illustrative only, because the spec rewrite moved the selector text away from spec:88, :124 and :132 and from tests/check-mesa-rpm.sh:251."
-      - "Verify rpm -qpR still pins exactly mesa-libEGL, mesa-dri-drivers and mesa-libgbm 25.3.6-3.fc43, and tests/check-mesa-rpm.sh asserts the four payload sha256 values, the backend and EGL SONAMEs, NEEDED and RUNPATH of exactly [$ORIGIN], the vendor file name and absolute library_path, the three Requires pins and a helper RPM_SHA256 pin taken from the RPM actually built from the repaired bytes, and exits 0; no pin value is copied from the withdrawn build."
+      - "Verify rpm -qpR still pins exactly mesa-libEGL, mesa-dri-drivers and mesa-libgbm 25.3.6-3.fc43, and tests/check-mesa-rpm.sh asserts the four payload sha256 values, the backend and EGL SONAMEs, NEEDED and RUNPATH of exactly [$ORIGIN], the vendor file name and absolute library_path, the three Requires pins and a helper RPM_SHA256 pin taken from the RPM actually built from the repaired bytes, and exits 0; the distribution-SONAME guard cuts every provide at the first '(' and fixed-string compares libgbm.so.1, libEGL_mesa.so.0 and libgallium-25.3.6.so with a negative control, so the N1 false pass cannot recur; the check asserts exactly four README sha256 lines equal to the four spec globals, so the N2 stale digest cannot recur; no pin value is copied from the withdrawn build."
       - "Verify docs/PACKAGING-RPM.md specifies the named rollback test and its evidence path docs/evidence/mesa-gallium/18-rollback.txt with the exact commands and pass conditions: rpm -e removes exactly the four payload paths, /usr/lib64/gbm returns to its two stock entries dri_gbm.so and nvidia-drm_gbm.so, the saved /usr/lib64/dri and vendor directory listing diffs are empty, the stock 50_mesa.json sha256 stays cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369, and the post-rollback proof is tools/mesa-gallium/probe/gbm-display.py run under env -i with GBM_BACKEND_OBJECTS /usr/lib64/gbm/dri_gbm.so and EGL_DRIVER kms_swrast reporting RESULT PASS; T8 executes it."
       - "Verify docs/PACKAGING-RPM.md states the Mesa pin as an operational rule: who rebuilds the stack, on what signal (a Mesa NEVRA change of mesa-libEGL, mesa-dri-drivers or mesa-libgbm), a command that compares the installed NEVRA to the spec pins and exits non-zero on a mismatch (run here at the pinned NEVRA, exit 0), and the deliberate delay of Mesa updates until the rebuilt stack lands."
       - "Verify make check exits 0 with its 18-command recipe unchanged and tests/check-drm-module.sh passes; the DKMS flow stays kernel-only and noarch and builds for 7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100; tests/check-rpm-dkms.sh exits 0 in two consecutive runs, each fed the staged rpm2cpio archive rather than a live pipe; ./tests/audit-release.sh exits 0."
       - "Verify the commit touches only the owned set - the packaging and docs paths named below, docs/evidence/mesa-gallium/19-package-gbm.txt, and docs/evidence/mesa-gallium/15-no-env-selector.txt, docs/evidence/mesa-gallium/17-gbm-backend-spike.txt, mesa/patches/0002-no-env-selector.patch and mesa/patches/0003-sm750-gbm-backend.patch, which are whitespace-only fixes required because make check runs tests/check-whitespace.sh and those files were red at d13598b - and git status is clean afterwards."
-      - "Verify docs/evidence/mesa-gallium/19-package-gbm.txt shows each of the four revision-10 findings F1-F4 closed with a named evidence path: the rollback probe tools/mesa-gallium/probe/gbm-display.py exists and passes, tests/check-rpm-dkms.sh is reproducible twice, the installed private libgallium RUNPATH is [$ORIGIN] only with 769eb87b, and the ownership check is meaningful with the /usr/lib64/gbm owner stated correctly."
+      - "Verify docs/evidence/mesa-gallium/19-package-gbm.txt shows each reviewer finding closed with a named evidence path under the D-F1F4 labels: F1 the rollback probe tools/mesa-gallium/probe/gbm-display.py exists and passes, F2 tests/check-rpm-dkms.sh is reproducible twice with the staged cpio, F3 the installed private libgallium RUNPATH is [$ORIGIN] only with sha256 769eb87b, F4 the ownership check is meaningful after install with /usr/lib64/gbm recorded as owned by nvidia-driver-libs-580.196.07-1.fc42.x86_64; any other F1-F4 label in another document is marked superseded rather than obeyed."
+      - "Verify the same evidence file records N1 and N2 closed at 7bd2191 by name, the SM750_MESA_RPM_WORK control resolved - the control at tests/check-mesa-rpm.sh:248-269 exits 0 under a non-default root rebased from the helper default, or the override is removed and the fixed build root documented - with the exit code recorded, and the read-only rpmdb h#12023 disposition with docs/evidence/packaging/rpmdb-skip-12023.txt."
+      - "Verify the accepted digests are pinned and agree in all six places: RPM da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3 (4903551 bytes), SRPM d74eede385836a5b4f7f9d7628afb458fcbe64927df61e4d35ceb968a5140f91 and helper 6892 bytes sha256 23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904 appear in packaging/sm750hdmifb-mesa.spec globals and %prep gate, packaging/sm750-mesa.sh:50 RPM_SHA256, tests/check-mesa-rpm.sh, docs/ROOT-ACTIONS.md row 19, docs/PACKAGING-RPM.md:853-854 and docs/evidence/mesa-gallium/19-package-gbm.txt, and no withdrawn value remains in a pin."
       - "Verify packaging/sm750-mesa.sh carries the RPM pin rebuilt from the 769eb87b bytes, its docs/ROOT-ACTIONS.md row matches the shipped sha256 and size, one docs/LOGBOOK.md entry is appended, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
     handoff:
       constraints:
         - "This task starts from the revision-9 R2 GO at bbf458d (docs/evidence/mesa-gallium/17-gbm-backend-spike.txt, RESULT PASS); T5's glvnd-only NO-GO is history and is not a gate here."
-        - "T7 is in repair at revision 10: 76867d0 delivered the four-path package and 94139e6 replaced the withdrawn /mega/tmp/sm750/mesa-gallium/pkgshim RUNPATH with $ORIGIN, but the repair commit and the RPM and helper sha256 rebuilt from the 769eb87b bytes had not landed at b0f4997; finish them in this task and claim no completion before they are committed."
+        - "T7 is in repair at revision 11: 7bd2191 closed N1, N2 and three integration warnings, and the repair round did not change any payload byte; the SM750_MESA_RPM_WORK item is the only open repair and T7 claims completion only when its commit lands and its result is recorded in docs/evidence/mesa-gallium/19-package-gbm.txt."
         - "The withdrawn bytes must not ship: /mega/tmp/sm750 is a 0777 non-sticky directory, so the pkgshim RUNPATH let any local user place libLLVM.so.21.1 or libdrm.so.2 ahead of the real libraries for every loader of the private stack, root EGL clients included; the shipped RUNPATH is [$ORIGIN] and nothing else."
         - "Ship the tested bytes exactly: the four files are the selector-05-gbm SHA256SUMS entries. %prep verifies each sha256 and %install copies without repatch, patchelf or strip; no compiler runs in %build."
         - "The payload layout is the measured one; do not move the EGL or gallium to another prefix, which would repatch and re-probe bytes the spike never tested."
+        - "The three accepted digests are frozen by D-digests. Any edit to packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README or packaging/sm750-mesa.sh invalidates the RPM, the SRPM or the helper digest, so a change there means a fresh two-build round and a re-pin, never an edited pin."
         - "Owns packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README, packaging/sm750-mesa.sh, docs/PACKAGING-RPM.md, docs/ROOT-ACTIONS.md, tests/check-mesa-rpm.sh, docs/evidence/mesa-gallium/19-package-gbm.txt, and the four whitespace-only paths docs/evidence/mesa-gallium/15-no-env-selector.txt, docs/evidence/mesa-gallium/17-gbm-backend-spike.txt, mesa/patches/0002-no-env-selector.patch and mesa/patches/0003-sm750-gbm-backend.patch, which are required because make check runs tests/check-whitespace.sh and they were red at d13598b."
         - "No Fedora-owned file is replaced or written; the only new host paths are the four payload paths, and the backend file is the third entry in /usr/lib64/gbm beside dri_gbm.so and nvidia-drm_gbm.so."
         - "Root install is T8, owner-gated; here only rootless rpmbuild, rpm2cpio and rpmroot inspection run."
-        - "Never weaken an existing check to make the new gate pass; a changed check needs a stated reason and an evidence path, and the reason is named per check in the evidence file."
-        - "The four wave-5 reviewer findings are in scope and each is closed with a named evidence path in docs/evidence/mesa-gallium/19-package-gbm.txt: F1 the rollback probe is tools/mesa-gallium/probe/gbm-display.py, F2 tests/check-rpm-dkms.sh stages the rpm2cpio archive, F3 the RUNPATH is [$ORIGIN], F4 the ownership loop is meaningful and /usr/lib64/gbm is recorded as owned by nvidia-driver-libs-580.196.07-1.fc42.x86_64."
+        - "Never weaken an existing check to make the new gate pass; a changed check needs a stated reason and an evidence path, and the reason is named per check in the evidence file. The N1 guard fix and the N2 README assertion are strengthenings, not relaxations, and are recorded as such."
+        - "A false pass is a defect of the same severity as a false fail: the N1 guard passed while printing a wrong conclusion, so every negative control added in this round must be shown to fire on the synthetic input it was written for."
         - "Append the docs/LOGBOOK.md entry, commit only owned paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "packaging/sm750hdmifb-mesa.spec"
+        - "tests/check-mesa-rpm.sh:248-269"
         - "docs/evidence/mesa-gallium/19-package-gbm.txt"
-        - "mesa/build.sh:167"
       high_risk_signals:
         - packaging
         - cross_domain_impact
@@ -455,6 +455,7 @@ tasks:
         - mesa_update_drift
         - runpath_injection
         - review_findings_open
+        - work_override_unproven
       critic_signals:
         - packaging
         - cross_domain_impact
@@ -468,20 +469,22 @@ tasks:
     status: "pending"
     retries_used: 0
     acceptance_criteria:
+      - "Verify docs/evidence/mesa-gallium/20-pointer-step.txt records the owner's root helper refresh as the first install step - sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa - and shows the installed helper is 6892 bytes with sha256 23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904 and RPM_SHA256 da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3, and that the install was refused before the refresh because the installed pin was stale."
       - "Verify docs/evidence/mesa-gallium/20-pointer-step.txt saves the /usr/lib64/gbm, /usr/share/glvnd/egl_vendor.d and /usr/lib64/dri listings with their sha256 before the install, records the exact install command and the package NVRA, and shows the four payload paths present with their pinned sha256 afterwards - c72c0dc4 for the backend, 769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9 for the private gallium, ada76664 for the private EGL and 2b9f2fe2 for the vendor json - and the stock 50_mesa.json sha256 unchanged."
       - "Verify readelf -d on the three installed libraries prints DT_RPATH or DT_RUNPATH of exactly [$ORIGIN] for each, with no /mega/tmp path and no other directory, and that the installed sha256 equal the four pinned values, so the repaired bytes and not the withdrawn pkgshim bytes are what runs."
       - "Verify the same file shows the compositor environment for the after session contains no LD_PRELOAD, no LD_LIBRARY_PATH, no __EGL_VENDOR_* and no GBM_ALWAYS_SOFTWARE, quoted from the session environment capture."
       - "Verify the private stack is proven from the compositor itself: an owner-captured /proc/<kwin-pid>/maps lists /usr/lib64/gbm/sm750hdmidrm_gbm.so and /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so, the journal contains 'sm750hdmidrm: SM750 screen created' exactly once for the session, and the compositor renders frames with no EGL or DRM failure; a global EGL string alone is not accepted."
-      - "Verify the same file records a before arm on system Mesa with no SM750 package installed and an after arm on the installed package, each with rows, frame_bytes, dma_bytes, batches, upload_us and the cursor-plane update time, taken with the owner moving the pointer and no synthetic injection."
-      - "Verify the after arm reports AC4 as PASS or FAIL with the measured numbers against the unchanged threshold (zero staging-bench lines, or every line at most 64 rows and at most 16384 dma_bytes), and that a FAIL names src/backends/drm/drm_layer.cpp:34-54 (CursorOnly only when !plane || isVirtualMachine) and states that the driver selection alone did not move the cursor plane; the before figure is re-taken because enable_dma defaults to 0 (src/sm750_drm.c:241-242)."
+      - "Verify the same file records a before arm on system Mesa with no SM750 package installed and an after arm on the installed package, each with rows, frame_bytes, dma_bytes, batches, upload_us and the cursor-plane update time, taken with the owner moving the pointer and no synthetic injection; the before figure is the arm A reference recorded at 89d8c86, re-taken on the day because enable_dma defaults to 0 (src/sm750_drm.c:241-242)."
+      - "Verify the after arm reports AC4 as PASS or FAIL with the measured numbers against the unchanged threshold (zero staging-bench lines, or every line at most 64 rows and at most 16384 dma_bytes), and that a FAIL names src/backends/drm/drm_layer.cpp:34-54 (CursorOnly only when !plane || isVirtualMachine) and states that the driver selection alone did not move the cursor plane."
       - "Verify an env-free negative control after install: on 0000:02:00.0 (10DE:1B81), 0000:83:00.0 and 0000:84:00.0 (10DE:15F8) the EGL driver, renderer and screen result is identical to the pre-install capture, so the three NVIDIA cards are not changed by the install."
       - "Verify the compositor process is shown to map both gallium images at once (the private and the Fedora libgallium), the extra RSS is recorded, and a wrong-symbol binding is a FAIL; a failure is reported, not worked around."
-      - "Verify rollback is executed and recorded in docs/evidence/mesa-gallium/18-rollback.txt unless the owner keeps the package in writing, per the test T7 specified: rpm -e sm750hdmifb-mesa, exactly the four payload paths removed, /usr/lib64/gbm back to its two stock entries dri_gbm.so and nvidia-drm_gbm.so, the saved /usr/lib64/dri and vendor listing diffs empty, the stock 50_mesa.json sha256 unchanged, and the post-rollback proof run through tools/mesa-gallium/probe/gbm-display.py under env -i with GBM_BACKEND_OBJECTS /usr/lib64/gbm/dri_gbm.so and EGL_DRIVER kms_swrast reporting RESULT PASS."
+      - "Verify rollback is executed and the transcript is written to docs/evidence/mesa-gallium/18-rollback.txt unless the owner keeps the package in writing, per the test T7 specified: rpm -e sm750hdmifb-mesa, exactly the four payload paths removed, /usr/lib64/gbm back to its two stock entries dri_gbm.so and nvidia-drm_gbm.so, the saved /usr/lib64/dri and vendor listing diffs empty, the stock 50_mesa.json sha256 unchanged, and the post-rollback proof run through tools/mesa-gallium/probe/gbm-display.py under env -i with GBM_BACKEND_OBJECTS /usr/lib64/gbm/dri_gbm.so and EGL_DRIVER kms_swrast reporting RESULT PASS."
       - "Verify PANEL_HWC_ADDRESS and cursor_us are recorded as diagnostics for both arms and not as an acceptance disjunct, and the evidence claims no acceleration."
-      - "Verify one docs/LOGBOOK.md entry names each owner-gated step (plasmalogin stop, install, session restart, measurement windows, rollback) and its outcome, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+      - "Verify one docs/LOGBOOK.md entry names each owner-gated step (helper refresh, plasmalogin stop, install, session restart, measurement windows, rollback) and its outcome, only owned paths are committed, origin main is pushed, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
     handoff:
       constraints:
-        - "Owner-gated: stopping plasmalogin, installing the RPM, restarting the session and granting both measurement windows are owner actions stated before execution; the exact commands are recorded in the evidence file and, for any root step, in docs/ROOT-ACTIONS.md with the GAP row it closes."
+        - "Owner-gated: the helper refresh, stopping plasmalogin, installing the RPM, restarting the session and granting both measurement windows are owner actions stated before execution; the exact commands are recorded in the evidence file and, for any root step, in docs/ROOT-ACTIONS.md with the GAP row it closes."
+        - "The helper refresh is the first step and is not optional: the installed /usr/local/sbin/sm750-mesa still pins the superseded RPM, so the install is refused until the installed helper is sha256 23d6c29f with RPM_SHA256 da3c6609; record the refusal and the refreshed value, and do not bypass the pin."
         - "Never switch VT, signal another uid's process, or touch seat, logind or another user's session; use only allowlisted /usr/local/sbin/sm750-* helpers for root steps."
         - "The owner moves the pointer because libinput ignores tools/sm750-mouse (docs/TEST-STRATEGY.md S37); staging_timing is written through the allowlisted sm750-param helper."
         - "A KWin whose maps do not list sm750hdmidrm_gbm.so, a missing identifying line, or a changed NVIDIA result stops the task as a FAIL with the excerpt; do not edit source, packaging or the plan to make the measurement pass."
@@ -512,26 +515,33 @@ tasks:
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/ACCEPTANCE.md gives a PASS, GAP or FAIL verdict for each of the five acceptance criteria in this revision, each citing an evidence path that exists."
       - "Verify every GAP names the missing artifact and the owner action, and every FAIL names the task and wave that must redo the work."
-      - "Verify ACCEPTANCE.md records the wave-4 outcome: the T5 NO-GO at 95d9381 and its cause (stock libgbm loads dri_gbm.so and creates the kms_swrast screen before any EGL vendor, loader.c:756; platform_drm.c:50-53 NULL dri_private), the R2 GO at bbf458d and its mechanism (src/gbm/main/backend.c:148-163 selects '<name>_gbm.so' by kernel driver name), the four-path payload, the exhausted plan-review gate (two blocking attempts, no critic review of revisions 4-8), and the residual AC4 risk that stock KWin never binds the Cursor plane."
+      - "Verify ACCEPTANCE.md records the wave-4 outcome: the T5 NO-GO at 95d9381 and its cause (stock libgbm loads dri_gbm.so and creates the kms_swrast screen before any EGL vendor, loader.c:756; platform_drm.c:50-53 NULL dri_private), the R2 GO at bbf458d and its mechanism (src/gbm/main/backend.c:148-163 selects '<name>_gbm.so' by kernel driver name), the four-path payload, the exhausted plan-review gate, and the residual AC4 risk that stock KWin never binds the Cursor plane."
       - "Verify ACCEPTANCE.md records the two revision-10 decisions and shows each is closed with evidence: the T7 owned-path set includes the four whitespace files docs/evidence/mesa-gallium/15-no-env-selector.txt, docs/evidence/mesa-gallium/17-gbm-backend-spike.txt, mesa/patches/0002-no-env-selector.patch and mesa/patches/0003-sm750-gbm-backend.patch because make check runs tests/check-whitespace.sh and those files were red at d13598b, and T7 criterion 4 is anchored by content rather than by line number; the review confirms the committed files match the stated set."
       - "Verify ACCEPTANCE.md shows the four wave-5 reviewer findings F1-F4 each closed with a named evidence path: the rollback commands call tools/mesa-gallium/probe/gbm-display.py, which exists and passes under env -i; tests/check-rpm-dkms.sh exits 0 in two consecutive runs with the staged cpio; the installed private libgallium carries RUNPATH [$ORIGIN] only with sha256 769eb87b and the old ed0a5140 bytes are absent; and the ownership check is meaningful after install while the /usr/lib64/gbm ownership wording names nvidia-driver-libs-580.196.07-1.fc42.x86_64."
       - "Verify the review re-derives the AC3 claim independently: no LD_PRELOAD, no LD_LIBRARY_PATH and no per-session variable is part of the installed selection, the compositor-side evidence maps /usr/lib64/gbm/sm750hdmidrm_gbm.so with the SM750 screen line, and the three NVIDIA cards' env-free result is unchanged."
       - "Verify the review checks the named control arms are present: the NVIDIA decline arm (3/3 fds with their own renderers), the backend-renamed negative control that reverts to kms_swrast, the single-process two-image proof with the read-back frame and RSS figure, and docs/evidence/mesa-gallium/18-rollback.txt with its four-path removal pass conditions."
       - "Verify make check exits 0 and src/ builds for all four DKMS kernels at the reviewed commit, and git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+      - "Verify ACCEPTANCE.md records the wave-5 gate outcome: attempt 1 with both reviewers blocking, attempt 2 with the code reviewer ses_dc7ac4140ffea9Te1ZJIgx7btx blocking on N1 and N2 and the integration reviewer ses_dc7ac2005ffeklCW88J4GNNoVn warning with no blocker and six non-blocking warnings, the gate exhausted after exactly two attempts with no third attempt scheduled, and the repair path with this review as the acceptance route (D-gate)."
+      - "Verify ACCEPTANCE.md records the four 2026-12-03 decisions D-gate, D-digests, D-F1F4 and D-rpm-query and shows each is closed with evidence: no third gate attempt; the accepted values RPM da3c6609 (4903551 bytes), SRPM d74eede3 and helper 23d6c29f pinned consistently in the six places that carry them; F1-F4 labelled per D-F1F4 with every other label variant marked superseded; and rpm -qpl plus rpm -qa --filesbypkg used instead of the rejected rpm -qp --files."
+      - "Verify ACCEPTANCE.md shows N1 and N2 closed by name with evidence: N1 the distribution-SONAME guard cuts each provide at the first '(' and fixed-string compares libgbm.so.1, libEGL_mesa.so.0 and libgallium-25.3.6.so with a negative control, so the false 'no distribution SONAME provided' cannot recur; N2 packaging/sm750hdmifb-mesa.README:14 is 769eb87b and tests/check-mesa-rpm.sh asserts exactly four README sha256 lines equal to the four spec globals."
+      - "Verify ACCEPTANCE.md records the rpmdb h#12023 disposition read-only: the header is intel-oneapi-common-licensing-2022.2.1, the sqlite query of /usr/lib/sysimage/rpm/rpmdb.sqlite returns zero rows for /usr/lib64/gbm, /usr/share/glvnd/egl_vendor.d and the four payload basenames, and docs/evidence/packaging/rpmdb-skip-12023.txt exists, so the ownership arm is not treated as incomplete."
+      - "Verify ACCEPTANCE.md records that T7 completed by the post-repair commit, that the SM750_MESA_RPM_WORK control is either proven end to end or removed with the fixed build root documented, and that packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README and packaging/sm750-mesa.sh were unchanged after the da3c6609 build, so the pinned digests still describe the shipped bytes."
     handoff:
       constraints:
         - "Review only: no source, test, packaging or plan edits. A FAIL returns the owning task to its wave with the contradicting evidence path."
-        - "T1-T4 are completed at 68cdc90, 20f4749 (corrected by 5f06de18), 2dc90438 and f13e92ce; T5 is completed with a recorded NO-GO at 95d9381, kept as evidence and not re-run; T7 is in repair at revision 10 (76867d0 delivered the four-path package, 94139e6 replaced the pkgshim RUNPATH) and T7 and T8 must both be completed with their commits landed before this review starts."
-        - "Assess objective fit, scope adequacy and risk honesty; do not accept a claim whose evidence file is missing or is only prose, do not treat the T5 NO-GO as an open task, and do not accept an amended criterion without the dated revision-10 decision that authorizes it."
+        - "T1-T4 are completed at 68cdc90, 20f4749 (corrected by 5f06de18), 2dc90438 and f13e92ce; T5 is completed with a recorded NO-GO at 95d9381, kept as evidence and not re-run; T7 is in repair at revision 11 (7bd2191 closed N1, N2 and three warnings; the SM750_MESA_RPM_WORK item is in flight), and T7 and T8 must both be completed with their commits landed before this review starts."
+        - "Assess objective fit, scope adequacy and risk honesty; do not accept a claim whose evidence file is missing or is only prose, do not treat the T5 NO-GO or the exhausted wave-5 gate as an open task, and do not accept an amended criterion without the dated decision that authorizes it."
+        - "A repaired check is verified by making it fail: for N1 and the guard, the review confirms the negative control fires on a synthetic distribution provide; a check that cannot fail is still a finding."
         - "Owns docs/evidence/mesa-gallium/ACCEPTANCE.md; append the docs/LOGBOOK.md entry, commit only those paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
       relevant_context:
         - "docs/evidence/mesa-gallium/19-package-gbm.txt"
         - "docs/evidence/mesa-gallium/18-rollback.txt"
-        - "tools/mesa-gallium/probe/gbm-display.py"
+        - "docs/evidence/packaging/rpmdb-skip-12023.txt"
       high_risk_signals:
         - architecture
         - packaging
         - review_findings_open
+        - work_override_unproven
       critic_signals:
         - architecture
         - cross_domain_impact
