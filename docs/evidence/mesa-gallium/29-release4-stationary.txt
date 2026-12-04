@@ -1,0 +1,250 @@
+T8: release-4 stationary-cursor measurement - CURSOR INVISIBLE, no pass
+=======================================================================
+
+Task: T8-RELEASE4-STATIONARY (docs/plan/20261117-sm750-driver-prod,
+release-4 hardware-cursor verification). Evidence path:
+docs/evidence/mesa-gallium/29-release4-stationary.txt.
+Measurement time: 2026-12-04T04:16:52Z-04:18:24Z (uptime 786-878 s, boot
+2026-12-04T07:03:46 local = 04:03:46Z).
+Actor: gem-devops subagent. Read-only for system state except the allowlisted
+`sm750-param` writes (staging_timing N -> Y -> N). No pointer motion, no input
+injection, no VT switch, no seat/logind/plasmashell action, no signal to a
+foreign process, no module reload, no reboot.
+
+1. Purpose and the pass condition under test
+--------------------------------------------
+[EXTRACTED] Task text: the release-4 code at src/sm750_drm.c:3790-3814 writes
+PANEL_HWC_LOCATION and the enable word in PANEL_HWC_ADDRESS only when the
+commit differs from the cached (location, enabled); every write prints
+"cursor write: location=%#x address_written=%u location_writes=%llu
+address_writes=%llu".
+
+[EXTRACTED] Task text, PASS: 10/10 samples identical for both registers,
+PANEL_HWC_ADDRESS == 0x80fffc00 in all ten, and no new "cursor write:" line
+between baseline and final sample. NOT STATIONARY: LOCATION changes across
+samples. CURSOR INVISIBLE (distinct outcome, not a pass): PANEL_HWC_ADDRESS
+reads 0x00000000 in every sample and the plane state shows the cursor plane
+unbound.
+
+2. Environment verification
+---------------------------
+[EXTRACTED] Verbatim command and output:
+
+  $ uptime -s
+  2026-12-04 07:03:46
+  $ uptime
+   07:18:24 up 14 min, 13 users,  load average: 5,87, 5,67, 2,93
+  $ uname -r
+  7.3.5-100.fc43.x86_64
+  $ cat /sys/module/sm750hdmidrm/srcversion
+  4B9646D86016082C6C6886E
+  $ cat /sys/module/sm750hdmidrm/version
+  0.6.20
+  $ git rev-parse HEAD
+  9cf0fd730adbfcdde04a59dbaa3df3809b4c641f
+  $ git rev-parse --abbrev-ref HEAD
+  main
+
+[EXTRACTED] Compositor and private stack, read-only:
+
+  $ pgrep -a kwin_wayland
+  2097 /usr/bin/kwin_wayland_wrapper --xwayland
+  2105 /usr/bin/kwin_wayland --wayland-fd 7 --socket wayland-0 \
+       --xwayland-fd 8 --xwayland-fd 9 --xwayland-display :0 \
+       --xwayland-xauthority /run/user/1000/xauth_PIsivr --xwayland
+  $ sudo -n /usr/bin/cat /proc/2105/maps | grep 'sm750' | \
+        awk '{print $NF}' | sort | uniq -c
+        5 /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+        5 /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+        5 /usr/lib64/gbm/sm750hdmidrm_gbm.so
+  (15 map lines, three private objects, 5 mappings each)
+
+[EXTRACTED] Lock state, read-only process list:
+
+  $ pgrep -a kscreenlocker
+  2427 /usr/libexec/kscreenlocker_greet --immediateLock --graceTime 1800000 \
+       --ksldfd 135
+  $ pgrep -a plasmashell
+  2510 /usr/bin/plasmashell --no-respawn
+
+[INFERENCE] A running kscreenlocker_greet with --immediateLock means the
+session is locked; a locked session hides the pointer, so the compositor
+unbinds the cursor plane and writes 0 to PANEL_HWC_ADDRESS through
+sm750_cursor_disable_locked (src/sm750_drm.c:3286-3294). That is KWin's own
+disable path, not a driver defect.
+
+3. Staging parameter
+--------------------
+[EXTRACTED] Found value N, so it was set as the task requires:
+
+  $ sudo -n /usr/local/sbin/sm750-param get staging_timing
+  N
+  $ sudo -n /usr/local/sbin/sm750-param set staging_timing Y
+  staging_timing: N -> Y
+  $ sudo -n /usr/local/sbin/sm750-param get staging_timing
+  Y
+
+[EXTRACTED] Restored after the window, because the found state was N:
+
+  $ sudo -n /usr/local/sbin/sm750-param set staging_timing N
+  staging_timing: Y -> N
+  $ sudo -n /usr/local/sbin/sm750-param get staging_timing
+  N
+
+4. Baseline (start of the stationary window)
+--------------------------------------------
+[EXTRACTED] 2026-12-04T04:16:52Z (uptime 786.0 s):
+
+  dmesg lines            = 1755
+  "cursor write:" lines  = 1
+  last cursor write line =
+  [   20.897071] cursor write: location=0x21803bc address_written=1 \
+      location_writes=1 address_writes=5
+
+  PANEL_HWC_ADDRESS  (0x0800f0) = 0x00000000
+  PANEL_HWC_LOCATION (0x0800f4) = 0x021803bc
+
+[EXTRACTED] The 3 dmesg lines that arrived between the pre-window read
+(1752 lines at 04:14Z) and the baseline, none of them a cursor write:
+
+  [  611.517823] zram0: detected capacity change from 263987200 to 0
+  [  613.852463] zram0: detected capacity change from 0 to 131993600
+  [  614.582139] Adding 65996796k swap on /dev/zram0.  Priority:100 extents:1 \
+      across:131993596k SSDsc
+
+5. The ten stationary samples (30 s, 3 s apart, no pointer input)
+-----------------------------------------------------------------
+[EXTRACTED] Command, exactly as run (`sm750-regs` takes no offset argument and
+dumps all 49 registers; the two HWC offsets are read from that dump):
+
+  sh /mega/tmp/sm750/t8-stationary-sample.sh
+  (per sample: `sudo -n /usr/local/sbin/sm750-regs`, then
+   `sudo -n /usr/bin/cat /sys/kernel/debug/dri/0/state` for plane 39,
+   then `dmesg | wc -l` and `dmesg | grep 'cursor write:'`)
+
+  sample=1  ts=2026-12-04T04:16:52Z address=0x00000000 location=0x021803bc dmesg_lines=1755 cursor_write_lines=1 plane="crtc=(null)"
+  sample=2  ts=2026-12-04T04:16:55Z address=0x00000000 location=0x021803bc dmesg_lines=1755 cursor_write_lines=1 plane="crtc=(null)"
+  sample=3  ts=2026-12-04T04:16:59Z address=0x00000000 location=0x021803bc dmesg_lines=1755 cursor_write_lines=1 plane="crtc=(null)"
+  sample=4  ts=2026-12-04T04:17:02Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+  sample=5  ts=2026-12-04T04:17:05Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+  sample=6  ts=2026-12-04T04:17:08Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+  sample=7  ts=2026-12-04T04:17:11Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+  sample=8  ts=2026-12-04T04:17:14Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+  sample=9  ts=2026-12-04T04:17:18Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+  sample=10 ts=2026-12-04T04:17:21Z address=0x00000000 location=0x021803bc dmesg_lines=1756 cursor_write_lines=1 plane="crtc=(null)"
+
+  In every sample the last cursor write line was the boot line
+  [   20.897071] cursor write: location=0x21803bc address_written=1 \
+      location_writes=1 address_writes=5
+
+[EXTRACTED] Independent plane read, `modetest -p`, two reads. The original
+readout is tab-separated; tabs are shown here as <TAB> so that this ASCII
+transcript carries no space-before-tab sequence:
+
+  39<TAB>0<TAB>0<TAB>0,0<TAB><TAB>0,0<TAB>0<TAB>0x00000001
+
+  Columns: id, crtc, fb, CRTC x,y, src x,y, gamma size, possible crtcs.
+  crtc=0 fb=0 in both reads, i.e. the sm750-cursor plane is unbound.
+
+[EXTRACTED] debugfs /sys/kernel/debug/dri/0/state, both reads inside the
+window:
+
+  plane[39]: sm750-cursor
+	crtc=(null)
+	fb=0
+	crtc-pos=64x64+956+536
+	src-pos=64.000000x64.000000+0.000000+0.000000
+
+6. dmesg interval (baseline to final)
+-------------------------------------
+[EXTRACTED] Baseline 1755 lines at 04:16:52Z, final 1756 lines at
+04:17:21Z. Exactly one line was added in the interval:
+
+  [  793.816263] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 \
+      frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8857 flip_us=6549 \
+      ok=1 rows_total=1080 rows_copied=80 cursor_us=0 cursor_ns=120
+
+[EXTRACTED] "cursor write:" line count: 1 at baseline, 1 at final, delta 0.
+The driver counters are unchanged from the boot write: location_writes=1,
+address_writes=5.
+
+[EXTRACTED] Current dmesg tail at 04:18:24Z, after the window closed:
+
+  [  853.798786] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 \
+      frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8406 flip_us=9430 \
+      ok=1 rows_total=1080 rows_copied=80 cursor_us=0 cursor_ns=120
+  [  853.815405] sm750hdmidrm 0000:01:00.0: [drm] staging-bench rows=16 \
+      frame_bytes=4147200 dma_bytes=0 batches=0 upload_us=8844 flip_us=7756 \
+      ok=1 rows_total=1080 rows_copied=80 cursor_us=0 cursor_ns=120
+
+  These two lines are at uptime 853.8 s = 04:17:59.8Z, 39 s after the last
+  sample, so they are outside the interval and are recorded only for
+  completeness.
+
+[INFERENCE] The three staging-bench lines are one full-frame flip per minute
+(rows_total=1080, rows_copied=80, dma_bytes=0), the lock-screen clock repaint.
+They are not pointer-driven: LOCATION is identical before and after and no
+cursor write occurred. dma_bytes=0 on every line, so the AC4 DMACopy clause
+(16384 B) is met on those three lines; the row clause is not the subject of
+this arm and is not reported as a pass here.
+
+7. Step 4 - the existing summariser on the single-line window
+-------------------------------------------------------------
+[EXTRACTED] A one-file capture directory was fed to the tracked tool, because
+the task says the tool must be tried before it is called unusable:
+
+  $ dmesg | grep 'staging-bench' > /mega/tmp/sm750/t8-stationary-bench/phase-16.log
+  $ python3 tools/staging-results.py /mega/tmp/sm750/t8-stationary-bench
+  UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and no failed flips
+  No batch-size recommendation: incomplete or invalid capture.
+  $ echo $?
+  1
+
+  Raw line the tool refused, verbatim, three occurrences (04:16:59.8Z,
+  04:17:59.8Z and 04:17:59.8Z):
+
+  staging-bench rows=16 frame_bytes=4147200 dma_bytes=0 batches=0 \
+      upload_us=8857/8406/8844 flip_us=6549/9430/7756 ok=1 rows_total=1080 \
+      rows_copied=80 cursor_us=0 cursor_ns=120
+
+  The tool was not modified (its header and tests are not in this task's
+  scope): it requires 14 phase-*.log files, one per rows value in
+  {4,8,16,32,64,96,128}, and at least 30 complete DMA frames per file, so a
+  single-line window is outside its contract. The numbers above are reported
+  raw instead.
+
+8. Verdict
+----------
+[INFERENCE] Premises: (a) ADDRESS reads 0x00000000 in 10/10 samples, so the
+ENABLE bit is clear and the value is not 0x80fffc00 (section 5); (b) both
+independent plane reads report crtc=0 fb=0, so the sm750-cursor plane is
+unbound (section 5); (c) the session is locked by kscreenlocker_greet
+(section 2). Conclusion: the pointer is not visible on this output and the
+cursor item is invisible. This is the task's CURSOR INVISIBLE branch, not a
+pass.
+
+  VERDICT: CURSOR INVISIBLE.
+
+Why it is not a pass and not a failure of the change: the interval contains
+one compositor commit (a full-frame lock-screen repaint) and that commit did
+not touch the cursor plane, because the plane is unbound. "Zero new cursor
+write lines" is therefore true but vacuous - there was no cursor commit that
+the release-4 cache could have suppressed. Register constancy at 0x00000000
+is the disable value written by sm750_cursor_disable_locked
+(src/sm750_drm.c:3290), not the enabled value the pass condition names.
+
+9. What a real stationary measurement needs
+-------------------------------------------
+- The owner unlocks the session and leaves one visible pointer motion, so KWin
+  binds the cursor plane and PANEL_HWC_ADDRESS becomes 0x80fffc00.
+- Immediately after that motion, a 30 s window with the owner holding still and
+  the pointer visible; the pass condition is then read exactly as the task
+  states (10/10 identical, ADDRESS 0x80fffc00, zero new cursor write lines).
+- A commit stream must exist for the check to be non-vacuous; with the session
+  locked the only commit is the once-per-minute clock repaint, which carries no
+  cursor state. If the unlocked desktop is idle with no damage, the same
+  vacuity returns and the arm needs a damage source (for example an owner
+  action that repaints without moving the pointer) stated in the task.
+
+No pass is claimed. No driver source, test, packaging, plan or tool file was
+changed by this arm; only this transcript and the logbook entry.

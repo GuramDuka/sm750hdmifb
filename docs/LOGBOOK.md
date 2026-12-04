@@ -8618,3 +8618,36 @@ signature and it is measured separately.
 - Files: AGENTS.md, docs/LOGBOOK.md, docs/evidence/mesa-gallium/28-rule-v2.txt.
   Evidence: docs/evidence/mesa-gallium/28-rule-v2.txt. Outcome: protocol v2
   adopted.
+
+## 2026-12-04T04:19Z - T8: release-4 stationary-cursor window - cursor invisible, no pass (gem-devops subagent)
+
+- Action: measured the release-4 hardware cursor over 30 s with no pointer
+  input, on the booted 0.6.20 module (srcversion 4B9646D86016082C6C6886E,
+  kernel 7.3.5-100.fc43.x86_64, HEAD 9cf0fd7). Staging timing was N and was
+  set to Y for the window with the allowlisted `sm750-param`, then restored to
+  N at 04:18:2xZ because N was the found state. No VT, seat, logind,
+  plasmashell or signal action; no pointer motion or input injection.
+- Measurements: ten samples of PANEL_HWC_ADDRESS (0x0800f0) and
+  PANEL_HWC_LOCATION (0x0800f4) from `sm750-regs` at 04:16:52Z through
+  04:17:21Z are identical: ADDRESS 0x00000000, LOCATION 0x021803bc, plane
+  crtc=(null). dmesg grew 1755 -> 1756 lines; the only new line is a
+  staging-bench full-frame flip at 793.816263 (rows=16, rows_copied=80,
+  dma_bytes=0, cursor_us=0); cursor-write line count stayed 1, so the delta is
+  0 and the boot counters location_writes=1 address_writes=5 are unchanged.
+  `modetest -p` twice and debugfs plane 39 both show the sm750-cursor plane
+  unbound (crtc=0, fb=0), because kscreenlocker_greet 2427 holds the session
+  locked and KWin has run its own disable path (src/sm750_drm.c:3286-3294).
+- Verdict: CURSOR INVISIBLE, not a pass. The zero cursor-write delta is
+  vacuous here - the interval has one clock-repaint commit and no cursor
+  commit, and ADDRESS holds the disable value 0, not 0x80fffc00.
+- Step 4: tools/staging-results.py on the single-line window exited 1 with
+  "UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and no failed
+  flips"; it needs the 14-file rows sweep, so the raw staging line is
+  recorded in the transcript instead and the tool was not modified.
+- Files: docs/evidence/mesa-gallium/29-release4-stationary.txt (new),
+  docs/LOGBOOK.md (this entry).
+- Evidence: docs/evidence/mesa-gallium/29-release4-stationary.txt
+- Outcome: measurement recorded; no pass claimed; the arm needs an unlocked
+  session with a visible pointer and a stated damage source to be non-vacuous.
+- Checks: `make check`, `./tests/check-whitespace.sh` and
+  `./tests/audit-release.sh` all exit 0 on this commit.
