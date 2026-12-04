@@ -248,3 +248,237 @@ is the disable value written by sm750_cursor_disable_locked
 
 No pass is claimed. No driver source, test, packaging, plan or tool file was
 changed by this arm; only this transcript and the logbook entry.
+
+10. Retry after the owner unlocked the session (2026-12-04T14:55Z-15:02Z) - CURSOR INVISIBLE again
+-----------------------------------------------------------------------------------------------
+
+10.1 Status of this section
+[FACT] Sections 1-9 above are the locked-session attempt (kscreenlocker_greet
+2427 held the session); that is an invalid measurement of the stationary arm and
+is kept verbatim, not rewritten. This section appends the retry on the unlocked
+session (the owner unlocked before 14:55:07Z) and supersedes sections 1-9 as the
+current attempt. The result is again CURSOR INVISIBLE: still no pass.
+
+[EXTRACTED] Sampling helper, scratch copy, not a deliverable:
+
+  /mega/tmp/sm750/t8-stationary-sample.sh 10 3
+  ten iterations, 3 s apart; per iteration sm750-regs PANEL_HWC_ADDRESS
+  (0x0800f0) and PANEL_HWC_LOCATION (0x0800f4), debugfs plane[39], dmesg line
+  count, "cursor write:" line count and last such line; raw output in
+  /mega/tmp/sm750/stationary-samples-retry1.txt.
+
+10.2 Session state before the window (14:55:0xZ)
+[FACT] pgrep -a kscreenlocker: no process (exit 1). kwin_wayland_wrapper 2097
+and kwin_wayland 2105 alive. loginctl session 3, seat0, uid 1000 (duka), tty1;
+/sys/class/tty/tty0/active = tty1.
+[FACT] sm750-regs: PANEL_HWC_ADDRESS 0x80fffc00, PANEL_HWC_LOCATION 0x03f30081.
+[FACT] debugfs plane[39] sm750-cursor: crtc=crtc-0 fb=48, 64x64 AR24,
+crtc-pos=64x64+129+1011. crtc[37] crtc-0: enable=1 active=1 plane_mask=3, mode
+1920x1080.
+So task step 1 passed: the cursor plane was bound and enabled before the window.
+
+10.3 Pointer motion immediately before the window (dmesg)
+  [39085.289914] cursor write: location=0x3f800c0 address_written=1 location_writes=8198 address_writes=3519
+  [39089.722551] cursor write: location=0x231026d address_written=0 location_writes=8245 address_writes=3519
+[FACT] Boot 04:03:46Z, so 39089.7 s = 14:55:15.7Z: the owner's last motion
+before the window. Baseline taken at 14:55:25Z, after staging_timing was set Y.
+
+10.4 Staging parameter
+[EXTRACTED] sm750-param get staging_timing -> N at 14:55:2xZ;
+sm750-param set staging_timing Y -> "staging_timing: N -> Y"; get -> Y.
+[EXTRACTED] Restored after the window: set staging_timing N ->
+"staging_timing: Y -> N"; get -> N at 14:59:5xZ. The host is left in the found
+state N, the same as the previous run.
+
+10.5 The ten samples (14:55:32Z-14:56:01Z, 3 s apart)
+Columns: n, UTC, PANEL_HWC_ADDRESS, PANEL_HWC_LOCATION, plane[39], dmesg line
+count, "cursor write:" line count. Line counts fall during the window because
+the kernel ring buffer prunes; they are not a valid delta metric.
+
+   1 14:55:32Z 0x00000000 0x0231026d crtc=(null) 2547 2378
+   2 14:55:35Z 0x00000000 0x0231026d crtc=(null) 2547 2378
+   3 14:55:38Z 0x00000000 0x0231026d crtc=(null) 2547 2378
+   4 14:55:42Z 0x00000000 0x0231026d crtc=(null) 2545 2374
+   5 14:55:45Z 0x00000000 0x0231026d crtc=(null) 2532 2347
+   6 14:55:48Z 0x00000000 0x0231026d crtc=(null) 2518 2318
+   7 14:55:51Z 0x00000000 0x0231026d crtc=(null) 2498 2276
+   8 14:55:54Z 0x00000000 0x0231026d crtc=(null) 2482 2243
+   9 14:55:58Z 0x00000000 0x0231026d crtc=(null) 2471 2220
+  10 14:56:01Z 0x00000000 0x0231026d crtc=(null) 2470 2218
+
+[FACT] 10/10 samples identical for both registers: ADDRESS 0x00000000, LOCATION
+0x0231026d, and the cursor plane unbound. ADDRESS is not 0x80fffc00 in any
+sample, so the pass condition of section 1 fails.
+
+10.6 Commits in the window (non-vacuity)
+[FACT] 83 staging-bench lines carry kernel timestamps strictly inside the
+sampling interval: first [39115.191735], last [39133.268261], interval
+39106-39135 s. Every line has rows=16 frame_bytes=4147200 dma_bytes=0 batches=0
+ok=1 rows_total=1080 cursor_us=0 cursor_ns=104; rows_copied 10-609,
+upload_us 5507-18202, flip_us 311-17568.
+[INFERENCE] With staging_timing Y the bench prints once per completed flip, so
+the window contains at least 83 commits. A zero-commit window is not the reason
+this attempt fails; the failure is that none of those commits carried a visible
+cursor plane.
+All 83 lines, columns n, kernel timestamp, rows_copied, upload_us, flip_us:
+   1  39115.191735  583  18159  15257
+   2  39115.225105  609  17685  15668
+   3  39115.325199  281  12909   1759
+   4  39115.475214  601  17333  15735
+   5  39115.592008  596  18091  14816
+   6  39115.792098  577  17174  15928
+   7  39115.975521  577  16424    311
+   8  39116.092199  555  15907  16041
+   9  39116.108882  517  16095    571
+  10  39117.209477  540  16829   1135
+  11  39117.376279  486  14909    671
+  12  39117.476286   18   6536   9744
+  13  39117.776490   16   6923   8684
+  14  39117.893180   17   6961   8907
+  15  39118.093380   17   6481   9481
+  16  39118.393484   17   6998   9257
+  17  39118.626946  596  16420   1476
+  18  39118.877056  596  17950  15074
+  19  39119.110570   17   6867  10408
+  20  39119.427356   13   7623   8758
+  21  39119.560840   17   6687  10688
+  22  39119.744251   17   7943   9158
+  23  39119.944376   13   6824  10042
+  24  39120.044358   10   8875   8164
+  25  39120.177823  592  17887    417
+  26  39120.344542  580  17491    929
+  27  39120.561351  497  14743   3467
+  28  39120.878135   18   6844  10526
+  29  39121.245031   18   8456   8999
+  30  39121.378435   18   8495   9563
+  31  39121.578536   18   7347  10454
+  32  39121.812016  578  16845   3334
+  33  39122.095494  578  17003   1601
+  34  39122.195542   18   6288  13123
+  35  39122.295631   16   7828  10735
+  36  39122.395650   16   8060  10042
+  37  39122.612425   17   8802   9721
+  38  39122.812522  507  15766   4123
+  39  39123.012681  507  15537   3215
+  40  39123.112682   17   7529  11498
+  41  39123.279528   18   7187  11477
+  42  39123.412885   18   8382  10556
+  43  39123.646303   18   8796   9791
+  44  39123.829782   18   7049  12132
+  45  39123.929872   17   6903  12221
+  46  39124.046606   17   8562  10652
+  47  39124.146607   17   8570  10824
+  48  39124.346771  572  17106   3611
+  49  39124.446763  572  16555   2901
+  50  39124.580191  505  15048   6328
+  51  39124.646870  505  14832   5276
+  52  39124.746980   18   6162  14785
+  53  39124.947074   17   6759  13354
+  54  39125.047058   16   6817  12981
+  55  39125.147173   16   7247  13057
+  56  39125.263864   16   7361  12391
+  57  39125.463963   18   6907  13218
+  58  39125.597376   18   7346  12401
+  59  39125.964257   16   6876  13496
+  60  39126.214376  571  16806   5844
+  61  39126.397844  571  16665   3917
+  62  39126.597948   17   7190  13325
+  63  39126.698048   17   6911  13449
+  64  39127.048229  511  15481   7518
+  65  39127.198263  511  16224   5119
+  66  39127.315049   18   6738  14129
+  67  39127.598451   18   7078  13818
+  68  39127.781929   18   6884  14447
+  69  39127.932035   18   7502  13764
+  70  39128.032029   18   8298  12902
+  71  39128.348928   18   6910  14605
+  72  39128.549016  576  18202   4938
+  73  39128.699129  576  16783   5105
+  74  39128.965914   17   5507  16473
+  75  39129.099322  516  16441   7461
+  76  39129.166013  516  16218   5463
+  77  39129.366119   18   7039  15258
+  78  39129.566221   18   7142  14986
+  79  39129.782998   16   6958  15224
+  80  39129.983095   17   7081  15118
+  81  39130.199896   34   8533  15120
+  82  39130.333335  525  15761   8236
+  83  39133.268261  537  15955   8241
+[FACT] Further staging lines after the interval ([39146.742185],
+[39156.547532]) are outside it and are not counted.
+
+10.7 Cursor plane at both ends of the window
+[FACT] Start: bound, fb=48, ADDRESS 0x80fffc00 (10.2). At sample 1 and at all
+ten samples: plane[39] crtc=(null), fb=0, ADDRESS 0x00000000. The unlogged
+disable path (src/sm750_drm.c:3286-3294) and the ADDRESS-0 write in the rebuild
+branch (src/sm750_drm.c:3728-3730) increment cursor_address_writes without a
+pr_info line.
+[FACT] After the window, at 15:01:51Z and 15:01:55Z: ADDRESS 0x00000000,
+LOCATION 0x03360252 in both reads (pointer at rest), plane[39] unbound.
+[FACT] The plane was bound at the start and unbound for every sample and at the
+end, so the registers are constant at the disable value, not at the enabled
+value the pass condition names. The stationary arm is inconclusive here, not a
+pass.
+
+10.8 cursor-write lines and counters
+[FACT] No "cursor write:" line has a kernel timestamp in (39106, 39135]; the
+last such line at every sample is still [39089.722551]
+location=0x231026d address_written=0 location_writes=8245 address_writes=3519.
+[FACT] Counter pairs: boot line quoted in section 4 is [20.897071]
+location=0x21803bc address_written=1 location_writes=1 address_writes=5; it is
+no longer in the ring buffer at 15:0xZ (first line is [4322.480316]) and is
+quoted from sections 1-9. Pre-window and window-end pair: location_writes=8245
+address_writes=3519, delta 0/0 across the window.
+[FACT] The pair afterwards is location_writes=8401 address_writes=3540 at
+[39389.489067]. Between the baseline line and the first post-window line
+[39316.800165] (location_writes=8246 address_writes=3522) address_writes rose
+3519 -> 3522 with no printed line, so the unlogged disable/rebuild path ran
+while the plane was unbound; a zero log delta is not proof of zero register
+writes in this code.
+
+10.9 Post-window motion (uncoordinated positive evidence, not the control)
+[FACT] After the window the owner moved the pointer and these enable lines
+appear (address_written=1):
+  [39316.800165] location=0x19801b4 location_writes=8246 address_writes=3522
+  [39319.666623] location=0x23f0124 location_writes=8297 address_writes=3524
+  [39359.753806] location=0x3560158 location_writes=8314 address_writes=3527
+  [39388.755748] location=0x15d02e2 location_writes=8380 address_writes=3530
+  [39389.190348] location=0x4260374 location_writes=8393 address_writes=3532
+  [39389.223531] location=0x4330374 location_writes=8394 address_writes=3534
+  [39389.455514] location=0x421039f location_writes=8399 address_writes=3536
+  [39389.472275] location=0x40903b9 location_writes=8400 address_writes=3538
+  [39389.489067] location=0x3f103e5 location_writes=8401 address_writes=3540
+Locations change between these lines; KWin re-bound the plane during motion.
+This shows the print path and the enable word work when the cursor is bound, but
+it is not the 5 s control the task asks for.
+
+10.10 Control
+[FACT] The 5 s control needs the owner's hand inside a stated window, and no
+hardware cursor register is written from user space (none was). It was not
+requested during this run: PENDING.
+
+10.11 Verdict
+  VERDICT: CURSOR INVISIBLE (again).
+[FACT] 10/10 samples ADDRESS 0x00000000, LOCATION 0x0231026d, plane unbound; 83
+commits in the window; zero cursor-write lines; staging_timing Y at the time.
+[INFERENCE] The arm is inconclusive: the zero-write result is vacuous because
+KWin committed no visible cursor plane during the window. The cursor was bound
+before the window and re-bound during later motion, and was unbound in both
+at-rest observations; the exact compositor trigger is [UNKNOWN] and is not a
+driver-side condition.
+The stationary+visible state the pass condition needs was not reached in this
+session. To measure the fix, the owner must keep the pointer visible for the
+full 30 s (no idle-hide trigger, and no typing if typing is the trigger) while
+at least one commit flips the desktop; the pass condition of section 1 then
+applies unchanged.
+
+10.12 Step 4 - the existing summariser on the retry window
+[EXTRACTED] python3 tools/staging-results.py /mega/tmp/sm750/t8-retry-bench
+(phase-16.log holds the 83 window lines) exits 1 with:
+
+  UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and no failed flips
+  No batch-size recommendation: incomplete or invalid capture.
+
+The tool needs the 14-file rows sweep and counts DMA frames; every window line
+has dma_bytes=0, so it finds none. The raw lines are in 10.6; the tool was not
+modified.

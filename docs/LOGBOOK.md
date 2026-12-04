@@ -8651,3 +8651,51 @@ signature and it is measured separately.
   session with a visible pointer and a stated damage source to be non-vacuous.
 - Checks: `make check`, `./tests/check-whitespace.sh` and
   `./tests/audit-release.sh` all exit 0 on this commit.
+
+## 2026-12-04T15:02Z - T8: release-4 stationary-cursor retry after owner unlock - cursor invisible again, no pass (gem-devops subagent)
+
+- Action: repeated the stationary arm of T8-RELEASE4-STATIONARY on the unlocked
+  session (the owner unlocked before 14:55:07Z), on the booted 0.6.20 module
+  (srcversion 4B9646D86016082C6C6886E, kernel 7.3.5-100.fc43.x86_64, HEAD
+  3ab7326). Task step 1 passed: no kscreenlocker process, kwin_wayland 2105
+  alive, seat0 session 3 uid 1000 on tty1, cursor plane bound (plane[39]
+  crtc=crtc-0 fb=48, PANEL_HWC_ADDRESS 0x80fffc00, PANEL_HWC_LOCATION
+  0x03f30081). staging_timing was N, set to Y for the window and restored to N
+  (the found state) at 14:59:5xZ. No VT, seat, logind, plasmashell or signal
+  action; no pointer motion or input injection; no hardware cursor register
+  written from user space.
+- Measurements: the ten samples of PANEL_HWC_ADDRESS (0x0800f0) and
+  PANEL_HWC_LOCATION (0x0800f4) from `sm750-regs` at 14:55:32Z through
+  14:56:01Z are identical: ADDRESS 0x00000000, LOCATION 0x0231026d, plane[39]
+  crtc=(null) fb=0. The window is not empty: 83 staging-bench lines carry
+  kernel timestamps 39115.191735-39133.268261 inside the 39106-39135 s
+  interval, all rows=16 dma_bytes=0 ok=1 cursor_us=0 cursor_ns=104,
+  rows_copied 10-609, flip_us 311-17568, so at least 83 commits landed. No
+  "cursor write:" line has a timestamp in (39106, 39135]; the last one is
+  still [39089.722551] location=0x231026d location_writes=8245
+  address_writes=3519 before, during and at the end of the window (delta 0/0).
+  That zero delta is vacuous: KWin committed no visible cursor plane, so the
+  release-4 cache had nothing to suppress. address_writes later rose 3519 ->
+  3540 by [39389.489067] through the unlogged disable/rebuild path
+  (src/sm750_drm.c:3286-3294 and the ADDRESS-0 write in the rebuild branch).
+- Verdict: CURSOR INVISIBLE (again), not a pass and not a driver failure. The
+  plane was bound before the window, unbound at every sample, and unbound again
+  at rest at 15:01:51Z and 15:01:55Z (ADDRESS 0x00000000, LOCATION 0x03360252
+  stable); nine address_written=1 lines between 39316.800165 and 39389.489067
+  show it was re-bound only during pointer motion afterwards.
+- Step 4: tools/staging-results.py on the 83-line window (phase-16.log) exits 1
+  with "UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and no failed
+  flips"; it needs the 14-file rows sweep and counts DMA frames, and every line
+  has dma_bytes=0. Raw lines are in evidence section 10.6; the tool was not
+  modified. The 5 s owner-motion control is PENDING.
+- Files: docs/evidence/mesa-gallium/29-release4-stationary.txt (section 10
+  appended; sections 1-9 are kept verbatim as the invalid locked-session
+  measurement and are named superseded by section 10), docs/LOGBOOK.md (this
+  entry).
+- Evidence: docs/evidence/mesa-gallium/29-release4-stationary.txt
+- Outcome: measurement recorded; no pass claimed. A valid arm needs the owner
+  to keep the pointer visible for the full 30 s while at least one desktop
+  commit lands; the exact compositor hide trigger is unknown and is not a
+  driver-side condition.
+- Checks: `make check`, `./tests/check-whitespace.sh` and
+  `./tests/audit-release.sh` all exit 0 on this commit.
