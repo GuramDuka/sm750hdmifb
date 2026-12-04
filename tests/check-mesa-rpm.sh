@@ -26,15 +26,26 @@
 # parts so this check file itself names none of them, as the T7 changed-check
 # rule requires of every file that describes selection.
 #
-# Usage: tests/check-mesa-rpm.sh
+# Usage: tests/check-mesa-rpm.sh            (non-destructive; scratch transcript)
+#        SM750_MESA_RPM_CAPTURE=docs/evidence/mesa-gallium/19-package-gbm.txt \
+#          tests/check-mesa-rpm.sh          (explicit append-only capture)
 # Environment:
 #   MESA_SELECTOR_GBM     measured build output (default
 #                         /mega/tmp/sm750/mesa-gallium/selector-05-gbm)
 #   SM750_MESA_RPM_WORK   scratch root (default /mega/tmp/sm750/check-mesa-rpm);
 #                         the helper's fixed RPM_PATH is rebased onto it, and a
 #                         control below proves the rebase with a second root
+#   SM750_MESA_RPM_RUN    run root for the transcript (default
+#                         /mega/tmp/sm750/mesa-rpm-run); a plain run writes
+#                         only here, never to a tracked file
 #   SM750_MESA_RPM_EVIDENCE  transcript path (default
-#                         docs/evidence/mesa-gallium/19-package-gbm.txt)
+#                         $SM750_MESA_RPM_RUN/check-mesa-rpm.txt); when set
+#                         explicitly it must lie outside the project tree and
+#                         not be tracked by git, because the transcript is
+#                         truncated per run
+#   SM750_MESA_RPM_CAPTURE   explicit capture mode: append the run to this file
+#                         with a dated header and a prefix-digest guard; the
+#                         only way to add a run to a tracked transcript
 set -euo pipefail
 export LC_ALL=C
 export LANG=C
@@ -46,7 +57,9 @@ readme=$project_dir/packaging/sm750hdmifb-mesa.README
 helper=$project_dir/packaging/sm750-mesa.sh
 work=${SM750_MESA_RPM_WORK:-/mega/tmp/sm750/check-mesa-rpm}
 selector=${MESA_SELECTOR_GBM:-/mega/tmp/sm750/mesa-gallium/selector-05-gbm}
-evidence=${SM750_MESA_RPM_EVIDENCE:-$project_dir/docs/evidence/mesa-gallium/19-package-gbm.txt}
+run_root=${SM750_MESA_RPM_RUN:-/mega/tmp/sm750/mesa-rpm-run}
+tracked_rel=docs/evidence/mesa-gallium/19-package-gbm.txt
+capture=${SM750_MESA_RPM_CAPTURE:-}
 
 fail() {
 	printf 'check-mesa-rpm: %s\n' "$*" >&2
@@ -57,6 +70,44 @@ log_header() {
 	printf '\n=== %s ===\n' "$*"
 	printf 'utc: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
+
+is_tracked() { # path
+	local out
+	out=$(git -C "$project_dir" ls-files --error-unmatch -- "$1" 2>/dev/null) ||
+		return 1
+	[ -n "$out" ]
+}
+inside_project() { # path
+	case "$1" in
+	"$project_dir"|"$project_dir"/*) return 0 ;;
+	esac
+	return 1
+}
+resolve_path() { # path as given -> absolute, relative to the project tree
+	case $1 in
+	/*) printf '%s' "$1" ;;
+	*) printf '%s/%s' "$project_dir" "$1" ;;
+	esac
+}
+if [ -n "$capture" ]; then
+	capture=$(resolve_path "$capture")
+	if [ -e "$capture" ] && ! is_tracked "$capture"; then
+		fail "refusing to append the capture to $capture: it already exists and is not tracked by git, so it is neither a pinned transcript nor a file this tree records; choose a tracked transcript, or remove the scratch file"
+	fi
+	transcript=$capture
+	capture_mode=1
+else
+	evidence=$(resolve_path "${SM750_MESA_RPM_EVIDENCE:-$run_root/check-mesa-rpm.txt}")
+	if inside_project "$evidence" && [ "${SM750_MESA_RPM_EVIDENCE:-}" != "" ]; then
+		fail "refusing to write the transcript to $evidence: it is inside the project tree, so a plain run would rewrite a pinned file. Use SM750_MESA_RPM_CAPTURE=<tracked transcript> for an explicit append-only capture, or leave the path unset (default $run_root/check-mesa-rpm.txt)"
+	fi
+	if is_tracked "$evidence"; then
+		fail "refusing to write the transcript to the tracked file $evidence; use SM750_MESA_RPM_CAPTURE=<path> for an explicit append-only capture"
+	fi
+	transcript=$evidence
+	capture_mode=0
+fi
+tracked_abs=$(realpath -m -- "$project_dir/$tracked_rel")
 
 [ "$(id -u)" -ne 0 ] ||
 	fail "run this as the normal user; rpmbuild and the inspection must stay rootless"
@@ -123,10 +174,57 @@ expected_files=$(printf '%s\n' "$backend" "$libgallium" "$libegl" "$vendor_json"
 [ "$(sha256sum "$selector/05_sm750hdmifb-mesa.json" | cut -d' ' -f1)" = "$json_sha" ] ||
 	fail "the selector vendor json is not the sha256 the spec pins"
 
-mkdir -p "$(dirname "$evidence")" "$work"
-transcript=$evidence
-exec > >(tee "$transcript") 2>&1
-trap 'rc=$?; [ "$rc" -eq 0 ] || tail -n 60 "$transcript" >&2; exit "$rc"' EXIT
+mkdir -p "$(dirname -- "$transcript")" "$work"
+# Guard 1 (scratch mode): the run may not write a tracked file. Guard 2
+# (capture mode): every byte that existed before the run must survive, and the
+# run may only append. Guard 3 (both modes, in finish): the tracked evidence
+# transcript must have the same `git status --short` line after the run as
+# before it, so this check catches its own destructive behaviour instead of
+# trusting that the write mode is right.
+if [ "$capture_mode" -eq 0 ] &&
+	[ -n "$(git -C "$project_dir" status --short -- "$tracked_rel" 2>/dev/null)" ]; then
+	fail "refusing to run: $tracked_rel is already modified, so the transcript guard could not attribute a change to this run; commit or restore it first (or use SM750_MESA_RPM_CAPTURE for an append)"
+fi
+status_before=$(git -C "$project_dir" status --short -- "$tracked_rel" 2>/dev/null || true)
+capture_prefix_bytes=
+capture_prefix_sha=
+if [ "$capture_mode" -eq 1 ] && [ -e "$transcript" ]; then
+	capture_prefix_bytes=$(stat -c %s -- "$transcript")
+	capture_prefix_sha=$(head -c "$capture_prefix_bytes" -- "$transcript" | sha256sum)
+fi
+finish() {
+	rc=$?
+	[ "$rc" -eq 0 ] || tail -n 60 -- "$transcript" >&2
+	if [ -n "${capture_prefix_sha:-}" ]; then
+		if [ "$(head -c "$capture_prefix_bytes" -- "$transcript" | sha256sum)" != \
+			"$capture_prefix_sha" ]; then
+			printf 'check-mesa-rpm: GUARD: capture rewrote the first %s bytes of %s\n' \
+				"$capture_prefix_bytes" "$transcript" >&2
+			exit 1
+		fi
+	fi
+	status_after=$(git -C "$project_dir" status --short -- "$tracked_rel" 2>/dev/null || true)
+	if [ "$status_after" != "$status_before" ]; then
+		if ! { [ "$capture_mode" -eq 1 ] &&
+			[ "$(realpath -m -- "$transcript")" = "$tracked_abs" ]; }; then
+			printf 'check-mesa-rpm: GUARD: this run modified %s (status now: %s); the check must not rewrite evidence\n' \
+				"$tracked_rel" "$status_after" >&2
+			exit 1
+		fi
+	fi
+	exit "$rc"
+}
+trap finish EXIT
+if [ "$capture_mode" -eq 1 ]; then
+	printf '\n=== capture run %s commit %s ===\n' \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"$(git -C "$project_dir" rev-parse --short HEAD 2>/dev/null || printf unknown)" \
+		>>"$transcript"
+	exec > >(tee -a "$transcript") 2>&1
+else
+	: >"$transcript"
+	exec > >(tee "$transcript") 2>&1
+fi
 
 log_header "check-mesa-rpm: $spec"
 printf 'version-release: %s-%s\nsource_date_epoch: %s\nwork: %s\nselector: %s\n' \
@@ -152,11 +250,20 @@ cat <<'REASONS'
   inside shared directories and a file conflict, not a location, is the risk.
   `/usr/lib64/gbm` itself is owned by nvidia-driver-libs-580.196.07-1.fc42;
   adding uniquely named files to another package's directory is legal rpm
-  behaviour, so the payload paths are the check. All four are absent before
-  installation, where rpm -qf cannot answer, so the check reads
-  `rpm -qa --filesbypkg` and fails on a foreign owner, then confirms any path
-  that does exist with rpm -qf. Reason: absence must not read as success.
-  Evidence: this transcript, the ownership lines below, measured pre-install.
+  behaviour, so the payload paths are the check. rpm answers an owner query in
+  two shapes: `rpm -qa --filesbypkg` prints the bare package name (measured
+  here with rpm 6.0.2) and `rpm -qf` prints name-version-release.arch, so the
+  check parses name, name-version-release and name-version-release.arch from
+  the header of the RPM it just built and accepts an owner only on exact
+  equality with one of those three strings. A prefix match would also accept
+  sm750hdmifb-mesa-tools or sm750hdmifb-mesa-docs, and a NEVRA-only match
+  failed the installed package because filesbypkg prints the bare name; the
+  planted control below fails the run if either half of that rule regresses.
+  The arm runs in both states: an installed path is confirmed with rpm -qf,
+  an absent path has no rpmdb answer, and both compare through the same
+  parsed predicate. Reason: absence must not read as success.
+  Evidence: this transcript, the ownership lines below, measured with the
+  package installed and against the built header.
 - desktop dlopen check: kept, but against the private libEGL at its measured
   path; the payload's RUNPATH resolves the private libgallium, so no
   environment variable is needed for the check either.
@@ -521,9 +628,44 @@ PY
 
 # Footprint on the host: no payload path may be owned by another package, and
 # the stock gbm backend, vendor files and 50_mesa.json must be untouched.
-# rpm -qf cannot answer for a path that is not installed, and all four payload
-# paths are absent before this package is installed, so the authoritative arm
-# reads the installed file lists; the rpm -qf arm then confirms what exists.
+# rpm reports an owner in two shapes: `rpm -qa --filesbypkg` prints the bare
+# package NAME (rpm 6.0.2 here, measured) and `rpm -qf` prints
+# NAME-VERSION-RELEASE.ARCH. Both arms below compare through one predicate
+# built by parsing the header of the RPM this run built, exactly. A prefix
+# match would also accept sm750hdmifb-mesa-tools and sm750hdmifb-mesa-docs; a
+# NEVRA-only exact match failed the installed package because filesbypkg
+# prints the bare name. The predicate works in both states: an absent path has
+# no rpmdb answer, so the filesbypkg arm decides, and an installed path is
+# confirmed with rpm -qf.
+pkg_name=$(rpm -qp --qf '%{NAME}' "$rpm_a")
+pkg_version_release=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$rpm_a")
+pkg_arch=$(rpm -qp --qf '%{ARCH}' "$rpm_a")
+pkg_nvr=$pkg_name-$pkg_version_release
+pkg_nevra=$pkg_nvr.$pkg_arch
+[ "$pkg_name" = "sm750hdmifb-mesa" ] ||
+	fail "the built RPM is named '$pkg_name', not sm750hdmifb-mesa"
+own_owner() { # rpm owner string; empty means the path is unowned
+	case $1 in
+	'') return 0 ;;
+	"$pkg_name" | "$pkg_nvr" | "$pkg_nevra") return 0 ;;
+	esac
+	return 1
+}
+# Planted control for the predicate itself: accept every shape of this
+# package, reject a prefix extension of its name and the measured foreign
+# owner of /usr/lib64/gbm. A predicate that cannot fail is not a check.
+for own in "$pkg_name" "$pkg_nvr" "$pkg_nevra"; do
+	own_owner "$own" ||
+		fail "ownership predicate rejects its own package form '$own'"
+done
+for foreign in "$pkg_name-tools" "$pkg_name-docs" \
+	"$pkg_name-tools-0.6.20-5.fc43.x86_64" \
+	nvidia-driver-libs-580.196.07-1.fc42.x86_64; do
+	own_owner "$foreign" &&
+		fail "ownership predicate accepts the foreign owner '$foreign'"
+done
+printf 'ownership predicate control: accepts %s, %s, %s; rejects %s-tools, %s-docs and nvidia-driver-libs-580.196.07-1.fc42.x86_64\n' \
+	"$pkg_name" "$pkg_nvr" "$pkg_nevra" "$pkg_name" "$pkg_name"
 filesbypkg=$work/rpm-filesbypkg.txt
 rpmdb_err=$work/rpm-filesbypkg.err
 LC_ALL=C rpm -qa --filesbypkg >"$filesbypkg" 2>"$rpmdb_err" ||
@@ -534,16 +676,15 @@ sed 's/[[:blank:]]*$//' "$rpmdb_err" | sed '/^$/d' || true
 for path in "$backend" "$libgallium" "$libegl" "$vendor_json"; do
 	owners=$(awk -v p="$path" '$2 == p { print $1 }' "$filesbypkg" |
 		LC_ALL=C sort -u)
-	foreign=$(printf '%s\n' "$owners" | grep -v '^sm750hdmifb-mesa-' || true)
-	[ -z "$foreign" ] ||
-		fail "$path is owned by '$foreign'; the package may not take it over"
+	while IFS= read -r owner; do
+		own_owner "$owner" ||
+			fail "$path is owned by '$owner'; the package may not take it over (accepted owners: $pkg_name, $pkg_nvr, $pkg_nevra)"
+	done <<<"$owners"
 	if [ -e "$path" ]; then
 		owner=$(rpm -qf "$path" 2>/dev/null) ||
 			fail "rpm -qf $path failed although the path exists"
-		case $owner in
-		sm750hdmifb-mesa-*) ;;
-		*) fail "$path exists and is owned by '$owner'" ;;
-		esac
+		own_owner "$owner" ||
+			fail "$path exists and is owned by '$owner' (accepted owners: $pkg_name, $pkg_nvr, $pkg_nevra)"
 	fi
 done
 [ "$(sha256sum /usr/share/glvnd/egl_vendor.d/50_mesa.json | cut -d' ' -f1)" = \
@@ -557,7 +698,7 @@ fi
 for stock in "$libdir/dri_gbm.so" "$libdir/nvidia-drm_gbm.so"; do
 	[ -e "$stock" ] || fail "the stock gbm file $stock disappeared"
 done
-printf 'ownership clean: no payload path owned by another package (rpm -qa --filesbypkg, pre-install); stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged\n'
+printf 'ownership clean: no payload path owned by another package (rpm -qa --filesbypkg name form and rpm -qf NEVRA form, both compared exactly; installed and pristine states); stock dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged\n'
 
 # The spec's %files block is exactly the four paths and nothing else.
 files_block=$(sed -n '/^%files$/,/^%changelog$/p' "$spec" | sed '1d;$d')

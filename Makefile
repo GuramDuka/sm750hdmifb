@@ -2,7 +2,7 @@
 KDIR ?= /lib/modules/$(shell uname -r)/build
 CC ?= /usr/bin/gcc
 
-.PHONY: all clean check check-deps check-package check-pkg check-all-kernels mesa-gallium module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops tools install-tools
+.PHONY: all clean check check-deps check-package check-pkg check-all-kernels mesa-gallium module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops check-mesa-rpm tools install-tools
 
 all:
 	$(MAKE) -C $(KDIR) M=$(CURDIR)/src modules
@@ -62,6 +62,18 @@ mesa-gallium:
 	@./tests/check-mesa-gallium.sh; rc=$$?; \
 	if [ $$rc -eq 77 ]; then exit 0; fi; \
 	exit $$rc
+
+# Opt-in, rootless, non-destructive package check: builds the Mesa overlay RPM
+# twice with rpmbuild (~40 s), compares the payload sha256 across builds, and
+# verifies the host footprint against the rpmdb. The run writes only under
+# SM750_MESA_RPM_RUN (default /mega/tmp/sm750/mesa-rpm-run); the tracked
+# transcript docs/evidence/mesa-gallium/19-package-gbm.txt is untouched unless
+# SM750_MESA_RPM_CAPTURE names it explicitly. Kept out of `check` because the
+# recipe command count of `check` is asserted by tests/check-drm-module.sh and
+# the run needs the mesa-gallium selector build output
+# (docs/evidence/EVIDENCE-GAPS.md, GAP-5/GAP-6).
+check-mesa-rpm:
+	./tests/check-mesa-rpm.sh
 
 # Opt-in static analysis (sparse, smatch, cppcheck, coccinelle, pahole). Kept
 # out of `check` on purpose: the recipe command count of `check` is asserted by

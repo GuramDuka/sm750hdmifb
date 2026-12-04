@@ -1,0 +1,328 @@
+34 - T7 repair: F4 ownership guard after install, and a check-mesa-rpm.sh that
+cannot rewrite its own evidence
+
+Defects repaired (found by docs/evidence/mesa-gallium/ACCEPTANCE.md, commit
+d99d54a; this file is the repair record required by the T7 task):
+
+- GAP-5: the F4 ownership guard failed on this host with the package installed.
+- GAP-6: running the suite truncated a committed evidence transcript.
+
+Both repairs are in tests/check-mesa-rpm.sh (625 -> 766 lines). The Makefile
+gains one opt-in target. No application code and no driver source changed.
+
+A note on the defect report. The report said rpm 6.0.2 prints the package name
+without a version from `rpm -qf`, so the NEVRA case arm at old lines 541-546
+was blamed. The measured behaviour on this host is the other way round:
+
+  $ rpm -qa --filesbypkg | grep '^sm750hdmifb-mesa '
+  sm750hdmifb-mesa          /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+  $ rpm -qf /usr/lib64/gbm/libEGL_sm750hdmifb.so.0
+  sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+
+`rpm -qa --filesbypkg` prints the bare NAME; `rpm -qf` prints the NEVRA. The
+old case arm at 543-547 accepted the NEVRA and worked. The failing line was old
+537, the filesbypkg arm:
+
+  foreign=$(printf '%s\n' "$owners" | grep -v '^sm750hdmifb-mesa-' || true)
+
+With the package installed the file list names the package as
+`sm750hdmifb-mesa`, old 537 drops that name from the owner list, and old 539
+therefore fired:
+`fail "$path is owned by 'sm750hdmifb-mesa'; ..."` with the file installed, i.e.
+exactly the observed exit 1 at :539 recorded by the review. The review's fail
+site is right; only its mechanism sentence ("rpm prints the package name
+without a version") names the wrong command. The guard was the right idea; the
+comparison was wrong for the shape rpm actually prints. Both shapes are handled
+now.
+
+============================================================================
+1. What changed, with before and after line numbers (HEAD d99d54a -> new)
+============================================================================
+
+1a. DEFECT 1, the ownership guard.
+
+old 522-560 (39 lines) -> new 629-701 (73 lines).
+
+old 525-530 comment said rpm -qf cannot answer and that only filesbypkg is
+authoritative; old 531-536 read the file list; old 537-539 computed the owners,
+dropped every name beginning `sm750hdmifb-mesa-` and failed on what was left
+(the fail site is old 539); old 541-546 confirmed an existing path with
+`rpm -qf` and accepted `sm750hdmifb-mesa-*` there; old 547-559 were the
+stock-file digests.
+
+new 629-639 comment states the two measured rpm shapes and why the comparison
+is exact; new 640-646 parse NAME, VERSION-RELEASE and ARCH from the header of
+the RPM this run built and insist the name is exactly sm750hdmifb-mesa;
+
+  own_owner() { # new 647-653
+      case $1 in
+      '') return 0 ;;
+      "$pkg_name" | "$pkg_nvr" | "$pkg_nevra") return 0 ;;
+      esac
+      return 1
+  }
+
+new 654-668 are the planted control (see section 3); new 669-689 run the two
+arms: the `rpm -qa --filesbypkg` owners for each of the four payload paths, and,
+for a path that exists, the `rpm -qf` answer. new 690-700 keep the stock
+digests and the presence checks; new 701 is the closing line, which now says
+which two shapes were compared and drops the old "measured pre-install" claim.
+
+Accepted owner strings: the three exact forms of the built package, and the
+empty string (the path is in no package). Rejected: every other string,
+including `sm750hdmifb-mesa-tools`, `sm750hdmifb-mesa-docs`,
+`sm750hdmifb-mesa-tools-0.6.20-5.fc43.x86_64` and
+`nvidia-driver-libs-580.196.07-1.fc42.x86_64`. The rule is equality against
+three parsed values, not a prefix, so no foreign package can pass by sharing a
+prefix; and because the accepted set is parsed from the header, the guard works
+when the package is installed (name and NEVRA are both in the accepted set) and
+when it is not (no owner is printed, or the name form is printed if a stale
+rpmdb row survived).
+
+1b. DEFECT 2, the transcript and the two guards.
+
+old 47-49 -> new 60-62: the default transcript moved out of the tree.
+
+  old 48: evidence=${SM750_MESA_RPM_EVIDENCE:-$project_dir/docs/evidence/mesa-gallium/19-package-gbm.txt}
+  new 60: run_root=${SM750_MESA_RPM_RUN:-/mega/tmp/sm750/mesa-rpm-run}
+  new 61: tracked_rel=docs/evidence/mesa-gallium/19-package-gbm.txt
+  new 62: capture=${SM750_MESA_RPM_CAPTURE:-}
+
+new 74-91 add is_tracked() (git ls-files --error-unmatch), inside_project() and
+resolve_path(). new 92-115 resolve the mode: capture mode is refused unless the
+target is absent or tracked by git (a scratch file must not silently become an
+append target); plain mode refuses a target inside the project tree when
+SM750_MESA_RPM_EVIDENCE was set explicitly, and refuses a tracked target in
+every case. new 110 fixes tracked_abs for the guard comparison.
+
+old 126-129 -> new 177-227.
+
+  old 126: mkdir -p "$(dirname "$evidence")" "$work"
+  old 128: exec > >(tee "$transcript") 2>&1
+  old 129: trap 'rc=$?; ...' EXIT
+
+new 178-183 document the three guards: Guard 1, a scratch run may not touch a
+tracked file; Guard 2, a capture run must preserve every pre-existing byte;
+Guard 3, the tracked transcript must have the same `git status --short` line
+after the run as before, in either mode, so the check catches its own
+destructive behaviour instead of trusting the write mode. new 184-187 refuse to
+start when the tracked transcript is already modified, because then Guard 3
+could not attribute a change to this run. new 188 records status_before; new
+189-194 snapshot length and sha256 of the pre-existing capture prefix; new
+195-216 finish() (the EXIT trap) tails the transcript on failure, re-hashes the
+capture prefix and fails with GUARD if it moved, then compares status_after and
+fails with GUARD if it differs, except for the one legitimate case of an append
+to the tracked transcript in capture mode. new 218-227: capture mode appends a
+dated header and then `tee -a`; plain mode truncates only its own scratch
+transcript and then tees.
+
+old 152-159 REASONS paragraph said "All four are absent before installation ...
+measured pre-install", which was not true on this host and is the sentence that
+made the old transcript read as a pristine run. new 253-270 state the two
+shapes, the exact comparison, why a prefix match is wrong, why a NEVRA-only
+match was not enough, that the planted control fails the run on a regression,
+and that the check runs in both states. The evidence sentence is now "Evidence:
+this transcript, the ownership lines below, measured with the package installed
+and against the built header."
+
+Header old 29-37 -> new 28-52: documents the non-destructive plain run, the one
+explicit capture form, and every environment variable.
+
+The Makefile: old line 5 .PHONY -> new line 5 adds check-mesa-rpm; new 66-77
+add the target, not part of `check`:
+
+  check-mesa-rpm:
+      ./tests/check-mesa-rpm.sh
+
+============================================================================
+2. Commands, in the order run, with exit codes
+============================================================================
+
+All runs below used the final code. Every exit code was read with `echo $?`
+immediately after the command.
+
+Package-installed state on this host (sm750hdmifb-mesa-25.3.6-2.fc43.x86_64
+installed; rpm 6.0.2):
+
+  $ rm -rf /mega/tmp/sm750/mesa-rpm-run
+  $ ./tests/check-mesa-rpm.sh   run 1   exit 0
+  $ ./tests/check-mesa-rpm.sh   run 2   exit 0
+
+  each run: 179-line transcript at /mega/tmp/sm750/mesa-rpm-run/check-mesa-rpm.txt,
+  line 164 the predicate control, line 172 the ownership-clean line, line 179
+  "check-mesa-rpm: PASS: reproducible x86_64 RPM .../rt-a/RPMS/x86_64/
+  sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm, four measured payload paths, exact
+  Mesa pins, no environment selector".
+  after each run:
+  $ sha256sum docs/evidence/mesa-gallium/19-package-gbm.txt
+  e8b0d7f5a7299f06630fc84f22892538c56bc0e94011e705cb8cb32a9284ab19  (unchanged, 366 lines)
+  $ git status --short
+   M Makefile
+   M tests/check-mesa-rpm.sh
+  no evidence transcript appears, before or after either run.
+
+Package-not-installed state. This host cannot be put in that state without
+root: the package is installed and uninstalling it is not a rootless operation.
+A private mount namespace with a UID map does give an empty rpmdb, but any
+namespace that can bind-mount also maps the caller to uid 0, and the check
+refuses uid 0 (new 112-113, unchanged: "run this as the normal user; rpmbuild
+and the inspection must stay rootless"); a subuid map for the caller was
+refused by newuidmap (/etc/subuid carries only coder:786432:65536). So the
+uninstalled state was exercised with a labelled stub under
+/mega/tmp/sm750/t7-pristine2, not with a real uninstall:
+
+  - bin/rpm: runs /usr/bin/rpm for everything, and for `rpm -qa --filesbypkg`
+    drops the lines that belong to sm750hdmifb-mesa, i.e. the package is absent
+    from the file list.
+  - one inserted block before `filesbypkg=$work/rpm-filesbypkg.txt` in a copy
+    of the script redefines only the four ownership-loop paths to absent paths
+    under $S/empty/usr/...; the comment says "# HARNESS STUB (proof only): in a
+    package-not-installed tree the four payload paths do not exist; probe the
+    same ownership logic against an empty root. The predicate, the arms and
+    every other line are unchanged." The diff between the real script and the
+    stub copy is exactly that block (7 added lines) and nothing else.
+
+  $ cd /mega/tmp/sm750/t7-pristine2
+  $ PATH=$S/bin:$PATH SM750_MESA_RPM_RUN=$S/run1 SM750_MESA_RPM_WORK=$S/work1 ./tests/check-mesa-rpm.sh   exit 0
+  $ PATH=$S/bin:$PATH SM750_MESA_RPM_RUN=$S/run2 SM750_MESA_RPM_WORK=$S/work2 ./tests/check-mesa-rpm.sh   exit 0
+
+  both transcripts 179 lines, line 164 the predicate control, line 172
+  "ownership clean: ... (rpm -qa --filesbypkg name form and rpm -qf NEVRA
+  form, both compared exactly; installed and pristine states); stock
+  dri_gbm.so, nvidia-drm_gbm.so and 50_mesa.json unchanged", line 179 PASS.
+  $ PATH=$S/bin:$PATH $S/bin/rpm -qa --filesbypkg | grep -c '^sm750hdmifb-mesa'
+  0
+  A plain run against a tree whose payload paths exist but whose file list does
+  not name the package is therefore green, and the installed state above is
+  green too. That is both states, with the same predicate and both shapes.
+
+Repository checks, after the check runs above (make check was run first and
+takes about four minutes; its exit code is recorded with the others):
+
+  $ ./tests/audit-release.sh            exit 0
+  $ ./tests/check-whitespace.sh         exit 0
+
+`make check` does not run check-mesa-rpm.sh, and this repair does not add it
+there. The gap is deliberate and real: `check` needs no root and no built RPM,
+and its recipe is frozen at 18 commands by tests/check-drm-module.sh (the
+script counts the recipe lines and fails otherwise); check-mesa-rpm.sh needs
+rpmbuild on the mesa-gallium selector output and takes about 40 s twice.
+`make check` green therefore says nothing about this check; the new target is
+the named entry point:
+
+  $ make check-mesa-rpm                (same as ./tests/check-mesa-rpm.sh; rootless, non-destructive)
+
+Makefile:66-77 records that reason next to the target.
+
+============================================================================
+3. Planted controls: the guards can fail, and did
+============================================================================
+
+Every mutation below was applied to a copy of the script inside a git worktree
+at /mega/tmp/sm750/t7-wt (detached at d99d54a) with the tracked transcript
+present, then the copy was run and the exit code and console tail recorded.
+A bare copy outside a worktree is not a valid harness: the script resolves its
+project tree from its own path, so a copy under /mega/tmp makes /mega/tmp the
+tree and the mode guard fires before the code under test.
+
+Control A - the predicate reject half (shipped, new 661-666). The predicate is
+applied to `sm750hdmifb-mesa-tools`, `sm750hdmifb-mesa-docs`,
+`sm750hdmifb-mesa-tools-0.6.20-5.fc43.x86_64` and
+`nvidia-driver-libs-580.196.07-1.fc42.x86_64` (the measured owner of
+/usr/lib64/gbm); the run fails if any is accepted. The accept half (new 657-660)
+applies it to the three exact own forms and fails if one is rejected. Every run
+above printed line 164, the control passing.
+
+Control B - mutation M1, the predicate weakened to a prefix rule. new 650 was
+replaced by `"$pkg_name"-*`. Ran from the worktree with the scratch transcript
+outside it:
+
+  $ SM750_MESA_RPM_WORK=/mega/tmp/sm750/t7-mut/work-m1 ... ./tests/check-mesa-rpm.sh
+  exit 1
+  tail: check-mesa-rpm: ownership predicate accepts the foreign owner 'sm750hdmifb-mesa-tools'
+
+So a guard written the way the old one was (a prefix rule) goes red at the
+control before it ever looks at the host. This is the mutation that breaks the
+guard, and the check goes red for it.
+
+Control C - mutation M2a, truncation reintroduced in plain mode. A line
+`: >"$project_dir/$tracked_rel"` was added after the plain-mode truncation of
+the scratch transcript, i.e. the script overwrites the committed transcript.
+Ran from the worktree:
+
+  exit 1
+  and the run first printed
+  check-mesa-rpm: PASS: reproducible x86_64 RPM .../work-m2/rt-a/RPMS/x86_64/sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm, ...
+  then Guard 3 fired on exit:
+  check-mesa-rpm: GUARD: this run modified docs/evidence/mesa-gallium/19-package-gbm.txt (status now:  M docs/evidence/mesa-gallium/19-package-gbm.txt); the check must not rewrite evidence
+
+The transcript was 0 lines after the run and was restored with
+`git checkout -- docs/evidence/mesa-gallium/19-package-gbm.txt`.
+
+Control D - mutation M2b, the same truncation with Guard 3 disabled (its
+condition forced to false):
+
+  exit 0, transcript 0 lines, no GUARD line.
+
+Together C and D show the guard is what catches the truncation, not something
+else in the script, and that a green run is possible for the mutant until the
+guard fires.
+
+Control E - mutation M3, truncation reintroduced in capture mode: the header
+append changed from `>>"$transcript"` to `>"$transcript"`. Ran from the worktree
+against the tracked transcript through SM750_MESA_RPM_CAPTURE:
+
+  exit 1
+  check-mesa-rpm: GUARD: capture rewrote the first 20748 bytes of /mega/tmp/sm750/t7-wt/docs/evidence/mesa-gallium/19-package-gbm.txt
+
+This is Guard 2, and it fires only after the run had reached PASS, so the guard
+is evaluated on the real ending state.
+
+Control F - capture mode, unmutated, against the tracked transcript in the
+worktree (366 lines, 20748 bytes):
+
+  exit 0
+  $ sha256sum of the first 20748 bytes before and after: equal (e8b0d7f5...)
+  $ wc -l docs/evidence/mesa-gallium/19-package-gbm.txt
+  547   (366 + header + this run's 179-line body)
+  appended header: === capture run 2026-12-04T18:15:56Z commit d99d54a ===
+  $ git status --short
+   M docs/evidence/mesa-gallium/19-package-gbm.txt    (only an append; restored with git checkout)
+
+Capture mode appends and preserves every earlier byte; plain mode never touches
+the file. The worktree was removed with `git worktree remove --force` after its
+transcript was restored; the main tree's transcript stayed at 366 lines and
+sha256 e8b0d7f5... throughout.
+
+Control G - the mode refusals, so the guard cannot be bypassed by an argument:
+
+  $ SM750_MESA_RPM_EVIDENCE=$PWD/docs/evidence/mesa-gallium/19-package-gbm.txt ./tests/check-mesa-rpm.sh
+  exit 1 (refuses: the transcript would be rewritten; no build started)
+  $ SM750_MESA_RPM_CAPTURE=$PWD/docs/evidence/mesa-gallium/not-tracked.txt ./tests/check-mesa-rpm.sh
+  exit 1 (refuses: capture target inside the project tree and not tracked)
+
+============================================================================
+4. Limitations and open gaps, recorded rather than papered over
+============================================================================
+
+- The uninstalled state is proven with the labelled stub in section 2, not by
+  uninstalling the package: no rootless path to a real uninstall exists on this
+  host, and the check refuses to run as root by design. The stub changes only
+  the four paths the ownership loop reads and hides the package from
+  `rpm -qa --filesbypkg`; the predicate, both arms and all other checks run
+  unchanged, and the installed-state run on the real host is green with the same
+  code.
+- check-mesa-rpm.sh is not in `make check` (Makefile:32-51 at d99d54a) and is
+  not added to it, for the reasons in section 2. GAP-5 and GAP-6 closed for the
+  script, but a green `make check` still does not cover it; `make check-mesa-rpm`
+  does, and is non-destructive and rootless.
+- The plan wording item ("six places") reported alongside these two defects is
+  not part of this repair.
+- The independent review's F4 sentence in docs/LOGBOOK.md:9105-9108 says rpm
+  prints the package name without a version and cites :539. The fail site :539
+  is correct; the mechanism is not, as measured in section 0. A later reader
+  correcting the record should keep this file as the measured account.
+
+Evidence for the runs is this file; the captured console of a full run is the
+transcript the script writes under SM750_MESA_RPM_RUN, which is scratch and is
+not committed.

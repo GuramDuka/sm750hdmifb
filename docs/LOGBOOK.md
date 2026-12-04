@@ -9132,3 +9132,48 @@ review. AC1, AC2 and AC3 pass; AC4 fails; AC5 is a gap.
   KWin Shake Cursor cause recorded, AC5 is a gap, and the ownership-guard and
   transcript-rewrite defects are returned to T7. Committed with only these two
   paths and pushed to origin main in this session.
+
+### 2026-12-04T18:28Z | gem-devops (subagent) | T7 repair: F4 ownership guard post-install, check-mesa-rpm.sh must not rewrite evidence
+
+Repaired both blocking defects returned to T7 by the T6 acceptance review
+(docs/evidence/mesa-gallium/ACCEPTANCE.md at d99d54a); the plan wording item is
+not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
+
+- F4 (GAP-5): the ownership guard failed with the package installed. Measured
+  mechanism, which inverts the review sentence but agrees with its fail site
+  :539: `rpm -qa --filesbypkg` (rpm 6.0.2) prints the bare name
+  `sm750hdmifb-mesa` and `rpm -qf` prints
+  `sm750hdmifb-mesa-25.3.6-2.fc43.x86_64`; old :537
+  `grep -v '^sm750hdmifb-mesa-'` therefore dropped our own owner and :539
+  failed. tests/check-mesa-rpm.sh:629-701 now parses NAME, VERSION-RELEASE and
+  ARCH from the built header and accepts only the three exact forms (and the
+  empty owner): :647-653 the predicate, :654-668 the planted control that
+  rejects sm750hdmifb-mesa-tools, sm750hdmifb-mesa-docs,
+  sm750hdmifb-mesa-tools-0.6.20-5.fc43.x86_64 and the measured
+  nvidia-driver-libs-580.196.07-1.fc42.x86_64, :669-689 both arms.
+- Transcript (GAP-6): a plain run writes only
+  /mega/tmp/sm750/mesa-rpm-run/check-mesa-rpm.txt (SM750_MESA_RPM_RUN);
+  SM750_MESA_RPM_CAPTURE is the only append mode, with a dated header; a
+  tracked target is refused unless capture was requested (:92-115, :177-227).
+  Guard 3 compares `git status --short` for
+  docs/evidence/mesa-gallium/19-package-gbm.txt before and after in the EXIT
+  trap (:195-217) and Guard 2 re-hashes the capture prefix. Proofs in a
+  worktree: predicate weakened to a prefix -> exit 1 at the control;
+  truncation reintroduced in plain mode -> exit 1 "GUARD: this run modified
+  docs/evidence/mesa-gallium/19-package-gbm.txt"; same mutant with the guard
+  disabled -> exit 0 with a 0-line transcript; capture truncation -> exit 1
+  "GUARD: capture rewrote the first 20748 bytes"; clean capture -> exit 0,
+  prefix sha unchanged, 366 -> 547 lines.
+- Runs after the repair: check-mesa-rpm.sh twice in the installed state exit 0
+  and exit 0 (179 lines, :164 the predicate control, :172 ownership clean,
+  :179 PASS); twice against the package-not-installed stub exit 0 and exit 0;
+  make check exit 0; ./tests/audit-release.sh exit 0;
+  ./tests/check-whitespace.sh exit 0. The committed transcript stayed at 366
+  lines and sha256 e8b0d7f5... through every run.
+- Limitation recorded: check-mesa-rpm.sh stays out of `make check` (the check
+  recipe is frozen at 18 commands by tests/check-drm-module.sh and the run
+  needs rpmbuild plus the selector), and no rootless path to a real uninstall
+  exists, so the uninstalled state is proven with a labelled stub (rpm file
+  list hides the package; the four probed paths are absent) rather than a real
+  uninstall. Makefile:66-77 adds the opt-in rootless non-destructive
+  `make check-mesa-rpm` target.
