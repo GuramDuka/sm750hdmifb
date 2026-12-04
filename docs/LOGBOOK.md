@@ -8920,3 +8920,57 @@ signature and it is measured separately.
   cursor_vblank_errors must stay 0 while a CRTC is active, and the owner
   should still see the Shake Cursor effect's uniform growth on fast motion,
   which is compositor behaviour, not the cursor plane.
+
+### 2026-12-04T17:11Z | gem-documentation-writer (subagent) | T8: correct evidence 32 - growth is the KWin Shake Cursor effect, accepted fact (owner m01129)
+
+- [FACT] docs/evidence/mesa-gallium/32-cursor-growth.txt:126-135 and :140-143
+  attributed the owner-visible uniform cursor enlargement to the driver's
+  mid-scanout PANEL_HWC_LOCATION write at confidence 0.9. The correction is
+  appended at :183-312 ("Correction - 2026-12-04T17:11Z"); lines 1-182 of that
+  transcript are untouched.
+- [EXTRACTED] Owner m01129, translated from Russian because the file must stay
+  ASCII: "do not disable it, accept as fact that this is so, and finish
+  production ready". The uniform enlargement that decays about 2 s after motion
+  stops is KWin 6.7.6's Shake Cursor effect; it stays enabled and is not a
+  driver defect. Evidence from the KWin copy outside the repo at
+  /mega/tmp/sm750/t8-cursor-kwin/kwin-v6.7.6/: metadata EnabledByDefault true,
+  Category Accessibility; built by src/plugins/CMakeLists.txt:92; defaults
+  Magnification 3, OverMagnification 1, TimeInterval 1000 ms, Sensitivity 4;
+  2000 ms deflate timer and 200 ms InOutCubic (shakecursor.cpp:46-47,
+  :104-105, :125); detector diagonal >= 100 px and path/diagonal > 4
+  (shakedetector.cpp:103, :107-108); hideCursor plus an own uniformly scaled
+  item (shakecursor.cpp:141, :149-155); supported() needs OpenGL compositing
+  (:62-64), met by llvmpipe/kms_swrast (03-load-probe.txt:26,
+  05-fallback.txt:46); no [Plugins] section in the owner's ~/.config/kwinrc, so
+  defaults apply.
+- [FACT] What stays valid: the mid-scanout smear (1329 writes in 224.85 s,
+  inter-write median 33.2 ms against 16.667 ms, mean step 70.1 px, no double
+  buffering in DS-1 6.2.4); H1 gap 8477792 bytes (16776192 vs 8294400); H3 no
+  scale register at src/ddk750_reg.h:852-868; H4 guard at
+  src/sm750_drm.c:3817 (it read :3718 at capture HEAD ec9d8e9) with max step
+  298 px. The 2.6x-19.2x apparent-area arithmetic at
+  docs/evidence/mesa-gallium/32-cursor-growth.txt:79-84 is marked
+  non-discriminating: the effect scales uniformly 3x-4x linear (9x-16x area)
+  while a smear elongates along the motion path.
+- [INFERENCE] Consequence: the 461 staging lines above 64 rows, 434 of them
+  nearest the unbound cursor plane, in
+  docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt:263-264 are the effect
+  taking the cursor into compositing, not the driver leaving the plane. AC4
+  remains FAIL (31-ac4-acceptance-arm.txt:297-300) for the KWin reason and
+  cannot pass without changing what the owner sees.
+- [FACT] Commit d662a5e (release 4 -> 5, T8-CURSOR-VBLANK) defers the location
+  and enable writes to a one-shot drm_vblank_work with cursor_writes_active
+  (src/sm750_drm.c:649, :708-713, :3311-3324, :3331-3390, :3893-3922, :3933,
+  :5553, :7450, :6049-6050); it is justified by the smear and does not claim to
+  fix the growth.
+- Files: docs/evidence/mesa-gallium/32-cursor-growth.txt (appended
+  correction), docs/LOGBOOK.md (this entry).
+- Evidence: docs/evidence/mesa-gallium/32-cursor-growth.txt;
+  docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt;
+  docs/evidence/mesa-gallium/33-cursor-vblank.txt;
+  /mega/tmp/sm750/t8-cursor-kwin/kwin-v6.7.6/ (outside the repo).
+- Checks: ./tests/check-whitespace.sh exit 0; make check exit 0;
+  ./tests/audit-release.sh exit 0; LC_ALL=C grep -nP '[^\x00-\x7F]' on the two
+  touched files exits 1.
+- Outcome: evidence 32 now records the accepted fact; no driver claim of fixing
+  the growth remains, and AC4 keeps its FAIL for the KWin reason.

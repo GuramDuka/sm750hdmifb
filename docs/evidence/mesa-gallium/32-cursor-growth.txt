@@ -180,3 +180,133 @@ Log: /mega/tmp/sm750/t8-growth/dmesg-153531.txt (1948 lines, saved 15:35:31Z).
 Notes: /mega/tmp/sm750/t8-growth/NOTES.md.
 Logbook: docs/LOGBOOK.md, entry of 2026-12-04T15:47Z.
 Driver source read: src/sm750_drm.c, src/ddk750_reg.h.
+
+## Correction - 2026-12-04T17:11Z: the visible growth is the KWin Shake Cursor effect
+
+Purpose: this section corrects the conclusion of sections 5, 6 and 8 without
+deleting or rewriting a line of them. Sections 1-9 stand as the capture and the
+analysis as of 2026-12-04T15:47Z; the lines the corrected conclusion contradicts
+are named by line number below.
+
+Owner decision: m01129, in Russian, translated here (the transcript stays ASCII):
+"do not disable it, accept as fact that this is so, and finish production
+ready". Accepted fact: the uniform enlargement the owner sees, which decays
+about 2 s after motion stops, is KWin 6.7.6's own Shake Cursor accessibility
+effect. The effect stays enabled. It is not a driver defect.
+
+### What this corrects
+
+- :126-135 [INFERENCE] "an apparent enlargement that grows with pointer speed":
+  the growth is not the driver's mid-scanout write. The mid-scanout write
+  produces a directional smear, not a uniform enlargement.
+- :142-143 [FACT] "The growth is a mid-scanout update of PANEL_HWC_LOCATION":
+  corrected. The growth is the compositor's Shake Cursor effect.
+- :146-147 [INFERENCE] "Not a compositor resize: the plane stays bound and only
+  LOCATION changes": half corrected. The driver still does not resize the
+  sprite, but the plane does not stay bound, because the effect hides the
+  hardware cursor (:141 of the KWin source quoted below).
+- :149-152 confidence 0.9: it holds for the smear mechanism, not for the growth.
+- :171-174 [UNKNOWN]: the on-screen shape is no longer unknown as to cause. It
+  is unknown only as an image; the effect path is readable in code.
+
+### Evidence for the accepted fact
+
+The KWin 6.7.6 source used is the extracted copy at
+/mega/tmp/sm750/t8-cursor-kwin/kwin-v6.7.6/, outside this repository. Paths
+below are relative to that copy.
+
+- [EXTRACTED] The effect exists and is on by default:
+  src/plugins/shakecursor/metadata.json sets "EnabledByDefault": true,
+  "Category": "Accessibility", "Name": "Shake Cursor", and the description
+  "Makes the cursor larger when the pointer is quickly moved back and forth".
+  It is built by src/plugins/CMakeLists.txt:92 (add_subdirectory(shakecursor)).
+- [EXTRACTED] Defaults in src/plugins/shakecursor/shakecursorconfig.kcfg:
+  Magnification 3, OverMagnification 1, TimeInterval 1000 ms, Sensitivity 4.
+- [EXTRACTED] Decay: the deflate timer is single-shot 2000 ms
+  (shakecursor.cpp:46-47, started at :125) and the shrink animation is 200 ms
+  with QEasingCurve::InOutCubic (shakecursor.cpp:104-105). A uniform
+  enlargement that decays about 2 s after motion stops is this timer.
+- [EXTRACTED] Detector: src/plugins/shakecursor/shakedetector.cpp:85-110 sums
+  the pointer path length, takes the diagonal of the path bounds, rejects a
+  path whose diagonal is below 100 px (:103) and fires when path/diagonal
+  exceeds the sensitivity (:107-108), i.e. above 4 by default.
+- [EXTRACTED] While magnified the effect calls effects->hideCursor()
+  (shakecursor.cpp:141), creates its own item over the scene overlay
+  (:149-152) and scales that item uniformly with
+  QTransform::fromScale(magnification, magnification) (:155). The hardware
+  cursor plane is not used while the effect is active.
+- [EXTRACTED] supported() requires effects->isOpenGLCompositing()
+  (shakecursor.cpp:62-64). That holds here: KWin renders through llvmpipe with
+  kms_swrast (docs/evidence/mesa-gallium/03-load-probe.txt:26,
+  05-fallback.txt:46).
+- [EXTRACTED] The owner's ~/.config/kwinrc has no [Plugins] section (grep for
+  "[Plugins]" returns nothing), so no per-effect disable is set and the
+  compiled defaults above apply.
+
+### The discrimination rule, and why the area arithmetic cannot decide
+
+[INFERENCE] The two mechanisms have different shapes. Shake Cursor scales the
+sprite uniformly 3x to 4x linear (magnification 3, plus overMagnification 1
+while the pointer keeps shaking), i.e. 9x to 16x area, with the same factor on
+both axes. A mid-scanout smear elongates the sprite along the motion path and
+leaves the perpendicular extent at 64 px.
+
+[FACT] The arithmetic at :79-84 and :130-133 is therefore non-discriminating:
+its 2.6x median, 5.0x p90 and 19.2x maximum apparent area fall inside and
+around the effect's 9x-16x band, and no image was taken (:171-172), so it
+cannot separate a uniform scale from a directional smear. It stays valid as a
+bound on the smear, not as evidence for the growth. Its 18 percent doubling of
+the sprite height alone (:83-84) is a directional signature and remains a smear
+measurement only.
+
+### What stays valid
+
+- [FACT] The mid-scanout smear is real and separately measured: 1329 cursor
+  writes in a 224.85 s window (:39-40, :57-60), inter-write median 33.2 ms
+  against a 16.667 ms frame (:64-68), mean step 70.1 px (:73-74), and the fetch
+  has no double buffering in DS-1 6.2.4 (:121-125).
+- [FACT] H1 refuted unchanged: sprite byte 16776192 against the highest staged
+  byte 8294400, gap 8477792 bytes (:101-109).
+- [FACT] H3 refuted unchanged: no size, scale or hotspot register exists
+  (src/ddk750_reg.h:852-868; :116-120).
+- [FACT] H4 refuted unchanged: the guard rejects physical_x >= 2048 and
+  physical_y >= shadow_source_height (src/sm750_drm.c:3817 in the current tree;
+  it read :3718 at capture HEAD ec9d8e9, before d662a5e shifted the file), and
+  the largest measured step is 298 px (:75).
+- [INFERENCE] H5 is corrected in one premise: the driver does not resize the
+  sprite, but "the plane stays bound" is false while the effect runs, because
+  the effect hides the hardware cursor (shakecursor.cpp:141).
+
+### Consequence for the AC4 arm
+
+[INFERENCE] The 461 staging lines above 64 rows, of which 434 are nearest the
+unbound cursor plane, in docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt
+(:263-264) are the effect taking the cursor into compositing: KWin hides the
+plane and composites its own scaled item, so full-frame staging is expected.
+They are not the driver leaving a bound plane. AC4 still FAILS
+(31-ac4-acceptance-arm.txt:297-300); the cause is the compositor effect against
+the staging rule as written, not a cursor-plane regression, and the driver
+cannot make it pass without changing what the owner sees.
+
+### Follow-on in the driver, which is not a fix for the growth
+
+[FACT] Commit d662a5e (release 4 -> 5, T8-CURSOR-VBLANK) defers the location
+and enable writes to a one-shot drm_vblank_work with cursor_writes_active
+instrumentation. It is justified by the smear measured in sections 3 and 4 and
+does not claim to fix the growth; the implementer removed that claim
+(docs/LOGBOOK.md:8833-8922, docs/evidence/mesa-gallium/33-cursor-vblank.txt).
+Fields at src/sm750_drm.c:649 (cursor_work) and :708-713; cancel at
+:3311-3324; work body :3331-3390; arm :3893-3922; cancels at :3933, :5553 and
+:7450; init :6049-6050.
+
+### Revised classification
+
+[FACT] Owner-visible uniform growth during fast circular motion, decaying about
+2 s after motion stops: KWin 6.7.6 Shake Cursor effect, enabled by default,
+accepted by the owner (m01129). Not a driver defect.
+[FACT] Mid-scanout cursor smear: real, measured, driver-side. Deferred to
+vblank in release 5; the instrument that proves it is cursor_writes_active,
+which must stay 0 while a CRTC is active.
+
+[FACT] Lines 1-182 of this file were not edited, to preserve the transcript.
+Files touched by this correction: this file and docs/LOGBOOK.md only.
