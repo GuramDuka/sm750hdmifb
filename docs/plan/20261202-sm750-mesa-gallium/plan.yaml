@@ -31,15 +31,25 @@ risk_signals:
   - fedora_gbm_dir_ownership
   - runpath_injection
   - review_findings_open
-  - t7_in_repair
-  - work_override_unproven
+  - ac4_measured_fail_owner_accepted
+  - cursor_vblank_unverified_on_host
   - rpmdb_header_skip
 status: "pending"
 tldr: |
-  Revision 11 keeps the objective and the five acceptance criteria unchanged
-  and records the wave-5 gate outcome: the gate is exhausted after exactly two
-  attempts, so no third attempt may be scheduled, repairs continue as ordinary
-  tasks, and the wave-7 independent acceptance (T6) is the acceptance path.
+  Revision 12 keeps the objective, the five acceptance criteria and every
+  threshold unchanged and is a status replan on measured evidence: T7 is
+  completed because the SM750_MESA_RPM_WORK override is proven end to end at
+  f23c463, T8 is completed because releases 3, 4 and 5 are installed or built
+  with recorded evidence, AC4 is measured by the owner's own hand as FAIL with
+  its numbers and its compositor cause accepted by the owner, and T6 (wave 7,
+  independent acceptance review) is next and remains pending. No criterion is
+  relaxed and no KWin change is proposed.
+
+  Revision 11 record follows, kept as history: revision 11 kept the objective
+  and the five acceptance criteria unchanged and recorded the wave-5 gate
+  outcome - the gate is exhausted after exactly two attempts, so no third
+  attempt may be scheduled, repairs continue as ordinary tasks, and the wave-7
+  independent acceptance (T6) is the acceptance path.
 
   (1) Wave-5 attempt 2, the last allowed: the code reviewer blocked on two
   findings. N1: the distribution-SONAME guard at tests/check-mesa-rpm.sh:292
@@ -79,7 +89,7 @@ tldr: |
   /usr/share/glvnd/egl_vendor.d and the four payload basenames, so it cannot
   own a checked path (docs/evidence/packaging/rpmdb-skip-12023.txt).
 
-  (5) Still open in a follow-up session: the SM750_MESA_RPM_WORK control build
+  (5) Still open as of revision 11, and closed at revision 12 by f23c463: the SM750_MESA_RPM_WORK control build
   exited 1 despite the rebase. Either the override is made to work end to end
   or it is removed and the build root documented as fixed; the repair must not
   change the spec, the README or the helper, so the three digests stay valid.
@@ -105,12 +115,28 @@ tldr: |
   disposition and the post-repair T7 completion, so the acceptance review
   covers what this revision changed.
 
-  Waves: T7 package (wave 5, in repair until the override item lands), T8
-  install and pointer A/B (wave 6), T6 acceptance (wave 7). T5 stays in the
-  dependency chain as the recorded NO-GO.
+  (9) Revision 12 measured AC4 with the owner's hand, not with injection:
+  commit fa54470, docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt, window
+  2026-12-04T15:32:26.474Z-15:33:26.283Z, 60 s, 165 samples at 0.36 s, 578
+  staging lines, rows_copied min 0 / median 144 / p90 308 / max 615, 461 lines
+  above 64 rows, dma_bytes 0 on every line, 20 pointer steps with 11 carrying
+  a line above 64 rows, and 434 of the 461 big lines at a moment when the
+  plane was unbound. The verdict is FAIL against the unchanged rule at
+  docs/LOGBOOK.md:6721. The cause is KWin 6.7.6's Shake Cursor accessibility
+  effect (docs/evidence/mesa-gallium/33-cursor-vblank.txt:181-213): the owner
+  decided in m01129 that it is not to be disabled and in m01185 that the
+  acceptance must record it, so the effect stays enabled, the threshold is not
+  relaxed and no KWin patch is proposed. Revision 12 adds the decisions
+  D-ac4-fail, D-cursor-vblank and D-gaps-open; D-cursor-vblank covers release
+  5's vertical-blank deferral of the cursor writes (d662a5e), which removes a
+  real mid-scanout smear and does not fix the growth.
+
+  Waves: T7 package (wave 5, complete at f23c463), T8 install and pointer A/B
+  (wave 6, complete at d662a5e), T6 acceptance (wave 7, pending and next). T5
+  stays in the dependency chain as the recorded NO-GO.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 11
+revision: 12
 replan_count: 8
 planner_revision_used: true
 
@@ -166,6 +192,10 @@ decisions:
   - "2026-12-03 (revision 11, plan-side digest pin): the three D-digests values are pinned in six places - the spec globals and %prep gate, packaging/sm750-mesa.sh:50 RPM_SHA256, tests/check-mesa-rpm.sh, docs/ROOT-ACTIONS.md row 19, docs/PACKAGING-RPM.md:853-854 and docs/evidence/mesa-gallium/19-package-gbm.txt - and T7 and T6 verify all six agree, which closes the reviewer warning that the plan itself carried no digest pin."
   - "2026-12-03 (revision 11, T7 completion condition): T7 stays in repair until the SM750_MESA_RPM_WORK item lands - the control build exited 1 after the rebase, so either the override is made to work end to end or it is removed and the build root documented as fixed; that commit must not change packaging/sm750hdmifb-mesa.spec, packaging/sm750hdmifb-mesa.README or packaging/sm750-mesa.sh, so the three D-digests values stay valid, and the result is recorded in docs/evidence/mesa-gallium/19-package-gbm.txt."
   - "2026-12-03 (revision 11, T8 first step): the owner's root helper refresh comes first - sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa - because the installed helper's RPM_SHA256 pin is stale and would reject the da3c6609 RPM; the install is refused until the installed helper is 6892 bytes sha256 23d6c29f... with RPM_SHA256 da3c6609..."
+  - "2026-12-04 (revision 12, status replan on measured evidence): this revision changes statuses only and adds no scope. T7 in_progress -> completed at f23c463, which proves the SM750_MESA_RPM_WORK override end to end (docs/evidence/mesa-gallium/19-package-gbm.txt:333 records the round, :348-351 the command and exit 0, and :352-357 the control RPM rebuilt under the overridden root /mega/tmp/sm750/t7-repair3/ovr with the control RPM sm750hdmifb-mesa-25.3.6-2.fc43.x86_64.rpm under /mega/tmp/sm750/check-mesa-rpm-control/rt-a), with tests/check-mesa-rpm.sh:47, :248-272 as the control that ran and the D-digests values unchanged (19-package-gbm.txt:363-366). T8 pending -> completed at d662a5e on three owner-gated releases: release 3 (docs/evidence/mesa-gallium/24-release3-cursor-proof.txt), release 4 at 9cf0fd7 (docs/evidence/mesa-gallium/27-release4-install.txt:11, :89-98, :152-153, :172 - artifacts sm750hdmifb-0.6.20-4 and sm750hdmifb-tools-0.6.20-4, srcversion 4B9646D86016082C6C6886E live after the owner's cold boot) and release 5 at d662a5e (packaging/sm750hdmifb.spec:26-27 and packaging/sm750hdmifb-tools.spec at 0.6.20-5, docs/evidence/mesa-gallium/33-cursor-vblank.txt:30 builds it and states it is not installed). The stationary-cursor claim that started the cursor work is no longer a claim about the driver: docs/evidence/mesa-gallium/29-release4-stationary.txt:463-468 returns CURSOR INVISIBLE with the compositor trigger [UNKNOWN] and not a driver-side condition, :416-418 shows ADDRESS 0x00000000 at rest, and :439-450 lists nine cursor-write lines that appear only after the window, during the owner's motion, and the file labels them enable lines (address_written=1). The owner's two decisions of 2026-12-04 are m01129 and m01185; the file stays ASCII, so both are carried as translations from the Russian: m01129 'do not disable it, accept as fact that this is so, and finish production ready', m01185 'write it into the acceptance'. T6 stays pending; no criterion, threshold or handoff line of a completed task is edited."
+  - "2026-12-04 (revision 12, D-ac4-fail): AC4 is measured by the owner's own hand and with no injection - docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt, commit fa54470, window 2026-12-04T15:32:26.474Z-15:33:26.283Z (60 s), 165 samples at 0.36 s, 578 staging lines, rows_copied min 0 / median 144 / p90 308 / max 615, 461 lines above 64 rows, dma_bytes 0 on every line, 20 pointer steps of which 11 carry a line above 64 rows, the plane bound in 12/20 steps, and 434 of the 461 lines at a moment when the plane was unbound (:257, :260, :263, :264, :271-276). VERDICT FAIL (:295-300) against the unchanged threshold whose governing sentence is docs/LOGBOOK.md:6721 - zero staging-bench lines pass, or at most 64 rows and 16384 dma_bytes per step - so the dma_bytes half passes and the rows half fails. The cause is not the driver: it is KWin 6.7.6's Shake Cursor accessibility effect (docs/evidence/mesa-gallium/33-cursor-vblank.txt:181-213, defaults magnification 3 / overMagnification 1 / timeInterval 1000 ms / sensitivity 4, EnabledByDefault true, supported() satisfied because KWin runs llvmpipe through kms_swrast per docs/evidence/mesa-gallium/03-load-probe.txt:26 and 05-fallback.txt:46), which calls effects->hideCursor() and composites its own scaled cursor and therefore leaves the plane unbound during those 434 lines. The owner settled the disposition in m01129 and m01185: the effect stays enabled and is an accepted fact, and the acceptance must carry AC4 as FAIL with this cause. The threshold is not relaxed and the KWin patch stays owner-gated outside this plan."
+  - "2026-12-04 (revision 12, D-cursor-vblank): release 5 at d662a5e defers the cursor location and enable writes to a one-shot drm_vblank_work, so no cursor write lands mid-scanout. It removes a real smear opportunity - 1329 writes in 224.85 s at a median interval of 33.2 ms against a 16.667 ms frame with no double buffering - and it does NOT fix the owner-visible growth and must not be described as fixing it; the growth is the compositor effect in D-ac4-fail. Evidence docs/evidence/mesa-gallium/33-cursor-vblank.txt:181-213 (cause) and :222-238 (what the next install and cold boot decides): active= stays 0 on every line and a non-zero active= is evidence against the change, errors= stays 0 while a CRTC is active, and a cursor write line appears only when the pointer really moved. Rollback of the change is installing release 4 again."
+  - "2026-12-04 (revision 12, D-gaps-open): four items stay open and owned at this revision and none is closed by this revision. (a) docs/evidence/mesa-gallium/18-rollback.txt does not exist and the named rollback test at docs/PACKAGING-RPM.md:914-927 removes the package with rpm -e sm750hdmifb-mesa, so it needs root and is an owner-gated GAP carried to T6. (b) The arm-B rollback has no captured filename in this tree: 90-sm750-mesa.conf appears nowhere in docs/PACKAGING-RPM.md, packaging/*.sh or the evidence, so the path is [UNKNOWN] and the GAP is the missing capture, not a known path. (c) tools/staging-results.py:23 prints UNVERIFIED for any window with fewer than 30 complete DMA frames and :31-32 exits without a recommendation unless 14 phase-*.log files cover rows 4, 8, 16, 32, 64, 96 and 128, so it cannot judge the AC4 arm and no AC4 number depends on it. (d) The claim that tools/sm750-mouse.c rejects --rate 1 is wrong against the tree: :61-72 accepts a fully numeric argument, --rate 0 is accepted and clamped to 1 by :227-228 as S37 requires, and only a non-numeric value such as 'abc' is rejected; the real limitation is that the tool needs root or an ACL for /dev/uinput and libinput ignores the device it creates (docs/TEST-STRATEGY.md S37), which is why AC4 was taken with the owner's hand and why the tool is not on the acceptance path."
 
 assumptions:
   - "glvnd loads vendor libraries with RTLD_LOCAL, reads vendor files from /usr/share/glvnd/egl_vendor.d in filename sort order and takes the first vendor that returns a display."
@@ -214,8 +244,8 @@ baseline:
   captured_at: "2026-12-02T20:30:00Z"
 
 replan:
-  reason: "Wave-5 gate attempt 2, the last allowed, blocked in code review on N1 and N2 and warned in integration review. Revision 11 keeps the objective and the five acceptance criteria unchanged, records the gate as exhausted with no third attempt, records the four dated decisions D-gate/D-digests/D-F1F4/D-rpm-query, closes N1 and N2 at 7bd2191 with named evidence, pins the three accepted digests in six places and has T6 verify them, fixes the impossible rpm -qp --files wording, records the h#12023 disposition, marks T7 in repair until the SM750_MESA_RPM_WORK item lands, makes the owner helper refresh T8's first step, and extends T6 to the gate record and the two findings. Waves stay 5, 6, 7 in that order."
-  changed_tasks: [T7, T8, T6]
+  reason: "Revision 12 is a status replan on measured evidence and changes no objective, criterion or threshold. It closes T7 at f23c463, where the SM750_MESA_RPM_WORK override is proven end to end (docs/evidence/mesa-gallium/19-package-gbm.txt:333-366), and closes T8 at d662a5e on the owner-gated releases 3, 4 and 5 (24-release3-cursor-proof.txt, 27-release4-install.txt, 33-cursor-vblank.txt). It records AC4 as FAIL by measurement rather than negotiation - commit fa54470, 578 staging lines, 461 above 64 rows, dma_bytes 0, against the unchanged sentence at docs/LOGBOOK.md:6721 - and records the owner's two decisions m01129 and m01185 that the cause, KWin 6.7.6's Shake Cursor effect, is an accepted fact that stays enabled and is written into the acceptance. It adds D-ac4-fail, D-cursor-vblank, D-gaps-open and the status decision, leaves T6 pending as wave 7 and unedited, and keeps the revision-11 record intact above."
+  changed_tasks: [T7, T8]
   added_tasks: []
   removed_tasks: []
   preserved_acceptance_criteria:
@@ -230,7 +260,10 @@ replan:
     - "Three digest values now pin one build; any later edit to the spec, the README or the helper invalidates them, so T7 must rebuild and re-pin rather than adjust the pin to the artifact."
     - "rpm -qa --filesbypkg is not exhaustive on this host because of the skipped header h#12023, so the ownership arm relies on rpm -qf for the four paths plus the read-only sqlite cross-check."
     - "T7 is still in repair at this revision: the delivery is committed and pushed at 7bd2191, but the override item lands in a follow-up session, so T8 cannot start before it is recorded."
-  progress_signal: "HEAD 7bd2191; wave-5 gate exhausted after two attempts (attempt 2: code blocking on N1/N2, integration warning); N1, N2 and three warnings closed at 7bd2191; digests RPM da3c6609 / SRPM d74eede3 / helper 23d6c29f; the SM750_MESA_RPM_WORK item is in flight; revision 11 written on top of revision 10 at d7a9ee4."
+    - "Supersedes the first two entries above at revision 12: the SM750_MESA_RPM_WORK override is proven at f23c463, and the AC4 question is now answered by measurement rather than by whether KWin binds the plane - 461 of 578 lines exceed 64 rows because KWin 6.7.6's Shake Cursor effect calls effects->hideCursor() and composites its own cursor, which the owner accepted as fact (m01129, m01185)."
+    - "Release 5 at d662a5e is built and not installed at this revision, so the vertical-blank deferral is unverified on the host: only an owner install of 0.6.20-5 and a cold boot decide it, and a non-zero active= line with no pointer motion is evidence against the change."
+    - "Both rollback captures remain owner-gated and unwritten: docs/evidence/mesa-gallium/18-rollback.txt does not exist and the rollback at docs/PACKAGING-RPM.md:914-927 removes the package with rpm -e as root, so T6 cannot close the rollback criterion without an owner window."
+  progress_signal: "HEAD 9c7f49e; T1-T5, T7 and T8 complete; T7 closed at f23c463 (SM750_MESA_RPM_WORK override proven, 19-package-gbm.txt:333-366); T8 closed at d662a5e on releases 3, 4 and 5; AC4 measured by the owner's hand at fa54470 and FAIL by the unchanged rule (docs/LOGBOOK.md:6721), cause accepted as KWin Shake Cursor (33-cursor-vblank.txt:181-213); release 5 built, not installed; T6 wave 7 is next and pending."
   invalidated_tasks: []
   invalidated_assumptions:
     - "rpm -qp --files is a usable way to list a package's payload under rpm 6.0.2."
@@ -413,7 +446,7 @@ tasks:
     wave: 5
     depends_on: [T4]
     agent: gem-devops
-    status: "in_progress"
+    status: "completed"
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/19-package-gbm.txt records two builds of the x86_64 RPM from the same inputs with identical RPM and SRPM sha256, an identical payload path list and identical per-file sha256."
@@ -444,6 +477,7 @@ tasks:
         - "Never weaken an existing check to make the new gate pass; a changed check needs a stated reason and an evidence path, and the reason is named per check in the evidence file. The N1 guard fix and the N2 README assertion are strengthenings, not relaxations, and are recorded as such."
         - "A false pass is a defect of the same severity as a false fail: the N1 guard passed while printing a wrong conclusion, so every negative control added in this round must be shown to fire on the synthetic input it was written for."
         - "Append the docs/LOGBOOK.md entry, commit only owned paths, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+        - "Revision 12 closes the SM750_MESA_RPM_WORK item: commit f23c463 proves the override end to end and docs/evidence/mesa-gallium/19-package-gbm.txt:333-366 records the overridden root /mega/tmp/sm750/t7-repair3/ovr, exit 0, the control RPM rebuilt under it, and the unchanged RPM da3c6609 / SRPM d74eede3 / helper 23d6c29f digests; the earlier in-repair constraint above is kept as the revision-11 record and is no longer open."
       relevant_context:
         - "packaging/sm750hdmifb-mesa.spec"
         - "tests/check-mesa-rpm.sh:248-269"
@@ -466,7 +500,7 @@ tasks:
     wave: 6
     depends_on: [T7]
     agent: gem-implementer
-    status: "pending"
+    status: "completed"
     retries_used: 0
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/20-pointer-step.txt records the owner's root helper refresh as the first install step - sudo install -m 0755 -o root -g root packaging/sm750-mesa.sh /usr/local/sbin/sm750-mesa - and shows the installed helper is 6892 bytes with sha256 23d6c29f3d898ee2514f7d783b169cd6d8812c59a54f5de362f5c2ae97f2b904 and RPM_SHA256 da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3, and that the install was refused before the refresh because the installed pin was stale."
@@ -492,6 +526,7 @@ tasks:
         - "The installed-image proof is not optional: a private library whose RUNPATH is not exactly [$ORIGIN], or a sha256 that differs from c72c0dc4/769eb87b/ada76664/2b9f2fe2, is a FAIL that names the offending path and value; the old pkgshim RUNPATH is the defect this check exists to catch."
         - "Owns docs/evidence/mesa-gallium/20-pointer-step.txt, docs/evidence/mesa-gallium/18-rollback.txt and its docs/LOGBOOK.md entry; the install command row is T7's, not this task's to author."
         - "Commit the evidence and logbook entries, push origin main, then verify git ls-remote origin refs/heads/main equals git rev-parse HEAD."
+        - "Revision 12 records T8 complete at d662a5e on the evidence that exists: 21-t8-pointer-step.txt, 23-release3-install.txt, 24-release3-cursor-proof.txt, 27-release4-install.txt, 29-release4-stationary.txt, 31-ac4-acceptance-arm.txt, 32-cursor-growth.txt and 33-cursor-vblank.txt. Two of this task's own criteria name paths that do not exist in the tree: 20-pointer-step.txt (the measurement is 21-t8-pointer-step.txt) and 18-rollback.txt (criterion 10 is an owner-gated GAP carried to T6 because docs/PACKAGING-RPM.md:914-927 needs rpm -e as root); the criteria are unchanged and their outcome is recorded here rather than edited."
       relevant_context:
         - "docs/evidence/packaging/14-armB2-cursor-sweep.txt"
         - "src/sm750_drm.c:241-242"

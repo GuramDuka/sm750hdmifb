@@ -8974,3 +8974,105 @@ signature and it is measured separately.
   touched files exits 1.
 - Outcome: evidence 32 now records the accepted fact; no driver claim of fixing
   the growth remains, and AC4 keeps its FAIL for the KWin reason.
+
+### 2026-12-04T17:26Z | gem-planner (subagent) | mesa-gallium plan revision 12 - T7/T8 statuses from evidence, D-ac4-fail and D-cursor-vblank recorded
+
+Revision 12 of docs/plan/20261202-sm750-mesa-gallium/plan.yaml is a status
+replan on measured evidence: the objective, the five acceptance criteria and
+every threshold are unchanged, no criterion is relaxed, and no KWin change is
+proposed.
+
+- [FACT] T7 in_progress -> completed at f23c463, which proves the
+  SM750_MESA_RPM_WORK override end to end: the round header is
+  docs/evidence/mesa-gallium/19-package-gbm.txt:333, the command over
+  /mega/tmp/sm750/t7-repair3/ovr and its exit 0 are :348-351, the RPM rebuilt
+  under that root and the control RPM are :352-357, and the digests are
+  unchanged at :363-366 (RPM da3c6609, 4903551 bytes; SRPM d74eede3; helper
+  23d6c29f). The control that ran is tests/check-mesa-rpm.sh:47 with
+  :248-272, whose failure text is the SM750_MESA_RPM_WORK control did not
+  rebase to the expected path. This closes T6's 14th criterion condition.
+- [FACT] T8 pending -> completed at d662a5e, on three owner-gated releases:
+  release 3 (docs/evidence/mesa-gallium/24-release3-cursor-proof.txt), release
+  4 at 9cf0fd7 (docs/evidence/mesa-gallium/27-release4-install.txt:11, :89-98,
+  :152-153, :172 - artifacts sm750hdmifb-0.6.20-4 and
+  sm750hdmifb-tools-0.6.20-4, srcversion 4B9646D86016082C6C6886E live after
+  the owner's cold boot) and release 5 at d662a5e
+  (packaging/sm750hdmifb.spec:26-27 and packaging/sm750hdmifb-tools.spec at
+  0.6.20-5; docs/evidence/mesa-gallium/33-cursor-vblank.txt:30 builds it and
+  states it is not installed on the host).
+- [FACT] The stationary-cursor claim that started the cursor work is no longer
+  a claim about the driver: docs/evidence/mesa-gallium/29-release4-stationary.txt
+  :463-468 returns CURSOR INVISIBLE with the compositor trigger [UNKNOWN] and
+  not a driver-side condition, :416-418 shows ADDRESS 0x00000000 at rest, and
+  :439-450 lists nine cursor-write lines that appear only after the window,
+  during the owner's motion, which the file labels enable lines.
+- [FACT] AC4 was measured by the owner's own hand with no injection: commit
+  fa54470, docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt, window
+  2026-12-04T15:32:26.474Z-15:33:26.283Z (60 s), 165 samples at 0.36 s, 578
+  staging lines (:257), rows_copied min 0 / median 144 / p90 308 / max 615
+  (:260), 461 lines above 64 rows (:263), nearest-plane bound 27 and unbound
+  434 (:264), 20 pointer steps of which 11 carry a line above 64 rows, and
+  dma_bytes 0 on every line. VERDICT FAIL (:295-300) against the unchanged
+  sentence at docs/LOGBOOK.md:6721: the dma_bytes half passes, the rows half
+  fails.
+- [FACT] The cause is KWin 6.7.6's Shake Cursor accessibility effect
+  (docs/evidence/mesa-gallium/33-cursor-vblank.txt:181-213; defaults
+  magnification 3 / overMagnification 1 / timeInterval 1000 ms / sensitivity 4,
+  EnabledByDefault true, supported() satisfied because KWin runs llvmpipe via
+  kms_swrast per docs/evidence/mesa-gallium/03-load-probe.txt:26 and
+  05-fallback.txt:46), which calls effects->hideCursor() and composites its own
+  scaled cursor, so the plane is unbound during those 434 lines.
+- [EXTRACTED] Owner m01129, translated from Russian because the file must stay
+  ASCII: "do not disable it, accept as fact that this is so, and finish
+  production ready". Owner m01185, likewise translated: "write it into the
+  acceptance". Consequence: the effect stays enabled as an accepted fact, AC4
+  is carried into the acceptance as FAIL with this cause, the threshold is not
+  relaxed (plan constraint, revision 11) and the KWin patch stays owner-gated
+  outside the plan.
+- [FACT] Revision 12 adds four dated decisions after the revision-11 record and
+  edits no past decision: the status decision (T7 at f23c463, T8 at d662a5e,
+  T6 left pending as wave 7), D-ac4-fail (the numbers above, the FAIL, the
+  cause, the owner decisions), D-cursor-vblank (release 5 defers the cursor
+  location and enable writes to a one-shot drm_vblank_work, which removes a
+  real mid-scanout smear - 1329 writes in 224.85 s at a median inter-write
+  interval of 33.2 ms against a 16.667 ms frame, no double buffering - and does
+  not fix and must not be described as fixing the growth; judged after the
+  owner installs 0.6.20-5 and cold boots, per 33-cursor-vblank.txt:222-238,
+  rollback by installing release 4 again) and D-gaps-open.
+- [FACT] D-gaps-open records four open, owned items: docs/evidence/mesa-gallium/
+  18-rollback.txt does not exist and the rollback at docs/PACKAGING-RPM.md:914-927
+  removes the package with rpm -e sm750hdmifb-mesa, so it needs root and is an
+  owner-gated GAP carried to T6; the arm-B rollback filename
+  90-sm750-mesa.conf appears nowhere in docs/PACKAGING-RPM.md, packaging/*.sh or
+  the evidence, so it is [UNKNOWN] and the GAP is the missing capture;
+  tools/staging-results.py:23 prints UNVERIFIED below 30 complete DMA frames and
+  :31-32 exits without a recommendation unless 14 phase-*.log files cover rows
+  4, 8, 16, 32, 64, 96 and 128, so it cannot judge the AC4 arm and no AC4 number
+  depends on it; and the claim that tools/sm750-mouse.c rejects --rate 1 is
+  wrong - :61-72 accepts a fully numeric value, --rate 0 is accepted and
+  clamped to 1 by :227-228 as docs/TEST-STRATEGY.md S37 requires, and only a
+  non-numeric value is rejected, so the real limitation is that /dev/uinput
+  needs root or an ACL and libinput ignores the device (S37).
+- [FACT] T8's own criteria name two paths that do not exist in the tree:
+  docs/evidence/mesa-gallium/20-pointer-step.txt (the measurement is
+  21-t8-pointer-step.txt) and docs/evidence/mesa-gallium/18-rollback.txt. The
+  criteria are unchanged; revision 12 records their outcome in T8's handoff
+  instead.
+- Files: docs/plan/20261202-sm750-mesa-gallium/plan.yaml,
+  docs/LOGBOOK.md (this entry). No source, packaging, evidence or host change;
+  no root action, no VT, seat, card or session action.
+- Evidence: docs/evidence/mesa-gallium/19-package-gbm.txt,
+  24-release3-cursor-proof.txt, 27-release4-install.txt,
+  29-release4-stationary.txt, 31-ac4-acceptance-arm.txt,
+  32-cursor-growth.txt, 33-cursor-vblank.txt, docs/LOGBOOK.md:6721,
+  docs/PACKAGING-RPM.md:914-927.
+- Checks: python3 yaml.safe_load on the plan exits 0 and reports revision 12
+  with T1-T5, T7, T8 completed and T6 pending; ./tests/check-whitespace.sh exit
+  0; make check exit 0; ./tests/audit-release.sh exit 0; LC_ALL=C grep -nP
+  '[^\x00-\x7F]' on the two touched files exits 1.
+- Outcome: plan revision 12 states the tree's real state - T7 and T8 complete
+  on named evidence, AC4 FAIL with its measured numbers and its owner-accepted
+  compositor cause, the vertical-blank change scoped to the smear only, the
+  rollback and tool gaps owned rather than dropped, and T6 pending as the next
+  wave. Committed with only these two paths and pushed to origin main in this
+  session.
