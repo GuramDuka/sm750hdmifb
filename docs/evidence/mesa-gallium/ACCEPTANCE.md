@@ -1,0 +1,303 @@
+# T6 independent acceptance review: sm750 mesa-gallium
+
+Reviewed tree: commit `a01fed4bc1e458be038380116867fc02715f179b`, branch `main`,
+tree clean before and after the review. Plan:
+`docs/plan/20261202-sm750-mesa-gallium/plan.yaml`, revision 12, replan_count 8,
+plan status `pending`. Reviewer: gem-reviewer subagent (T6), wave 7,
+review_mode `high`, review_scope `full`, completed 2026-12-04T17:58Z. This file
+and one appended `docs/LOGBOOK.md` entry are the only paths this task wrote.
+No source, test, packaging, plan or evidence transcript was edited; the one
+tracked transcript a check run rewrote was restored with `git checkout --`
+(section 8, GAP-6).
+
+## 1. Verdict
+
+[INFERENCE] The plan cannot be accepted as it stands. AC1, AC2 and AC3 pass:
+the driver builds and `make check` is green; the Mesa 25.3.6 gallium payload is
+reproducible from the pinned tree with no vendor blob; and KWin maps the
+private `sm750hdmidrm_gbm.so` with no environment preload. AC4 FAILS on the
+owner's own measured window: median 144 rows, p90 308 rows and 461 of 578
+staging lines above 64 rows, with 434 of those 461 falling when the cursor
+plane was unbound. The cause is the KWin 6.7.6 Shake Cursor effect, accepted
+as fact by the owner and left enabled; the threshold is not relaxed and the
+smear fix in release 5 does not address the growth. AC5 cannot pass because
+the tree this review would certify still fails its central acceptance
+criterion and four evidence gaps remain open. In addition, the T7 completion
+claim that the ownership check is meaningful after install is contradicted by
+the tree: `tests/check-mesa-rpm.sh` false-fails when the package is installed
+(section 6, F4). Overall: FAIL on AC4, GAP on AC5, with two blocking tooling
+defects returned to T7.
+
+| AC | Criterion (short) | Verdict | Evidence (exists) | Justification |
+| --- | --- | --- | --- | --- |
+| AC1 | Driver in `src/` builds for every DKMS kernel; `make check` green | PASS | `docs/evidence/mesa-gallium/10-dkms-matrix.txt:5-73`; `/mega/tmp/sm750/t6-acceptance/make-check.log` | All four kernels 7.2.15, 7.3.3, 7.3.4 and 7.3.5-100 built and `make check` exited 0 at the reviewed commit. |
+| AC2 | Gallium descriptor and winsys build reproducibly from pinned Mesa 25.3.6, no vendor blob or closed library | PASS | `docs/evidence/mesa-gallium/19-package-gbm.txt:47-58`; `packaging/sm750hdmifb-mesa.spec:50-53`; `docs/evidence/mesa-gallium/07-licence.txt:14`; `docs/PROVENANCE.md` | Two builds are byte-identical (RPM `da3c6609...`, 4903551 bytes) and the licence/provenance record shows per-file MIT/BSD/SGI sources and no blobs. |
+| AC3 | KWin renders through the SM750 gallium driver selected by kernel driver name, no LD_PRELOAD, no per-session variable | PASS | `docs/evidence/mesa-gallium/21-t8-pointer-step.txt:44-72`; `/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json`; `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt:231` | Re-derived from the installed payload and vendor json (section 7): `$ORIGIN` RUNPATH only, absolute ICD path, no preload, compositor maps the private backend, and 3/3 NVIDIA cards decline. |
+| AC4 | Per pointer step staged copy at most 64 rows / 16384 bytes, or zero staging lines | FAIL | `docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt:257-300` | Owner's own 60 s window: 578 lines, median 144 rows, p90 308, max 615, 461 above 64, `dma_bytes` 0, plane bound in only 12/20 steps; cause is the owner-enabled KWin Shake Cursor effect, threshold unchanged. |
+| AC5 | Independent acceptance review of the whole tree and its evidence | GAP | `docs/evidence/mesa-gallium/ACCEPTANCE.md` (this file); section 8 | The review is performed, but it cannot certify a tree whose central criterion fails and whose rollback evidence is absent. |
+
+## 2. AC4, the centre of the review
+
+[EXTRACTED] `docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt` was captured
+from the owner's own hand with no synthetic injection, at tree `ec9d8e9`
+(the file was committed later as `fa54470`), module srcversion
+`4B9646D86016082C6C6886E`, `kwin_wayland` pid 2105. The window is
+2026-12-04T15:32:26.474Z to 2026-12-04T15:33:26.283Z, 60 s, 165 samples at
+about 0.36 s. Over 578 staging lines: `rows_copied` min 0, median 144, p90 308,
+max 615; 461 lines are above 64 rows; `dma_bytes` is 0 on every line;
+`rows_total` 1080 and `cursor_us` 0. There are 20 pointer steps with staging
+flips; the cursor plane was bound in 12 of 20, and 11 steps carry at least one
+line above 64 rows (6 while bound, 5 while unbound). 434 of the 461 big lines
+fall nearest a sample with the plane unbound (median sample distance 0.091 s).
+The capture's own verdict at `31-ac4-acceptance-arm.txt:295-300` is FAIL, and
+against the rule at `docs/LOGBOOK.md:6721` (zero staging lines, or at most 64
+rows and 16384 bytes per step) it is a FAIL.
+
+[FACT] The cause is stated as the accepted fact it is, per the owner's
+decisions (m01129: do not disable it, accept it as the fact and finish
+production ready; m01185: write it into the acceptance record). KWin 6.7.6's
+Shake Cursor accessibility effect is enabled by default; its defaults are
+Magnification 3, OverMagnification 1, TimeInterval 1000 ms and Sensitivity 4.
+`ShakeCursorEffect::supported()` (`shakecursor.cpp:62-64`) requires OpenGL
+compositing, which is satisfied here by llvmpipe through `kms_swrast`. While
+the effect is active it calls `effects->hideCursor()` (`shakecursor.cpp:141`),
+creates its own item over the scene overlay (`:149-152`) and scales it
+uniformly with `QTransform::fromScale(magnification, magnification)` (`:155`);
+it starts on one detection (`:46-47`, `:125`) and shrinks over 200 ms
+(`:104-105`). The detector is `shakedetector.cpp:85-110`, with a 100 px
+diagonal minimum at `:103` and a path/diagonal ratio test at `:107-108`. The
+effect stays enabled by the owner's decision and is not disabled by this plan.
+
+[EXTRACTED] `docs/evidence/mesa-gallium/32-cursor-growth.txt:184-312` is the
+correction section that retires the earlier driver-smear attribution of the
+growth. It records `metadata.json` `"EnabledByDefault": true`, the default
+values, the `supported()` compositing requirement and the discrimination rule:
+the effect scales 3x-4x linearly on both axes (9x-16x area), while a mid-scanout
+smear elongates along the motion and leaves the perpendicular extent at 64 px.
+The previous area arithmetic (2.6x median, 5.0x p90, 19.2x max) is
+non-discriminating and remains valid only as a bound on the smear. H1, H3 and
+H4 are refuted and H5 is corrected; the plane does not stay bound while the
+effect runs.
+
+[INFERENCE] The smear is a separate, real, measured defect, not the cause of
+the growth: `32-cursor-growth.txt` retains 1329 cursor writes in 224.85 s, a
+median inter-write interval of 33.2 ms against a 16.667 ms frame, and no double
+buffering. `docs/evidence/mesa-gallium/33-cursor-vblank.txt` addresses that
+defect by deferring the cursor location and enable writes to a one-shot
+`drm_vblank_work` (`src/sm750_drm.c:649`, `:3331-3390`, `:3893-3922`) in
+release 5. That release is built but not installed (section 8, GAP-3), so its
+effect is unmeasured; it does not change the AC4 verdict, which is about the
+growth.
+
+## 3. Wave-4 outcome
+
+[EXTRACTED] `plan.yaml:174`: T5 is a NO-GO at `95d9381`
+(`docs/evidence/mesa-gallium/15-no-env-selector.txt:255-264`, criteria 2, 3, 6,
+7 and 8 FAIL). Mechanism: the stock `/usr/lib64/libgbm.so.1` loads
+`/usr/lib64/gbm/dri_gbm.so` inside `gbm_create_device`, maps the Fedora
+libgallium and creates the `kms_swrast` screen before any EGL vendor is
+consulted. `loader.c:756` logs `driver (null)`, and `platform_drm.c:50-53`
+dereferences a `dri_private` that was never set. The evidence is kept; the
+task was not re-run.
+
+[EXTRACTED] `plan.yaml:175`: R2 is a GO at `bbf458d`
+(`docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`, RESULT PASS, VERDICT
+GO). Mechanism: Mesa `src/gbm/main/backend.c:148-163` selects
+`"<name>_gbm.so"` by `drmGetVersion(fd)->name` and dlopens it from
+`/usr/lib64/gbm`, the same mechanism NVIDIA's `nvidia-drm_gbm.so` uses.
+`mesa/patches/0003-sm750-gbm-backend.patch` builds a second `gbm_dri.c` with
+`-DSM750_GBM_BACKEND`; the backend rejects other driver names and pins
+`driver_name` to `sm750hdmidrm`. Under `unshare -r -m` plus
+`env -i PATH HOME LC_ALL`, `EGL_MESA_query_driver` reports `sm750hdmidrm`,
+`GL_ERROR` is 0, one screen is created per process, and 3/3 NVIDIA fds are
+declined with their real renderers (`17-gbm-backend-spike.txt:133/:139` GTX
+1070, `:156/:162` and `:179/:185` Tesla P100, `:231` "refusal lines=3 of 3").
+Renaming the backend away reverts selection to `kms_swrast`.
+
+[EXTRACTED] The wave-4 payload has exactly four paths:
+
+| Path | sha256 |
+| --- | --- |
+| `/usr/lib64/gbm/sm750hdmidrm_gbm.so` | `c72c0dc40afabc1f4b8e94e6706b36935adc42d37420adbd3e29fa64910d2d6c` |
+| `/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so` | `769eb87bd0f3fe3efd0b1d26253cb820be6b0c5f1654f12bbaf2c22f92606ec9` |
+| `/usr/lib64/gbm/libEGL_sm750hdmifb.so.0` | `ada76664f48f1f121266a6b73ba0077227e66a6ac0b3add000a8e1a07025c29c` |
+| `/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json` | `2b9f2fe295a92fcf43a30e0a470fde7ff8680f3d09ac38043fc47003bdb77b77` |
+
+The plan-review gate for that wave is exhausted: `plan.yaml:148` records the
+wave-3 quality gate exhausted after two attempts (stale RPM pin at
+`packaging/sm750-mesa.sh:47`, fixed `3472604`, guarded at
+`tests/check-mesa-rpm.sh:143-151`), and `plan.yaml:186` records the same for
+wave 5.
+
+## 4. Wave-5 gate outcome
+
+[EXTRACTED] `plan.yaml:186`: attempt 1 was blocked by both reviewers; attempt 2
+had the code reviewer blocking on N1 and N2 and the integration reviewer
+warning with six non-blocking items. The gate is exhausted after exactly two
+attempts and no third is run. Repairs are ordinary tasks and this review is the
+acceptance route. The attempt-2 sessions are recorded at `plan.yaml:227`:
+code reviewer `ses_dc7ac4140ffea9Te1ZJIgx7btx` (N1 vacuous SONAME guard and
+false line at `tests/check-mesa-rpm.sh:292/:295`; N2 `README:14` still naming
+the withdrawn `ed0a5140` bytes), integration reviewer
+`ses_dc7ac2005ffeklCW88J4GNNoVn` (warning, all checks rc=0, two byte-identical
+builds, six non-blocking items). Both N1 and N2 are verified closed in section
+6.
+
+## 5. Decision closure
+
+| Decision | Where | State | Evidence |
+| --- | --- | --- | --- |
+| D-gate | `plan.yaml:186` | Closed as recorded | Two attempts, no third; session ids at `plan.yaml:227`. |
+| D-digests | `plan.yaml:187` | Values consistent; six-place claim overstated | RPM `da3c6609...` 4903551 bytes, SRPM `d74eede3...`, helper `23d6c29f...` 6892 bytes; present at `packaging/sm750-mesa.sh:50`, `docs/ROOT-ACTIONS.md:62`, `docs/PACKAGING-RPM.md:859-860`, `19-package-gbm.txt:53-58`; the spec and the check pin the four payload hashes and equality, not the three artifact digests (GAP-7). |
+| D-F1F4 | `plan.yaml:188` | F1, F2, F3 closed; F4 contradicted | Section 6; the ownership guard false-fails post-install. |
+| D-rpm-query | `plan.yaml:189` | Closed | `rpm -qf /usr/lib64/gbm` names `nvidia-driver-libs-580.196.07-1.fc42.x86_64`; `/usr/lib64/gbm` is not a directory the package owns. |
+| D-ac4-fail | `plan.yaml:196` | Closed, verdict FAIL | `31-ac4-acceptance-arm.txt:257-300`; numbers in section 2. |
+| D-cursor-vblank | `plan.yaml:197` | Closed as scope; effect unmeasured | Release 5 defers the cursor write to vblank; `33-cursor-vblank.txt:181-213` cause, `:222-238` next-install criteria; release 5 not installed (GAP-3). |
+| D-gaps-open | `plan.yaml:198` | Open, four items | Section 8, GAP-1 to GAP-4. |
+
+## 6. F1-F4 and N1/N2, by name
+
+- F1 CLOSED. `tools/mesa-gallium/probe/gbm-display.py` (4657 bytes) is the
+  rollback probe and is invoked under `env -i` with only `PATH`, `HOME` and
+  `LC_ALL` in `17-gbm-backend-spike.txt:5/:65/:94/:119/:142/:165/:188/:290`.
+- F2 CLOSED. `tests/check-rpm-dkms.sh` stages the tools RPM payload with
+  `rpm2cpio` plus `cpio -idm --quiet` at `:581-590`, and the main payload the
+  same way at `:1105-1111`. I ran it twice at the reviewed commit
+  (2026-12-04T17:53:33Z and 17:53:46Z), rc=0 both times; extraction is silent
+  on success, so the run log carries no `cpio` line and the code path plus the
+  exit code are the evidence.
+- F3 CLOSED. The installed private libgallium has `RUNPATH [$ORIGIN]` only
+  (`readelf -d`), sha256 `769eb87b...`, and the withdrawn `ed0a5140` bytes are
+  absent from `/usr/lib64/gbm` and `/usr/share/glvnd` (`grep -rl` rc=1).
+- F4 FAIL. `tests/check-mesa-rpm.sh:529-546` reads
+  `LC_ALL=C rpm -qa --filesbypkg`, maps path to owner, then excludes owners
+  with `grep -v '^sm750hdmifb-mesa-'`. rpm 6.0.2 prints only the package NAME
+  (`sm750hdmifb-mesa          /usr/lib64/gbm/sm750hdmidrm_gbm.so`), so the
+  trailing-dash pattern never excludes the package's own files. With the
+  package installed, `:539` fails with
+  `check-mesa-rpm: /usr/lib64/gbm/sm750hdmidrm_gbm.so is owned by 'sm750hdmifb-mesa'; the package may not take it over`
+  and `:560` ("ownership clean ... pre-install") is never reached. I
+  reproduced this (exit 1), and the same line is already in
+  `19-package-gbm.txt:162/:222` at HEAD. The plan's claim that the ownership
+  check is meaningful after install (`plan.yaml:184`) is therefore wrong; the
+  neighbouring `rpm -qf` arm at `:541-546` uses `case sm750hdmifb-mesa-*` and
+  does not fire.
+- N1 CLOSED. `tests/check-mesa-rpm.sh:306-352`: `provided_sonames()` cuts each
+  provide at the first `(` with `sed 's/(.*//'` and matches the three
+  distribution SONAMEs with `grep -Fx`; a negative control feeds both rpm
+  provide forms (`libgallium-$version.so()(64bit)` and
+  `libgallium-$version.so(libgallium-$version.so)(64bit)`) and fails if the
+  function does not match, printing "guard negative control: ... both match".
+- N2 CLOSED. `packaging/sm750hdmifb-mesa.README:14` is `769eb87b...`; the file
+  has exactly four sha256 lines (`:12`, `:14`, `:16`, `:18`) matching the four
+  payload files, and `README:9` states that no environment variable is set,
+  exported or needed.
+
+## 7. AC3, re-derived
+
+[FACT] I checked the installed payload myself rather than the prose.
+`rpm -q sm750hdmifb-mesa` reports `sm750hdmifb-mesa-25.3.6-2.fc43.x86_64`.
+`readelf -d` reports `RUNPATH [$ORIGIN]` only for
+`/usr/lib64/gbm/sm750hdmidrm_gbm.so`,
+`/usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so` and
+`/usr/lib64/gbm/libEGL_sm750hdmifb.so.0`. The vendor file
+`/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json` contains exactly
+`{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib64/gbm/libEGL_sm750hdmifb.so.0"}}`.
+Nothing in the installed selection needs `LD_PRELOAD` or `LD_LIBRARY_PATH`, and
+`/etc/environment.d` and `/home/coder/.config/environment.d` do not exist for
+this account. The compositor-side evidence maps
+`/usr/lib64/gbm/sm750hdmidrm_gbm.so` (`21-t8-pointer-step.txt:44/:56`, inode
+285260744; five map lines at `:68-72`). The three NVIDIA cards still decline
+cleanly under `env -i` (`17-gbm-backend-spike.txt:231`, refusal lines 3 of 3).
+`rpm -qf /usr/lib64/gbm` names `nvidia-driver-libs-580.196.07-1.fc42.x86_64`.
+
+[INFERENCE] Residual risk: the same evidence at `21-t8-pointer-step.txt:477-480`
+shows KWin 6.7.6 mapping the Cursor layer to `CursorOnly` while
+`PANEL_HWC_ADDRESS` stays 0, i.e. stock KWin never binds the Cursor plane. That
+is an AC4 risk, not an AC3 failure.
+
+## 8. GAPS
+
+- GAP-1: `docs/evidence/mesa-gallium/18-rollback.txt` is absent. The named
+  rollback test at `docs/PACKAGING-RPM.md:914-927` needs root
+  (`rpm -e sm750hdmifb-mesa`, then the four-path absence check). Owner action:
+  T8 with gem-devops runs it under the documented root procedure and captures
+  the transcript at that path.
+- GAP-2: the arm-B rollback needs root plus removal of the owner's own
+  environment.d file. Correction to the brief: the file name
+  `90-sm750-mesa.conf` does appear in this repository
+  (`docs/evidence/packaging/11-t5-after-sweep.txt:1/:6`,
+  `docs/evidence/packaging/13-armB-driver-selection.txt:72`,
+  `docs/evidence/packaging/14-armB2-cursor-sweep.txt:55`, `plan.yaml:198`,
+  `LOGBOOK:9046`), so the plan's "nowhere ... in the evidence" is itself false;
+  the file lives in another uid's home and is not captured, so its content and
+  removal cannot be verified from this tree. Owner action: the owner removes
+  the file, and a root run captures the environment state before and after.
+- GAP-3: release 5 (module `0.6.20-5`, commit `d662a5e`) is built but not
+  installed; `rpm -q` shows `sm750hdmifb-0.6.20-4` and
+  `sm750hdmifb-tools-0.6.20-4`, and `33-cursor-vblank.txt:17` says the loaded
+  build is still 0.6.20-4. Its effect on the smear is therefore unmeasured.
+  Owner action: the owner installs 0.6.20-5 and cold boots, then the criteria
+  at `33-cursor-vblank.txt:222-238` decide (`active=` stays 0; a non-zero
+  `active=` is evidence against).
+- GAP-4: the tooling cannot replace the owner window. `tools/staging-results.py:23`
+  reports UNVERIFIED for any window with fewer than 30 complete DMA frames and
+  needs 14 `phase-*.log` files, so it cannot judge AC4.
+  `tools/sm750-mouse.c` requires root/ACL for `/dev/uinput` and libinput may
+  ignore the device (`docs/TEST-STRATEGY.md` S37). Owner action: none beyond
+  accepting that AC4 rests on the 31 capture.
+- GAP-5 (new, blocking, owner T7): the F4 ownership guard false-fails after
+  install (section 6). The check must exclude the package's own name, not a
+  prefix with a trailing dash, and the fix needs a recorded post-install run.
+- GAP-6 (new, blocking, owner T7): `tests/check-mesa-rpm.sh` redirects its own
+  run into the tracked transcript
+  (`evidence=${SM750_MESA_RPM_EVIDENCE:-.../19-package-gbm.txt}` at `:49`,
+  `exec > >(tee "$transcript") 2>&1` at `:128`), so a run rewrites rather than
+  appends that record. My run took it from 366 lines at HEAD to 222 and dropped
+  the rollback-probe, install-checklist and T7 repair round 2/3/4 sections; I
+  restored it with `git checkout --`. Evidence produced by the check under
+  test is not an independent record; the default should be scratch or
+  append-only, and the transcript should be regenerated cleanly.
+- GAP-7 (new, documentation, owner gem-planner): `plan.yaml:192` says the
+  three D-digests values are pinned in six places. Only four carriers hold the
+  actual triple; the spec (`:50-53`, `%prep:122-140`) and the check
+  (`:213-230`) pin the four payload hashes and enforce equality and helper
+  match. The values themselves are consistent. Correct the decision text or
+  add the pins.
+
+[INFERENCE] Because of AC4 and GAP-1, criterion AC5 cannot be more than GAP;
+AC4 cannot be more than FAIL. AC1-AC3 are unaffected by these gaps.
+
+## 9. Process facts
+
+- Reviewed commit `a01fed4bc1e458be038380116867fc02715f179b`; branch `main`;
+  tree clean before and after (the restored transcript is the only change a
+  check made).
+- `make check`: exit 0 at the reviewed commit (log
+  `/mega/tmp/sm750/t6-acceptance/make-check.log`, ends
+  "sm750-smi checks passed (27 fields, 16 fixtures, 9 planted controls)").
+- `src/` builds for all four DKMS kernels: `10-dkms-matrix.txt:5-73` shows
+  7.2.15 (457336 bytes), 7.3.3 (456792), 7.3.4 and 7.3.5 (456792); `dkms status`
+  shows `sm750hdmifb/0.6.20` installed for 7.2.15-100, 7.3.3-100, 7.3.4-100 and
+  7.3.5-100, and all four `/lib/modules/7.*-100.fc43.x86_64/build` directories
+  exist.
+- `git ls-remote origin refs/heads/main` equals `git rev-parse HEAD` before
+  this review's commit (`a01fed4...`), and is re-verified after the push of the
+  commit that carries this file.
+- Known tool limitations: `tools/staging-results.py:23` (UNVERIFIED under 30
+  complete DMA frames; needs 14 `phase-*.log` files) and `tools/sm750-mouse.c`
+  (`/dev/uinput` root/ACL, libinput may ignore the device, `docs/TEST-STRATEGY.md`
+  S37).
+- Checks run at the reviewed commit and their exit codes:
+
+| Check | Exit code | Note |
+| --- | --- | --- |
+| `make check` | 0 | fresh log in `/mega/tmp/sm750/t6-acceptance/` |
+| `./tests/audit-release.sh` | 0 | wrote `dist/RELEASE-AUDIT.txt` |
+| `./tests/check-whitespace.sh` | 0 | 20 pinned files, worktree clean |
+| `./tests/check-mesa-rpm.sh` | 1 | false fail at `tests/check-mesa-rpm.sh:539` (F4) |
+| `./tests/check-hardware-cursor.sh` | 0 | 126 assertions, 28 planted controls |
+| `./tests/check-rpm-dkms.sh` | 0, 0 | two consecutive runs 17:53:33Z and 17:53:46Z |
+
+`check-mesa-rpm.sh` is not part of `make check` (`Makefile:32-51`), which is
+why AC1 is green while that check is red.

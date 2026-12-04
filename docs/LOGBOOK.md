@@ -9076,3 +9076,59 @@ proposed.
   rollback and tool gaps owned rather than dropped, and T6 pending as the next
   wave. Committed with only these two paths and pushed to origin main in this
   session.
+
+### 2026-12-04T17:59Z | gem-reviewer (subagent) | T6 independent acceptance review - AC4 FAIL recorded with the KWin Shake Cursor cause
+
+T6 (wave 7, review_mode high, review_scope full) re-derived the acceptance of
+the whole tree at a01fed4bc1e458be038380116867fc02715f179b against plan
+revision 12 rather than re-narrating the handoffs. The plan is revision 12,
+replan_count 8, status pending; T1-T5, T7 and T8 are complete and T6 is this
+review. AC1, AC2 and AC3 pass; AC4 fails; AC5 is a gap.
+
+- AC4: the owner's own 60 s window
+  2026-12-04T15:32:26.474Z-15:33:26.283Z (31-ac4-acceptance-arm.txt:257-300)
+  has 578 staging lines, rows_copied median 144, p90 308, max 615, 461 lines
+  above 64 rows, dma_bytes 0 on every line and the cursor plane bound in only
+  12 of 20 pointer steps; 434 of the 461 big lines fall when the plane is
+  unbound. Cause accepted as fact: KWin 6.7.6's Shake Cursor accessibility
+  effect, enabled by default, hides the driver cursor and composites its own
+  scaled image; it stays enabled by the owner's decision and this plan does
+  not disable it. 32-cursor-growth.txt:184-312 retires the earlier
+  driver-smear attribution of the growth; the smear remains a separate
+  measured defect addressed by 33-cursor-vblank.txt. The threshold is not
+  relaxed (plan.yaml:525).
+- Wave-4 and wave-5: T5 NO-GO at 95d9381 (stock gbm loads dri_gbm.so and
+  creates the kms_swrast screen first), R2 GO at bbf458d (backend.c:148-163
+  selects "<name>_gbm.so" by kernel driver name), four-path payload and the
+  exhausted gate. The wave-5 gate is exhausted after two attempts with no
+  third; repairs are ordinary tasks and this review is the acceptance route.
+- F4 is contradicted: tests/check-mesa-rpm.sh:529-546 false-fails when the
+  package is installed because rpm prints the package name without a version
+  and the guard excludes only "sm750hdmifb-mesa-"; I reproduced exit 1 at
+  :539. Separately, tests/check-mesa-rpm.sh:49/:128 redirects its own run into
+  docs/evidence/mesa-gallium/19-package-gbm.txt, so a run rewrites that
+  transcript; my run cut it from 366 to 222 lines and dropped the rollback
+  probe and T7 repair sections, and I restored it with git checkout.
+- Gaps: 18-rollback.txt is absent (root rollback test at
+  docs/PACKAGING-RPM.md:914-927), the arm-B rollback needs root plus the
+  owner's environment.d file, release 5 is built but not installed, the
+  staging tool is blind under 30 complete DMA frames, and the plan's
+  "six places" digest claim is overstated. AC4 therefore remains FAIL and AC5
+  cannot be more than GAP.
+- Files: docs/evidence/mesa-gallium/ACCEPTANCE.md (new), docs/LOGBOOK.md
+  (this entry). No source, test, packaging, plan or evidence transcript was
+  edited; the transcript a check rewrote was restored with git checkout.
+- Evidence: docs/evidence/mesa-gallium/ACCEPTANCE.md,
+  31-ac4-acceptance-arm.txt, 32-cursor-growth.txt, 33-cursor-vblank.txt,
+  21-t8-pointer-step.txt, 17-gbm-backend-spike.txt, 19-package-gbm.txt,
+  10-dkms-matrix.txt, docs/LOGBOOK.md:6721, docs/PACKAGING-RPM.md:914-927.
+- Checks: make check exit 0; ./tests/audit-release.sh exit 0;
+  ./tests/check-whitespace.sh exit 0; ./tests/check-hardware-cursor.sh exit 0
+  (126 assertions); ./tests/check-mesa-rpm.sh exit 1 (the F4 false fail);
+  ./tests/check-rpm-dkms.sh exit 0 twice; dkms status shows 0.6.20 installed
+  for 7.2.15, 7.3.3, 7.3.4 and 7.3.5-100.
+- Outcome: the acceptance record is written and the tree is judged on
+  evidence: AC1-AC3 pass, AC4 fails on the owner's measured window with the
+  KWin Shake Cursor cause recorded, AC5 is a gap, and the ownership-guard and
+  transcript-rewrite defects are returned to T7. Committed with only these two
+  paths and pushed to origin main in this session.
