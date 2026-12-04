@@ -8829,3 +8829,94 @@ signature and it is measured separately.
 - Checks: `make check`, `./tests/check-whitespace.sh` and
   `./tests/audit-release.sh` exit 0 on this tree (whitespace re-run after this
   entry); make check and audit-release do not read docs/LOGBOOK.md.
+
+### 2026-12-04T16:56:35Z | gem-implementer (subagent) | T8: defer the cursor location write to vertical blank; release 4 -> 5
+
+- [FACT] Release 4 poked PANEL_HWC_LOCATION (0x0800F4) from
+  sm750_cursor_atomic_update at src/sm750_drm.c:3798 whenever the composed
+  location differed from the commit cache. The SM750 cursor fetch has no double
+  buffering, so a write that lands during active scanout restarts the fetch
+  mid-frame; the code comment at src/sm750_drm.c:3783-3789 records the same
+  hazard.
+- [EXTRACTED] Pre-change evidence under /mega/tmp/sm750/t8-vblank/prechange:
+  the release-4 suite on the release-4 source exits 0 (98 assertions, 18
+  planted controls); the release-5 suite on the same source exits 1 with
+  "Missing hardware-cursor requirement: u32 cursor_pending_location;". The
+  baseline source has exactly two HWC_LOCATION pokes, :3798 (the immediate
+  commit-path poke removed here) and the rebuild path.
+- [ACTION] src/sm750_drm.c: added `struct drm_vblank_work cursor_work` and the
+  pending/last-write fields (:649, :708-713); sm750_cursor_work_cancel
+  (:3311-3324) and sm750_cursor_work_fn (:3331-3390) under cursor_lock; the
+  commit path now records the newest pending location and arms one one-shot
+  drm_vblank_work at drm_crtc_vblank_count() + 1 with no MMIO write
+  (:3893-3922); the callback writes LOCATION, then wmb, then the enable word
+  only when the composed state differs from the committed one, so several
+  commits before one vblank coalesce into one write of the newest location;
+  cancellation runs from the plane disable (:3933), the CRTC disable before
+  drm_crtc_vblank_off (:5553) and remove after drm_dev_unplug (:7450), and
+  clears the pending state; the work is initialised unconditionally at
+  :6049-6050. A failed arm increments cursor_vblank_errors and never falls
+  back to an immediate poke, because a dropped update recovers on the next
+  commit while a mid-scanout write reintroduces the hazard.
+- [ACTION] The callback compares PANEL_CURRENT_LINE (0x080034) with the
+  vertical display height immediately before writing and counts scanout-side
+  writes as cursor_writes_active (blanking side as cursor_writes_blank). This
+  is the instrument that measures whether a real smear remains; it must stay 0
+  while a CRTC is active. The existing single "cursor write:" pr_info line
+  carries location, address_written, both write counters and the new counters;
+  no sysfs attribute was added, so tests/check-sysfs-attributes.sh still pins
+  exactly 25 entries.
+- [ACTION] tests/check-hardware-cursor.sh: 98 -> 126 assertions, 18 -> 28
+  planted controls. check_cursor_vblank_deferral holds 16 assertions: no
+  LOCATION or enable-word poke in the commit path (control 19 plants one);
+  the callback writes LOCATION before wmb before the enable word (control 23
+  deletes the barrier); the scanout/blanking split (control 22 forces the
+  condition true); the single diagnostic line carries the deferral counters
+  (control 28 deletes the field set); the newest pending location is published
+  (control 24 deletes the assignment); the one-shot arm guard and absolute
+  count (control 25 makes the guard permissive); a failed arm is counted (no
+  separate control; the assertion pins the increment line); the work consumes
+  and clears pending_valid and work_armed; the callback compares against the
+  committed location (control 9 removes the comparison); the enable word is
+  gated on the committed state (control 20 rewrites it unconditionally); the
+  cancel helper clears both flags and releases the vblank reference only when
+  armed; cancellation is present in the plane disable (control 21), the CRTC
+  disable before drm_crtc_vblank_off (control 26) and remove (control 27).
+  Control 9 keeps its release-4 meaning by targeting the callback's
+  three-tab comparison, and its applied-check now greps the positive
+  `write_location = true;` because the old substring survives in
+  atomic_update.
+- [FACT] packaging/sm750hdmifb.spec:27 and packaging/sm750hdmifb-tools.spec:22
+  now read `Release:        5%{?dist}` with Version 0.6.20 unchanged, and both
+  carry a 0.6.20-5 changelog entry above 0.6.20-4. tests/check-release-version.sh
+  does not read Release, so it needs no change.
+- [INFERENCE] The owner-visible cursor growth is not this smear: it is KWin's
+  Shake Cursor accessibility effect (src/plugins/shakecursor, magnification 3,
+  overMagnification 1, 200 ms animation, 2000 ms deflate timer, detector
+  diagonal >= 100 px and path/diagonal > 4), which hides the real cursor and
+  composites its own uniformly scaled item. A mid-scanout smear elongates the
+  sprite along the motion path; a uniform enlargement that decays about 2 s
+  after motion stops is explained by the effect and not by the smear. The
+  earlier 2.6x-19.2x apparent-area arithmetic coincides with the effect's
+  3x-4x linear range and therefore does not discriminate; this change does not
+  claim to fix the growth.
+- [ACTION] Checks on this tree: `make check` exit 0
+  (/mega/tmp/sm750/t8-vblank/make-check2.log; shadow DMA 65 assertions/7
+  controls, vblank timer, bbdither, scale, 9 staging tests, sm750-smi 27
+  fields/16 fixtures/9 controls);
+  `./tests/check-hardware-cursor.sh` exit 0 (126 assertions, 28 controls);
+  `./tests/check-identical-frame.sh` exit 0 (8 assertions, 12 controls);
+  `./tests/check-whitespace.sh` exit 0 (20 pinned files, working tree clean);
+  `./tests/audit-release.sh` exit 0; `python3 tests/test-staging-results.py`
+  exit 0 (9 tests OK).
+- Files: src/sm750_drm.c, tests/check-hardware-cursor.sh,
+  packaging/sm750hdmifb.spec, packaging/sm750hdmifb-tools.spec,
+  docs/evidence/mesa-gallium/33-cursor-vblank.txt (new),
+  docs/LOGBOOK.md (this entry).
+- Evidence: docs/evidence/mesa-gallium/33-cursor-vblank.txt
+- Outcome: code and tests for the vblank deferral are in the tree; the module
+  was not installed or reloaded, so the loaded 0.6.20-4 build is untouched.
+  After the next install and cold boot, cursor_writes_active and
+  cursor_vblank_errors must stay 0 while a CRTC is active, and the owner
+  should still see the Shake Cursor effect's uniform growth on fast motion,
+  which is compositor behaviour, not the cursor plane.

@@ -1,0 +1,238 @@
+33. Cursor location write deferred to vertical blank, and why it is not the
+    cursor growth (2026-12-04)
+
+Purpose: remove a real tear source in the hardware cursor path, and state
+clearly what that change does and does not explain about the owner's
+observation. On release 4 (0.6.20-4) the driver poked PANEL_HWC_LOCATION from
+sm750_cursor_atomic_update on every commit that changed the composed location.
+The SM750 sprite fetch has no double buffering, so such a write can land in
+active scanout and the frame draws the sprite at the old offset above the write
+and the new offset below it (the driver's own comment said so, and this change
+moves that comment into the deferral block, src/sm750_drm.c:3893-3901).
+
+This file is a new record. It does not replace 32-cursor-growth.txt; it
+corrects the reading of that file's behavioural argument, see section 6. It was
+taken read-only: no pointer motion was made by the agent, no input was injected,
+no cursor register was written, no VT, seat or compositor action was taken, and
+the module was not installed or reloaded. The loaded build is still 0.6.20-4.
+
+Every claim below carries the category markers of the repository's Epistemic
+Protocol.
+
+1. Environment
+
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64, same host and display as
+32-cursor-growth.txt section 1: 1920x1080 at 148500 kHz, 60.00 Hz, frame
+16.667 ms, line 14.81 us, vertical blanking 45 lines = 667 us, active scanout
+1080/1125 = 96.0 percent of the frame. [EXTRACTED] from that file.
+Tree base: ec9d8e9; the change here sits on top of 3429654 (T8: cursor growth
+root cause - evidence 32). [EXTRACTED] from git log.
+Module under test in this file: source of 0.6.20-5, built by `make check` for
+7.3.5-100.fc43.x86_64 and not installed. [EXTRACTED]
+
+2. What this change does
+
+[EXTRACTED] The immediate pokes are gone from sm750_cursor_atomic_update: the
+composed location and the pending flag are recorded under cursor_lock
+(src/sm750_drm.c:3902-3903) and a one-shot drm_vblank_work is armed for the
+next vertical blank (src/sm750_drm.c:3904-3918) with
+drm_vblank_work_schedule(&sdev->cursor_work,
+drm_crtc_vblank_count(&sdev->pipe.crtc) + 1, false).
+
+[EXTRACTED] The callback sm750_cursor_work_fn (src/sm750_drm.c:3331-3390) takes
+cursor_lock, writes nothing unless pending_valid and work_armed, clears both,
+writes LOCATION only when the composed location differs from the committed one
+(:3351-3352) and the enable word only when the committed state says the cursor
+is not enabled (:3353-3354), LOCATION then wmb then enable (:3367-3376), updates
+the committed cache and drives one pr_info line (:3381-3386).
+
+[INFERENCE] Several commits before the blank produce one write of the newest
+location: each commit overwrites cursor_pending_location and only the first
+arms work because `if (!sdev->cursor_work_armed)` (src/sm750_drm.c:3904) skips
+the arm while armed, and the callback consumes the single newest value. This
+follows from the code paths, not from a measurement.
+
+[EXTRACTED] The work is cancelled and the pending state cleared from the plane
+disable (src/sm750_drm.c:3933), from the CRTC disable before
+drm_crtc_vblank_off (src/sm750_drm.c:5553) and from remove after
+drm_dev_unplug (src/sm750_drm.c:7450); the cancel helper
+(src/sm750_drm.c:3311-3324) runs drm_vblank_work_cancel_sync outside
+cursor_lock - the callback takes that lock - and only then clears
+cursor_work_armed and cursor_pending_valid. [INFERENCE] After a disable no
+callback body can reach an MMIO poke: cancel_sync either waits out a running
+callback or removes a queued one, and any later commit sees
+hardware_cursor false or a fresh arm that a re-enable performs itself.
+
+[EXTRACTED] A failed arm is not papered over: a failed drm_crtc_vblank_get or
+drm_vblank_work_schedule increments cursor_vblank_errors and warns once
+(src/sm750_drm.c:3911-3919). No immediate poke is done instead; the drop is
+counted and the next commit carries the newest position. Reason: an immediate
+poke during active scanout is exactly the smear being removed, so a silent
+fallback would trade a visible lost frame of pointer motion for the artifact.
+This is documented in the block comment at src/sm750_drm.c:3893-3901 and is
+carried in the single diag line as `errors=`.
+
+[EXTRACTED] cursor_writes_active is the instrument: immediately before the
+write the callback reads PANEL_CURRENT_LINE (0x080034, SM750_DRM_CURRENT_LINE,
+mask SM750_DRM_CURRENT_LINE_MASK) and compares it with the vertical display
+height (sdev->vblank_start, falling back to
+sdev->pipe.crtc.mode.vdisplay); `line < vdisplay` counts active, else blank
+(src/sm750_drm.c:3358-3365). [INFERENCE] In normal operation it must be 0: the
+work only runs on a vblank interrupt, and the interrupt is delivered when the
+line counter is past the active area. A non-zero value means a write reached
+the register while pixels above it were still to be fetched - a real smear
+witness independent of any compositor effect.
+
+3. Pre-change failure evidence (the new tests against the release-4 source)
+
+[EXTRACTED] The release-4 source (`git show 3429654:src/sm750_drm.c`) and the
+release-4 suite (`git show 3429654:tests/check-hardware-cursor.sh`) were placed
+under /mega/tmp/sm750/t8-vblank/prechange/ and run against the release-5 tree's
+script:
+
+  old suite, release-4 source: exit 0, "Hardware cursor plane checks passed
+  (98 assertions, 18 planted controls)" - the old contract still holds, so
+  nothing was weakened to make the old checks agree.
+  new suite, release-4 source: exit 1, "Missing hardware-cursor requirement:
+  u32 cursor_pending_location;"
+  (log /mega/tmp/sm750/t8-vblank/prechange/new-suite.log)
+
+[EXTRACTED] The release-4 source contains two PANEL_HWC_LOCATION pokes,
+:3798 inside sm750_cursor_atomic_update and the rebuild path in the same
+function; the release-5 source contains one, inside sm750_cursor_work_fn
+(src/sm750_drm.c:3368):
+  $ git show 3429654:src/sm750_drm.c | grep -n 'poke32(SM750_DRM_HWC_LOCATION'
+  3798:            poke32(SM750_DRM_HWC_LOCATION, location);
+  $ grep -n 'poke32(SM750_DRM_HWC_LOCATION' src/sm750_drm.c
+  3368:            poke32(SM750_DRM_HWC_LOCATION, location);
+
+4. Contract assertions added, and the planted control that fails without each
+
+[EXTRACTED] tests/check-hardware-cursor.sh went from 98 assertions and 18
+planted controls to 126 assertions and 28 planted controls (final line of the
+run). check_cursor_vblank_deferral holds 16 of those assertions; the rest are
+the requirement greps for the new fields and functions and the split of
+check_cursor_rebuild_order into the atomic_update half and the callback half.
+
+The mapping is one line per new assertion group, with the control from the same
+file that removes the property and must make the suite fail:
+
+- atomic_update has no `poke32(SM750_DRM_HWC_LOCATION,` and no
+  `SM750_DRM_HWC_ADDRESS_ENABLE |` in its body: control 19 inserts the
+  immediate LOCATION poke back before the pending assignment.
+- the callback pokes LOCATION, then wmb, then the enable word, by line
+  number: control 23 deletes the wmb between them.
+- the callback gates on `if (vdisplay && line < vdisplay)` and increments
+  cursor_writes_active and cursor_writes_blank: control 22 turns the test into
+  `if (true)`.
+- the callback keeps exactly one pr_info starting `cursor write:` and carries
+  `active=%llu blank=%llu errors=%llu`: control 28 deletes that field set
+  from the work-fn format, so the deferral counters become invisible.
+- atomic_update records `sdev->cursor_pending_location = location;` and
+  `sdev->cursor_pending_valid = true;`: control 24 deletes the assignment.
+- atomic_update arms only while not armed and schedules at
+  drm_crtc_vblank_count(...) + 1: control 25 replaces
+  `if (!sdev->cursor_work_armed) {` with `if (1) {`.
+- a failed arm increments cursor_vblank_errors: no separate control; the
+  assertion pins the increment line, and control 25's duplicate arm is what a
+  missing guard would produce at runtime.
+- the callback consumes pending_valid and work_armed and returns early when
+  either is clear: pinned by an assertion on the guard and the two clears,
+  with no separate control; control 25 makes the arm guard permissive, which
+  is the runtime shape this assertion exists to exclude.
+- the callback gates the enable word on the committed state (control 20
+  rewrites it to `write_address = true;`).
+- the callback compares the pending location with the committed one before
+  writing: control 9 rewrites the callback comparison to
+  `write_location = true;`.
+- the cancel helper calls drm_vblank_work_cancel_sync, clears both flags and
+  puts the vblank reference only when it was armed: controls 21, 26 and 27
+  remove the call site from the plane disable, the CRTC disable and remove, and
+  each makes the corresponding assertion fail.
+- the CRTC disable cancels before drm_crtc_vblank_off: control 26 (see above);
+  the assertion compares the two line numbers.
+- sm750_pci_remove cancels: control 27.
+
+[EXTRACTED] 28 planted controls, all rejected:
+  Hardware cursor plane checks passed (126 assertions, 28 planted controls)
+
+5. Checks run, with exit codes
+
+[EXTRACTED] All from /home/coder/sm750hdmifb, logs under
+/mega/tmp/sm750/t8-vblank/:
+  make check                             exit 0  (make-check.log; includes
+                                                 the shadow, backbuffer,
+                                                 staging, vblank timer,
+                                                 bbdither, scale and smi
+                                                 suites)
+  ./tests/check-hardware-cursor.sh       exit 0  126 assertions, 28 controls
+  ./tests/check-identical-frame.sh       exit 0  8 assertions, 12 controls
+  ./tests/check-whitespace.sh            exit 0  20 pinned files, clean
+  ./tests/audit-release.sh               exit 0  dist/RELEASE-AUDIT.txt
+  ./tests/test-staging-results.py        exit 0  9 tests OK
+
+[EXTRACTED] No check was weakened. The only suite edit is additive: the
+rebuild-order check was split so its address-before-image-before-palette half
+stays on atomic_update and its location-before-enable half moved to the
+callback (the register order did not change, the function it lives in did), and
+control 9 was retargeted from the atomic_update comparison to the callback
+comparison for the same reason.
+
+6. What this does not explain: the owner's cursor growth is KWin's Shake Cursor
+
+[FACT] KWin ships an accessibility effect "Shake Cursor" (src/plugins/
+shakecursor in the KWin tree), built through src/plugins/CMakeLists.txt, whose
+metadata has EnabledByDefault true. [FACT] Its defaults are magnification 3 and
+overMagnification 1 (shakecursorconfig.kcfg), a 200 ms InOutCubic animation and
+a 2000 ms deflate timer, and its detector needs a diagonal of at least 100 px
+and a path length over the diagonal greater than sensitivity 4
+(shakedetector.cpp:100-110). [FACT] When it magnifies it hides the real cursor
+(effects->hideCursor()) and composites its own scaled cursor item
+(shakecursor.cpp:130-160). [INFERENCE] That is why the AC4 capture in
+32-cursor-growth.txt showed large staging lines with the cursor plane unbound:
+the compositor suppressed the plane and drew a scaled sprite of its own.
+[FACT] supported() requires an OpenGL compositing backend; this host runs KWin
+on llvmpipe through kms_swrast, so the requirement is met.
+
+[INFERENCE] The owner-visible behaviour - a uniform enlargement that appears on
+fast circular motion and shrinks by itself about two seconds after the motion
+stops - is explained by that effect: 3x uniform scaling (up to 3+8x linear when
+the theme cursor is a cached image) applied for as long as the shake lasts,
+then removed by the 2000 ms deflate timer. A mid-scanout smear cannot produce
+that: it elongates the sprite along the motion path for the duration of one
+frame only, it cannot scale the sprite uniformly, and it stops the instant the
+writes stop rather than on a two-second timer.
+
+[INFERENCE] Therefore the earlier behavioural argument in 32-cursor-growth.txt
+section 6 that the measured apparent-area growth (median 2.6x, p99 9.9x, max
+19.2x) proves a smear is not discriminating: those factors overlap the effect's
+3x to 4x linear range, and an area measurement over a composited scaled sprite
+cannot separate the two mechanisms. The register-write statistic in that file,
+1329 writes in 224.85 s at a median interval of 33.2 ms against a 16.667 ms
+frame, stands on its own and shows the tear opportunity; it does not show the
+growth.
+
+[INFERENCE] The consequence for this change: it closes the tear opportunity
+because a write during active scanout restarts the sprite fetch with no double
+buffer, and it must not be described as a fix for the growth. The growth has a
+compositor cause; the remedy for it is a KWin setting (System Settings ->
+Accessibility -> Shake Cursor off) or a different compositing backend, both
+outside this driver.
+
+7. How the result will be judged after the next install and cold boot
+
+[ACTION] Preconditions: the owner installs 0.6.20-5 and cold boots; nothing is
+done by this agent. Expected result, and the reading that decides it:
+  - `dmesg | grep 'cursor write:'` shows a line only when the pointer moved by
+    at least one pixel between two blanks, all values 0 or small per line.
+  - `active=` stays 0 on every line. A non-zero active= is a real smear and
+    would be evidence against this change, independent of the compositor.
+  - `errors=` stays 0 while a CRTC is active. Non-zero errors on a
+    momentarily disabled CRTC is the counted, documented drop, not a poke.
+  Risk and reversibility: the module is not loaded by this change; rollback is
+  installing the release-4 package again. [ASSUMPTION, testable] No cursor
+  visibility regression appears when the pointer is moved while a fullscreen
+  application changes mode: coalescing drops intermediate positions only, the
+  next commit replays the newest one. Test: move the pointer across a mode
+  change on the installed release 5 and confirm the cursor is where the hand
+  is.

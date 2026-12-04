@@ -24,7 +24,7 @@
 
 Name:           sm750hdmifb
 Version:        0.6.20
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -359,6 +359,21 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Fri Dec 04 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-5
+- Release 0.6.20-5: defer the cursor location write to the vertical blank.
+  The commit path now publishes the newest composed location and arms a
+  one-shot drm_vblank_work for the next vblank instead of poking
+  HWC_LOCATION from atomic_update, where the write could land in active
+  scanout and restart the sprite fetch with no double buffer. The work
+  coalesces every commit before that vblank into one write of the newest
+  location, rewrites the enable word only when the cursor is not enabled,
+  and is cancelled from plane disable, CRTC disable and remove so no MMIO
+  write follows a powered-down display. A failed arm is counted in
+  cursor_vblank_errors and never falls back to an immediate poke. The new
+  read-only cursor_writes_active counter compares PANEL_CURRENT_LINE with
+  the display height before each write and is the instrument for a real
+  smear; it does not measure the compositor's Shake Cursor effect, which
+  scales the sprite uniformly and decays on its own.
 * Thu Dec 03 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-4
 - Release 0.6.20-4: cursor sprite quality and register churn. The palette is
   now estimated with alpha-squared weights and a low-alpha cut-off, so the

@@ -58,6 +58,15 @@ for requirement in \
 	'u16 cursor_palette[3];' \
 	'u64 cursor_location_writes;' \
 	'u64 cursor_address_writes;' \
+	'u32 cursor_pending_location;' \
+	'bool cursor_pending_valid;' \
+	'bool cursor_work_armed;' \
+	'u64 cursor_writes_active;' \
+	'u64 cursor_writes_blank;' \
+	'u64 cursor_vblank_errors;' \
+	'struct drm_vblank_work cursor_work;' \
+	'sm750_cursor_work_cancel' \
+	'sm750_cursor_work_fn' \
 	'cursor_us=%llu cursor_ns=%llu'; do
 	grep -F "$requirement" "$source_file" >/dev/null || {
 		echo "Missing hardware-cursor requirement: $requirement" >&2
@@ -246,6 +255,7 @@ check_framebuffer_floor "$source_file" || exit 1
 check_cursor_rebuild_order() {
 	local f=$1
 	local body
+	local work
 	local address_off
 	local image
 	local palette
@@ -259,16 +269,24 @@ check_cursor_rebuild_order() {
 		echo "Missing sm750_cursor_atomic_update in $f" >&2
 		return 1
 	fi
+	work=$(body_of "$f" "static void sm750_cursor_work_fn")
+	if [ -z "$work" ]; then
+		echo "Missing sm750_cursor_work_fn in $f" >&2
+		return 1
+	fi
 
+	# The image rebuild stops the fetch, copies the sprite and rewrites the
+	# palette, and it stays in the commit path; the location and the enable
+	# word are written by the vblank work.
 	address_off=$(grep -n -F 'poke32(SM750_DRM_HWC_ADDRESS, 0);' <<<"$body" |
 		head -n 1 | cut -d: -f1)
 	image=$(grep -n -F 'memcpy_toio(sdev->vram + sdev->cursor_offset' <<<"$body" |
 		head -n 1 | cut -d: -f1)
 	palette=$(grep -n -F 'poke32(SM750_DRM_HWC_COLOR_12,' <<<"$body" |
 		head -n 1 | cut -d: -f1)
-	location=$(grep -n -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$body" |
+	location=$(grep -n -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$work" |
 		head -n 1 | cut -d: -f1)
-	enable=$(grep -n -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$body" |
+	enable=$(grep -n -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$work" |
 		head -n 1 | cut -d: -f1)
 
 	for probe in address_off image palette location enable; do
@@ -279,9 +297,14 @@ check_cursor_rebuild_order() {
 		assertions=$((assertions + 1))
 	done
 
-	if [ "$address_off" -ge "$image" ] || [ "$image" -ge "$palette" ] ||
-		[ "$palette" -ge "$location" ] || [ "$location" -ge "$enable" ]; then
-		echo "Cursor rebuild writes out of order in $f: address=0@$address_off image@$image palette@$palette location@$location enable@$enable" >&2
+	if [ "$address_off" -ge "$image" ] || [ "$image" -ge "$palette" ]; then
+		echo "Cursor rebuild writes out of order in $f: address=0@$address_off image@$image palette@$palette" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if [ "$location" -ge "$enable" ]; then
+		echo "Cursor commit writes out of order in $f: location@$location enable@$enable" >&2
 		return 1
 	fi
 	assertions=$((assertions + 1))
@@ -334,11 +357,17 @@ check_cursor_palette_rewrite() {
 check_cursor_commit_cache() {
 	local f=$1
 	local body
+	local work
 	local guarded
 
 	body=$(body_of "$f" "static void sm750_cursor_atomic_update")
 	if [ -z "$body" ]; then
 		echo "Missing sm750_cursor_atomic_update in $f" >&2
+		return 1
+	fi
+	work=$(body_of "$f" "static void sm750_cursor_work_fn")
+	if [ -z "$work" ]; then
+		echo "Missing sm750_cursor_work_fn in $f" >&2
 		return 1
 	fi
 	if ! grep -F 'write_location = !sdev->cursor_committed_valid ||' <<<"$body" >/dev/null; then
@@ -363,21 +392,34 @@ check_cursor_commit_cache() {
 	assertions=$((assertions + 1))
 
 	guarded=$(awk '/if \(write_location \|\| write_address\) \{/ { in_guard = 1 } in_guard { print } in_guard && /^\t\}/ { exit }' <<<"$body")
-	if ! grep -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$guarded" >/dev/null ||
-		! grep -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$guarded" >/dev/null; then
-		echo "LOCATION and ADDRESS pokes must both sit inside the change guard in $f" >&2
+	if grep -F 'poke32(SM750_DRM_HWC_LOCATION,' <<<"$guarded" >/dev/null ||
+		grep -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$guarded" >/dev/null; then
+		echo "The commit path must not poke the cursor registers in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'sdev->cursor_pending_location = location;' <<<"$guarded" >/dev/null ||
+		! grep -F 'sdev->cursor_pending_valid = true;' <<<"$guarded" >/dev/null; then
+		echo "The commit path must publish a pending cursor location in $f" >&2
 		return 1
 	fi
 	assertions=$((assertions + 1))
-	if ! grep -F 'sdev->cursor_committed_location = location;' <<<"$body" >/dev/null ||
-		! grep -F 'sdev->cursor_committed_enabled = true;' <<<"$body" >/dev/null; then
-		echo "The commit cache is not updated after the writes in $f" >&2
+
+	guarded=$(awk '/if \(write_location \|\| write_address\) \{/ { in_guard = 1 } in_guard { print } in_guard && /^\t\}/ { exit }' <<<"$work")
+	if ! grep -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$guarded" >/dev/null ||
+		! grep -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$guarded" >/dev/null; then
+		echo "LOCATION and ADDRESS pokes must both sit inside the vblank change guard in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+	if ! grep -F 'sdev->cursor_committed_location = location;' <<<"$work" >/dev/null ||
+		! grep -F 'sdev->cursor_committed_enabled = true;' <<<"$work" >/dev/null; then
+		echo "The commit cache is not updated after the vblank write in $f" >&2
 		return 1
 	fi
 	assertions=$((assertions + 1))
 	# The write count has to be observable from the log, because a stationary
 	# pointer must leave it silent.
-	if ! grep -F 'pr_info("cursor write:' <<<"$body" >/dev/null; then
+	if ! grep -F 'pr_info("cursor write:' <<<"$work" >/dev/null; then
 		echo "Missing cursor write diagnostic line in $f" >&2
 		return 1
 	fi
@@ -756,7 +798,184 @@ PY
 	return 0
 }
 
+# The sprite fetch has no double buffer, so a location write that lands during
+# active scanout makes the frame draw the sprite at the old offset above the
+# write and the new offset below it.  The commit path therefore only publishes
+# the newest location and arms one vblank work; the work writes it once.
+check_cursor_vblank_deferral() {
+	local f=$1
+	local body
+	local work
+	local cancel
+	local disable
+	local pipe_disable
+	local remove
+	local location
+	local wmb
+	local enable
+	local off
+
+	body=$(body_of "$f" "static void sm750_cursor_atomic_update")
+	if [ -z "$body" ]; then
+		echo "Missing sm750_cursor_atomic_update in $f" >&2
+		return 1
+	fi
+	if grep -F 'poke32(SM750_DRM_HWC_LOCATION,' <<<"$body" >/dev/null ||
+		grep -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$body" >/dev/null; then
+		echo "The commit path still pokes the cursor registers in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	work=$(body_of "$f" "static void sm750_cursor_work_fn")
+	if [ -z "$work" ]; then
+		echo "Missing sm750_cursor_work_fn in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$work" >/dev/null ||
+		! grep -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$work" >/dev/null; then
+		echo "The vblank work does not write the cursor in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	location=$(grep -n -F 'poke32(SM750_DRM_HWC_LOCATION, location);' <<<"$work" |
+		head -n 1 | cut -d: -f1)
+	wmb=$(grep -n -F 'wmb();' <<<"$work" | head -n 1 | cut -d: -f1)
+	enable=$(grep -n -F 'SM750_DRM_HWC_ADDRESS_ENABLE |' <<<"$work" |
+		head -n 1 | cut -d: -f1)
+	if [ -z "$location" ] || [ -z "$wmb" ] || [ -z "$enable" ] ||
+		[ "$location" -ge "$wmb" ] || [ "$wmb" -ge "$enable" ]; then
+		echo "The vblank work does not order LOCATION before the enable word in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if ! grep -F 'if (vdisplay && line < vdisplay)' <<<"$work" >/dev/null ||
+		! grep -F 'sdev->cursor_writes_active++;' <<<"$work" >/dev/null ||
+		! grep -F 'sdev->cursor_writes_blank++;' <<<"$work" >/dev/null; then
+		echo "The vblank work cannot tell a blanking-side write from a scanout one in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if [ "$(grep -c -F 'pr_info("cursor write:' <<<"$work")" -ne 1 ] ||
+		! grep -F 'active=%llu blank=%llu errors=%llu' <<<"$work" >/dev/null; then
+		echo "The cursor write diagnostic line does not report the deferral counters in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if ! grep -F 'sdev->cursor_pending_location = location;' <<<"$body" >/dev/null ||
+		! grep -F 'sdev->cursor_pending_valid = true;' <<<"$body" >/dev/null; then
+		echo "The commit path does not publish the pending cursor location in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if ! grep -F 'if (!sdev->cursor_work_armed) {' <<<"$body" >/dev/null ||
+		! grep -F 'drm_vblank_work_schedule(' <<<"$body" >/dev/null ||
+		! grep -F '&sdev->cursor_work,' <<<"$body" >/dev/null ||
+		! grep -F 'drm_crtc_vblank_count(&sdev->pipe.crtc) + 1' <<<"$body" >/dev/null; then
+		echo "The commit path does not arm the one-shot vblank work in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if ! grep -F 'sdev->cursor_vblank_errors++;' <<<"$body" >/dev/null; then
+		echo "A failed vblank arm is not counted instead of poked in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	# Coalescing: consume the pending flag once and schedule only while no
+	# work is armed, so N commits before one vblank produce one write.
+	if ! grep -F 'if (!sdev->cursor_pending_valid || !sdev->cursor_work_armed) {' <<<"$work" >/dev/null ||
+		! grep -F 'sdev->cursor_pending_valid = false;' <<<"$work" >/dev/null ||
+		! grep -F 'sdev->cursor_work_armed = false;' <<<"$work" >/dev/null; then
+		echo "The vblank work is not a one-shot consumer in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	# The work only writes when the composed location differs from the value
+	# the device already has; otherwise an idle pointer would still be poked.
+	if ! grep -F 'location != sdev->cursor_committed_location;' <<<"$work" >/dev/null; then
+		echo "The vblank work does not compare the pending location with the committed one in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	# The enable word is rewritten only when the cursor is not enabled;
+	# otherwise an idle pointer would still restart the fetch.
+	if ! grep -F 'write_address = !sdev->cursor_committed_valid ||' <<<"$work" >/dev/null ||
+		! grep -F '!sdev->cursor_committed_enabled;' <<<"$work" >/dev/null; then
+		echo "The vblank work does not gate the enable word on the committed state in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	cancel=$(body_of "$f" "static void sm750_cursor_work_cancel")
+	if [ -z "$cancel" ]; then
+		echo "Missing sm750_cursor_work_cancel in $f" >&2
+		return 1
+	fi
+	if ! grep -F 'drm_vblank_work_cancel_sync(&sdev->cursor_work);' <<<"$cancel" >/dev/null ||
+		! grep -F 'sdev->cursor_pending_valid = false;' <<<"$cancel" >/dev/null ||
+		! grep -F 'sdev->cursor_work_armed = false;' <<<"$cancel" >/dev/null; then
+		echo "Cursor work cancellation leaves pending state behind in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	if ! grep -F 'if (was_armed)' <<<"$cancel" >/dev/null ||
+		! grep -F 'drm_crtc_vblank_put(&sdev->pipe.crtc);' <<<"$cancel" >/dev/null; then
+		echo "Cursor work cancellation does not release the vblank reference in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	disable=$(body_of "$f" "static void sm750_cursor_atomic_disable")
+	if [ -z "$disable" ] ||
+		! grep -F 'sm750_cursor_work_cancel(sdev);' <<<"$disable" >/dev/null; then
+		echo "Cursor atomic_disable does not cancel the vblank work in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	pipe_disable=$(body_of "$f" "static void sm750_pipe_disable(")
+	if [ -z "$pipe_disable" ] ||
+		! grep -F 'sm750_cursor_work_cancel(sdev);' <<<"$pipe_disable" >/dev/null; then
+		echo "CRTC disable does not cancel the cursor vblank work in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	# The vblank work waits on an absolute count, so it has to be cancelled
+	# before drm_crtc_vblank_off(): a later arm would never be met.
+	off=$(grep -n -F 'drm_crtc_vblank_off(&pipe->crtc);' <<<"$pipe_disable" |
+		head -n 1 | cut -d: -f1)
+	location=$(grep -n -F 'sm750_cursor_work_cancel(sdev);' <<<"$pipe_disable" |
+		head -n 1 | cut -d: -f1)
+	if [ -z "$off" ] || [ -z "$location" ] || [ "$location" -ge "$off" ]; then
+		echo "CRTC disable does not cancel the cursor work before vblank_off in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	remove=$(body_of "$f" "static void sm750_pci_remove")
+	if [ -z "$remove" ] ||
+		! grep -F 'sm750_cursor_work_cancel(sdev);' <<<"$remove" >/dev/null; then
+		echo "sm750_pci_remove does not cancel the cursor vblank work in $f" >&2
+		return 1
+	fi
+	assertions=$((assertions + 1))
+
+	return 0
+}
+
 check_cursor_rebuild_order "$source_file" || exit 1
+check_cursor_vblank_deferral "$source_file" || exit 1
 check_cursor_palette_rewrite "$source_file" || exit 1
 check_cursor_commit_cache "$source_file" || exit 1
 check_cursor_disable_keeps_image "$source_file" || exit 1
@@ -920,8 +1139,9 @@ if ( check_cursor_palette_rewrite "$scratch/palette-always.c" ) >/dev/null 2>&1;
 	fail=1
 fi
 
-# Planted control 9: always write LOCATION, which is the per-frame register
-# churn that restarted the sprite fetch and produced the wobble.
+# Planted control 9: make the vblank work write every time instead of only
+# when the composed location differs from the committed one, which restores
+# the per-frame register churn the deferral exists to remove.
 cp "$source_file" "$scratch/location-always.c"
 python3 - "$scratch/location-always.c" <<'PY'
 import sys
@@ -929,16 +1149,16 @@ import sys
 path = sys.argv[1]
 text = open(path).read()
 old = ("\twrite_location = !sdev->cursor_committed_valid ||\n"
-       "\t\tlocation != sdev->cursor_committed_location;\n")
+       "\t\t\t location != sdev->cursor_committed_location;\n")
 assert text.count(old) == 1
 open(path, "w").write(text.replace(old, "\twrite_location = true;\n"))
 PY
-if grep -F 'location != sdev->cursor_committed_location;' "$scratch/location-always.c" >/dev/null; then
+if ! grep -F 'write_location = true;' "$scratch/location-always.c" >/dev/null; then
 	echo "Planted control did not apply: unconditional LOCATION write" >&2
 	exit 1
 fi
 controls=$((controls + 1))
-if ( check_cursor_commit_cache "$scratch/location-always.c" ) >/dev/null 2>&1; then
+if ( check_cursor_vblank_deferral "$scratch/location-always.c" ) >/dev/null 2>&1; then
 	echo "Planted control accepted: unconditional LOCATION write" >&2
 	fail=1
 fi
@@ -1151,6 +1371,236 @@ PY
 	fi
 else
 	echo "Cursor fixture control skipped: theme not installed"
+fi
+
+# Planted control 19: poke LOCATION from the commit path again, which is the
+# mid-scanout write the deferral exists to remove.
+cp "$source_file" "$scratch/immediate-location.c"
+python3 - "$scratch/immediate-location.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\t\tsdev->cursor_pending_location = location;\n"
+assert text.count(old) == 1
+new = ("\t\tpoke32(SM750_DRM_HWC_LOCATION, location);\n"
+       "\t\tsdev->cursor_pending_location = location;\n")
+open(path, "w").write(text.replace(old, new))
+PY
+if [ "$(grep -c -F 'poke32(SM750_DRM_HWC_LOCATION, location);' "$scratch/immediate-location.c")" -ne 2 ]; then
+	echo "Planted control did not apply: immediate LOCATION poke" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/immediate-location.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: immediate LOCATION poke" >&2
+	fail=1
+fi
+
+# Planted control 20: rewrite the enable word on every commit instead of only
+# when the cursor is not enabled.
+cp "$source_file" "$scratch/address-always.c"
+python3 - "$scratch/address-always.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\twrite_address = !sdev->cursor_committed_valid ||\n"
+       "\t\t\t!sdev->cursor_committed_enabled;\n")
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\twrite_address = true;\n"))
+PY
+if ! grep -F 'write_address = true;' "$scratch/address-always.c" >/dev/null; then
+	echo "Planted control did not apply: unconditional enable word" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/address-always.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: unconditional enable word" >&2
+	fail=1
+fi
+
+# Planted control 21: stop cancelling the work when the plane is disabled, so
+# a write can still land after the display is powered down.
+cp "$source_file" "$scratch/no-cancel-plane.c"
+python3 - "$scratch/no-cancel-plane.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\t\tcontainer_of(plane, struct sm750_drm_device, cursor_plane);\n"
+       "\n"
+       "\tif (sdev->hardware_cursor)\n"
+       "\t\tsm750_cursor_work_cancel(sdev);\n")
+assert text.count(old) == 1
+new = "\t\tcontainer_of(plane, struct sm750_drm_device, cursor_plane);\n"
+open(path, "w").write(text.replace(old, new))
+PY
+if [ "$(grep -c -F 'sm750_cursor_work_cancel(sdev);' "$scratch/no-cancel-plane.c")" -ne 2 ]; then
+	echo "Planted control did not apply: plane disable cancel removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/no-cancel-plane.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: plane disable cancel removed" >&2
+	fail=1
+fi
+
+# Planted control 22: count every write as scanout, which hides the smear the
+# diagnostic counter exists to expose.
+cp "$source_file" "$scratch/active-always.c"
+python3 - "$scratch/active-always.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\t\tif (vdisplay && line < vdisplay)\n"
+       "\t\t\tsdev->cursor_writes_active++;\n")
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\t\tif (true)\n\t\t\tsdev->cursor_writes_active++;\n"))
+PY
+if grep -F 'if (vdisplay && line < vdisplay)' "$scratch/active-always.c" >/dev/null; then
+	echo "Planted control did not apply: scanout condition bypassed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/active-always.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: scanout condition bypassed" >&2
+	fail=1
+fi
+
+# Planted control 23: drop the write barrier between LOCATION and the enable
+# word, so the device can fetch with the old location.
+cp "$source_file" "$scratch/no-wmb.c"
+python3 - "$scratch/no-wmb.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\t\t\tpoke32(SM750_DRM_HWC_LOCATION, location);\n"
+       "\t\t\twmb();\n")
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\t\t\tpoke32(SM750_DRM_HWC_LOCATION, location);\n"))
+PY
+if grep -A1 -F 'poke32(SM750_DRM_HWC_LOCATION, location);' "$scratch/no-wmb.c" |
+	grep -F 'wmb();' >/dev/null; then
+	echo "Planted control did not apply: write barrier removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/no-wmb.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: write barrier removed" >&2
+	fail=1
+fi
+
+# Planted control 24: publish the valid flag without the newest location, so
+# the work writes whatever the previous commit left behind.
+cp "$source_file" "$scratch/no-pending-location.c"
+python3 - "$scratch/no-pending-location.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = "\t\tsdev->cursor_pending_location = location;\n"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, ""))
+PY
+if grep -F 'sdev->cursor_pending_location = location;' "$scratch/no-pending-location.c" >/dev/null; then
+	echo "Planted control did not apply: pending location dropped" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/no-pending-location.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: pending location dropped" >&2
+	fail=1
+fi
+
+# Planted control 25: arm the work on every commit, so several commits before
+# one vblank are no longer coalesced into a single write.
+cp "$source_file" "$scratch/arma-always.c"
+sed -i 's/if (!sdev->cursor_work_armed) {/if (1) {/' "$scratch/arma-always.c"
+if grep -F 'if (!sdev->cursor_work_armed) {' "$scratch/arma-always.c" >/dev/null; then
+	echo "Planted control did not apply: arm guard removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/arma-always.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: arm guard removed" >&2
+	fail=1
+fi
+
+# Planted control 26: leave the work armed across CRTC disable, where the
+# absolute vblank count it waits on is rebuilt and the write never happens.
+cp "$source_file" "$scratch/no-cancel-crtc.c"
+python3 - "$scratch/no-cancel-crtc.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\tsm750_crc_suspend(sdev);\n"
+       "\tif (sdev->hardware_cursor)\n"
+       "\t\tsm750_cursor_work_cancel(sdev);\n"
+       "\tdrm_crtc_vblank_off(&pipe->crtc);\n")
+assert text.count(old) == 1
+new = ("\tsm750_crc_suspend(sdev);\n"
+       "\tdrm_crtc_vblank_off(&pipe->crtc);\n")
+open(path, "w").write(text.replace(old, new))
+PY
+if [ "$(grep -c -F 'sm750_cursor_work_cancel(sdev);' "$scratch/no-cancel-crtc.c")" -ne 2 ]; then
+	echo "Planted control did not apply: CRTC disable cancel removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/no-cancel-crtc.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: CRTC disable cancel removed" >&2
+	fail=1
+fi
+
+# Planted control 27: leave the work armed when the device is removed, past
+# the point where no commit can consume it.
+cp "$source_file" "$scratch/no-cancel-remove.c"
+python3 - "$scratch/no-cancel-remove.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = ("\ta65_mark(\"after unplug\");\n"
+       "\tif (sdev->hardware_cursor)\n"
+       "\t\tsm750_cursor_work_cancel(sdev);\n")
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, "\ta65_mark(\"after unplug\");\n"))
+PY
+if grep -A1 -F 'a65_mark("after unplug");' "$scratch/no-cancel-remove.c" |
+	grep -F 'sm750_cursor_work_cancel(sdev);' >/dev/null; then
+	echo "Planted control did not apply: remove cancel removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/no-cancel-remove.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: remove cancel removed" >&2
+	fail=1
+fi
+
+# Planted control 28: drop the deferral counters from the diagnostic line, so
+# a write that lands in scanout can no longer be counted.
+cp "$source_file" "$scratch/no-active-fields.c"
+python3 - "$scratch/no-active-fields.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+old = " active=%llu blank=%llu errors=%llu"
+assert text.count(old) == 1
+open(path, "w").write(text.replace(old, ""))
+PY
+if grep -F 'active=%llu blank=%llu errors=%llu' "$scratch/no-active-fields.c" >/dev/null; then
+	echo "Planted control did not apply: deferral counters dropped" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_vblank_deferral "$scratch/no-active-fields.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: deferral counters dropped" >&2
+	fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then

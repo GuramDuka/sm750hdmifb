@@ -642,6 +642,11 @@ struct sm750_drm_device {
 	/* Bumped by every commit tail so a stale deferral can be dropped. */
 	atomic_t mode_gen;
 	struct drm_vblank_work crc_work;
+	/*
+	 * One-shot vblank work that commits the newest cursor location, so the
+	 * sprite fetch is not restarted in the middle of scanout.
+	 */
+	struct drm_vblank_work cursor_work;
 	void __iomem *regs;
 	void __iomem *vram;
 	resource_size_t vram_base;
@@ -700,6 +705,12 @@ struct sm750_drm_device {
 	bool cursor_committed_valid;
 	u64 cursor_location_writes;
 	u64 cursor_address_writes;
+	u32 cursor_pending_location;
+	bool cursor_pending_valid;
+	bool cursor_work_armed;
+	u64 cursor_writes_active;
+	u64 cursor_writes_blank;
+	u64 cursor_vblank_errors;
 	u32 dma_master_base[SM750_DRM_DMA_STAGING_BUFFERS];
 	u32 dma_source_address[SM750_DRM_DMA_STAGING_BUFFERS];
 	u32 dma_pending_destination;
@@ -3293,6 +3304,95 @@ static void sm750_cursor_disable_locked(struct sm750_drm_device *sdev)
 	sdev->cursor_committed_valid = false;
 }
 
+/*
+ * Stop the deferred write.  cancel_sync runs without cursor_lock because the
+ * work callback takes that lock to consume the pending location.
+ */
+static void sm750_cursor_work_cancel(struct sm750_drm_device *sdev)
+{
+	bool was_armed;
+
+	drm_vblank_work_cancel_sync(&sdev->cursor_work);
+	mutex_lock(&sdev->cursor_lock);
+	was_armed = sdev->cursor_work_armed;
+	sdev->cursor_work_armed = false;
+	sdev->cursor_pending_valid = false;
+	mutex_unlock(&sdev->cursor_lock);
+	if (was_armed)
+		drm_crtc_vblank_put(&sdev->pipe.crtc);
+}
+
+/*
+ * Commit the newest pending location once, at vblank.  The diagnostic line
+ * compares the current scan line with the vertical display height right
+ * before the write: a write during active scanout is the smear and shows up
+ * as cursor_writes_active.
+ */
+static void sm750_cursor_work_fn(struct kthread_work *work)
+{
+	struct sm750_drm_device *sdev = container_of(
+		to_drm_vblank_work(work), struct sm750_drm_device, cursor_work);
+	struct drm_crtc *crtc = &sdev->pipe.crtc;
+	u64 start_ns;
+	u32 vdisplay;
+	u32 location;
+	u32 line;
+	bool write_location;
+	bool write_address;
+
+	mutex_lock(&sdev->cursor_lock);
+	if (!sdev->cursor_pending_valid || !sdev->cursor_work_armed) {
+		mutex_unlock(&sdev->cursor_lock);
+		return;
+	}
+	sdev->cursor_pending_valid = false;
+	sdev->cursor_work_armed = false;
+	location = sdev->cursor_pending_location;
+	write_location = !sdev->cursor_committed_valid ||
+			 location != sdev->cursor_committed_location;
+	write_address = !sdev->cursor_committed_valid ||
+			!sdev->cursor_committed_enabled;
+	if (write_location || write_address) {
+		start_ns = ktime_get_ns();
+		vdisplay = sdev->vblank_start;
+		if (!vdisplay)
+			vdisplay = sdev->pipe.crtc.mode.vdisplay;
+		line = peek32(SM750_DRM_CURRENT_LINE) &
+			SM750_DRM_CURRENT_LINE_MASK;
+		if (vdisplay && line < vdisplay)
+			sdev->cursor_writes_active++;
+		else
+			sdev->cursor_writes_blank++;
+		if (write_location) {
+			sdev->cursor_location_writes++;
+			poke32(SM750_DRM_HWC_LOCATION, location);
+			wmb();
+		}
+		if (write_address) {
+			sdev->cursor_address_writes++;
+			poke32(SM750_DRM_HWC_ADDRESS,
+				SM750_DRM_HWC_ADDRESS_ENABLE |
+				(sdev->cursor_offset &
+				 SM750_DRM_HWC_ADDRESS_MASK));
+		}
+		WRITE_ONCE(sdev->cursor_write_ns,
+			   ktime_get_ns() - start_ns);
+		pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
+			location, write_address,
+			(unsigned long long)sdev->cursor_location_writes,
+			(unsigned long long)sdev->cursor_address_writes,
+			(unsigned long long)sdev->cursor_writes_active,
+			(unsigned long long)sdev->cursor_writes_blank,
+			(unsigned long long)sdev->cursor_vblank_errors);
+	}
+	if (write_location)
+		sdev->cursor_committed_location = location;
+	sdev->cursor_committed_enabled = true;
+	sdev->cursor_committed_valid = true;
+	mutex_unlock(&sdev->cursor_lock);
+	drm_crtc_vblank_put(crtc);
+}
+
 static u16 sm750_cursor_rgb565(u8 red, u8 green, u8 blue)
 {
 	return ((red & 0xf8) << 8) | ((green & 0xfc) << 3) | (blue >> 3);
@@ -3679,7 +3779,6 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	bool write_address;
 	int physical_x;
 	int physical_y;
-	u64 cursor_start_ns;
 	u32 location = 0;
 
 	mutex_lock(&sdev->cursor_lock);
@@ -3792,33 +3891,34 @@ static void sm750_cursor_atomic_update(struct drm_plane *plane,
 	write_address = !sdev->cursor_committed_valid ||
 		!sdev->cursor_committed_enabled;
 	if (write_location || write_address) {
-		cursor_start_ns = ktime_get_ns();
-		if (write_location) {
-			sdev->cursor_location_writes++;
-			poke32(SM750_DRM_HWC_LOCATION, location);
-		}
-		wmb();
-		if (write_address) {
-			sdev->cursor_address_writes++;
-			poke32(SM750_DRM_HWC_ADDRESS,
-				SM750_DRM_HWC_ADDRESS_ENABLE |
-				(sdev->cursor_offset & SM750_DRM_HWC_ADDRESS_MASK));
-		}
-		WRITE_ONCE(sdev->cursor_write_ns,
-			   ktime_get_ns() - cursor_start_ns);
 		/*
-		 * One line per register write, so a stationary pointer leaves
-		 * the log silent and the write count over an interval can be
-		 * measured without a new sysfs attribute.
+		 * Defer the write to the next vblank.  A poke here can land in
+		 * active scanout, where the sprite fetch has no double buffer
+		 * and the frame mixes the old and the new offset.  Coalescing
+		 * merely drops intermediate positions; the next commit carries
+		 * the newest one, and a failed arm is counted rather than
+		 * poked immediately, which would reintroduce the smear.
 		 */
-		pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu\n",
-			location, write_address,
-			(unsigned long long)sdev->cursor_location_writes,
-			(unsigned long long)sdev->cursor_address_writes);
+		sdev->cursor_pending_location = location;
+		sdev->cursor_pending_valid = true;
+		if (!sdev->cursor_work_armed) {
+			if (drm_crtc_vblank_get(&sdev->pipe.crtc) == 0) {
+				sdev->cursor_work_armed = true;
+				if (drm_vblank_work_schedule(
+					    &sdev->cursor_work,
+					    drm_crtc_vblank_count(&sdev->pipe.crtc) + 1,
+					    false) < 0) {
+					sdev->cursor_work_armed = false;
+					drm_crtc_vblank_put(&sdev->pipe.crtc);
+					sdev->cursor_vblank_errors++;
+					drm_warn_once(&sdev->drm,
+						      "cursor: cannot arm vblank work\n");
+				}
+			} else {
+				sdev->cursor_vblank_errors++;
+			}
+		}
 	}
-	sdev->cursor_committed_location = location;
-	sdev->cursor_committed_enabled = true;
-	sdev->cursor_committed_valid = true;
 unlock:
 	mutex_unlock(&sdev->cursor_lock);
 }
@@ -3829,6 +3929,8 @@ static void sm750_cursor_atomic_disable(struct drm_plane *plane,
 	struct sm750_drm_device *sdev =
 		container_of(plane, struct sm750_drm_device, cursor_plane);
 
+	if (sdev->hardware_cursor)
+		sm750_cursor_work_cancel(sdev);
 	mutex_lock(&sdev->cursor_lock);
 	sm750_cursor_disable_locked(sdev);
 	mutex_unlock(&sdev->cursor_lock);
@@ -5447,6 +5549,8 @@ static void sm750_pipe_disable(struct drm_simple_display_pipe *pipe)
 	sm750_async_quiesce(sdev);
 	sm750_test_pattern_cancel(sdev);
 	sm750_crc_suspend(sdev);
+	if (sdev->hardware_cursor)
+		sm750_cursor_work_cancel(sdev);
 	drm_crtc_vblank_off(&pipe->crtc);
 	sm750_send_vblank_event(pipe);
 	if (sdev->hardware_cursor) {
@@ -5942,6 +6046,8 @@ static int sm750_modeset_init(struct sm750_drm_device *sdev)
 	drm_vblank_work_init(&sdev->crc_work, &sdev->pipe.crtc,
 			     sm750_crc_work_fn);
 #endif
+	drm_vblank_work_init(&sdev->cursor_work, &sdev->pipe.crtc,
+			     sm750_cursor_work_fn);
 
 	drm_mode_config_reset(drm);
 	return 0;
@@ -7340,6 +7446,8 @@ static void sm750_pci_remove(struct pci_dev *pdev)
 	a65_mark("before unplug");
 	drm_dev_unplug(&sdev->drm);
 	a65_mark("after unplug");
+	if (sdev->hardware_cursor)
+		sm750_cursor_work_cancel(sdev);
 	mutex_lock(&sm750_scanout_format_ctx.lock);
 	sm750_scanout_format_ctx.sdev = NULL;
 	mutex_unlock(&sm750_scanout_format_ctx.lock);
