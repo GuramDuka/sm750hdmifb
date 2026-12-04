@@ -8733,3 +8733,99 @@ signature and it is measured separately.
 - Checks: `make check`, `./tests/check-whitespace.sh` and
   `./tests/audit-release.sh` exit 0 on this tree (whitespace re-run after this
   entry); make check and audit-release do not read docs/LOGBOOK.md.
+
+## 2026-12-04T15:47Z - T8: cursor growth during fast circular motion - mid-scanout LOCATION writes (gem-debugger subagent)
+
+- Action: analysed the owner's observation that the hardware cursor grows in
+  size when moved quickly in a circle (ref m01052, transliterated: "esli bystro
+  dvigat' kursor po krugu, on sil'no uvelichivaetsya v razmere"). Read the
+  cursor path end to end and analysed a passive dmesg capture of the owner's
+  own motion. Read-only: no pointer injection, no register write, no VT, seat
+  or compositor action, no module reload, no driver code change.
+- Measurements: [FACT] capture 1948 lines, kernel t 41267.10..41491.95
+  (15:31:33Z..15:41:13Z), saved to
+  /mega/tmp/sm750/t8-growth/dmesg-153531.txt; 1329 "cursor write:" lines, of
+  which 1328 have address_written=0 (the only enable-word write is the
+  41491.946 re-bind after idle). [FACT] Motion segments 41267.10-41285.60
+  (n=622, 18.5 s, 33.6 writes/s) and 41286.80-41296.70 (n=288, 9.8 s), delta-t
+  mean 29.8 ms median 33.2 ms against a 16.667 ms frame, so essentially every
+  write lands inside active scanout (96.0 percent of the frame). [FACT] Fast
+  segment geometry x 131..1422, y 228..805, |dx| max 208 mean 50.4, |dy| max
+  142 mean 36.7, mean step 70.1 px; no delta anywhere near the 2048/1080 mask
+  bounds. [FACT] If the old and the new location are both drawn in one frame
+  the apparent area is (64+|dx|)(64+|dy|)/4096: median 2.6x, p90 5.0x, p99
+  9.9x, max 19.2x over 1307 transitions; in the fast segment median 2.50x, p90
+  4.61x, max 7.90x, with |dy|>64 on 113 of 621 writes. [FACT] Sprite at vram
+  offset 16776192, size 1024; the highest byte the staged front plus back
+  buffers can reach is 8294400; gap 8477792 bytes, and the gap is enforced at
+  src/sm750_drm.c:6809-6813, :5186-5189 and :2104-2106. [FACT] Zero
+  staging-bench lines in the motion window; all 619 staging lines fall in
+  41319.69..41415.24, after the motion.
+- Verdict: H2 confirmed. The growth is a mid-scanout rewrite of
+  PANEL_HWC_LOCATION with no double buffering: the fetch restarts at the new
+  coordinate while the frame in progress still draws the old one, so the sprite
+  is drawn at both positions within one frame and its visible extent grows with
+  the per-commit pointer step. Release 4 removed the stationary case only
+  (an identical commit now writes nothing, src/sm750_drm.c:3790-3793); a moving
+  pointer always changes the location and still goes through the immediate
+  write at :3798, whose own comment records this failure mode at :3783-3789.
+  H1 refuted: the sprite cannot be overwritten (8.09 MiB gap) and nothing was
+  staged during motion. H3 refuted: no size, scale or hotspot register exists
+  (src/ddk750_reg.h:852-868). H4 refuted: the guard at :3718 keeps x below 2048
+  and y below 1080, so the masks cannot truncate. H5 (compositor resize)
+  refuted: the plane stays bound and only the location word changes.
+- Files: docs/evidence/mesa-gallium/32-cursor-growth.txt (new);
+  /mega/tmp/sm750/t8-growth/NOTES.md (analysis, hypotheses, fix proposal);
+  /mega/tmp/sm750/t8-growth/dmesg-153531.txt (raw capture).
+- Evidence: docs/evidence/mesa-gallium/32-cursor-growth.txt; prior mechanism
+  and control experiment docs/LOGBOOK.md:8360, 8385-8389.
+- Outcome: root cause established at confidence 0.9; the on-screen shape
+  during motion is not imaged ([UNKNOWN], no capture and no injection
+  authorised) and the exact write phase inside the 667 us vblank is not
+  resolved by dmesg timestamps. Proposed minimal fix, not implemented: keep the
+  commit cache, but store the pending location and enable under cursor_lock and
+  apply them once per vertical blank from a drm_vblank_work (the device already
+  owns crc_work, src/sm750_drm.c:5942-5943, :4132, :4240, :4073), coalescing
+  to the newest location, so the register never changes during active scanout;
+  cost is at most one frame of pointer lag. Proving test: a read-only
+  PANEL_CURRENT_LINE (0x080034) comparison immediately before the poke must
+  report zero writes in the active area over a 20 s circular-motion run, and
+  the log-derived sprite bounding box must stay 64x64.
+- Checks: make check, ./tests/check-whitespace.sh and ./tests/audit-release.sh
+  run before the commit of this entry.
+
+## 2026-12-04T15:47Z - T8: AC4 acceptance arm - owner-motion window, FAIL (gem-devops subagent)
+
+- Action: 60 s passive capture 2026-12-04T15:32:26Z-15:33:26Z while the owner
+  moved the pointer by hand; no input injection, no register writes, no VT,
+  seat or compositor action. staging_timing N->Y before the window and Y->N
+  after (get: N). 165 samples of PANEL_HWC_ADDRESS (0x0800f0) and
+  PANEL_HWC_LOCATION (0x0800f4) plus plane[39] crtc/fb every ~0.36 s; dmesg
+  lines appended verbatim; the window was bounded before attribution.
+- [FACT] 578 staging-bench lines in the window, all rows=16 frame_bytes=4147200
+  dma_bytes=0 batches=0 ok=1 rows_total=1080 cursor_us=0. rows_copied min 0,
+  median 144, p90 308.0, max 615; 461 of 578 lines above 64 rows.
+- [FACT] Of the 461 large-row lines, 27 were nearest a bound-plane sample and
+  434 an unbound one (nearest-sample distance median 0.091 s, max 0.189 s).
+  Plane bound in 37 of 165 samples across nine segments; first sampled motion
+  27 s into the window.
+- [FACT] 180 "cursor write:" lines against 578 staged flips (ratio 0.311), so
+  the location/enable cache suppressed most rewrites during motion;
+  location_writes 11758->11937 (+179), address_writes 3830->3852 (+22), and 10
+  lines carry address_written=1.
+- [FACT] 20 pointer steps between consecutive location commits contained
+  staging flips (12 bound, 8 unbound); 11 of 20 had at least one flip above 64
+  rows (6 bound, 5 unbound).
+- Verdict: FAIL against docs/LOGBOOK.md:6721. The window has 578 staging-bench
+  lines, not zero, and 461 lines exceed the 64-row budget; dma_bytes=0
+  satisfies only the 16384-byte half. The bound/unbound split does not rescue
+  the result (27 vs 434). This matches the T5 before-arm (16 of 247 lines above
+  64, full 4147200-byte frames).
+- Files: docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt (new),
+  docs/LOGBOOK.md (this entry).
+- Evidence: docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt
+- Outcome: no code or configuration change; the record is the 165-sample
+  table, the 25 sampled LOCATION changes, the per-step table and the verdict.
+- Checks: `make check`, `./tests/check-whitespace.sh` and
+  `./tests/audit-release.sh` exit 0 on this tree (whitespace re-run after this
+  entry); make check and audit-release do not read docs/LOGBOOK.md.
