@@ -8699,3 +8699,37 @@ signature and it is measured separately.
   driver-side condition.
 - Checks: `make check`, `./tests/check-whitespace.sh` and
   `./tests/audit-release.sh` all exit 0 on this commit.
+
+## 2026-12-04T15:30Z - T8: cursor bind-policy observation - bound/unbound values and transitions recorded (gem-devops subagent)
+
+- Action: passive capture for 90 samples at 1.1995 s cadence, 2026-12-04T15:12:48.362Z
+  to 15:14:35.120Z, of PANEL_HWC_ADDRESS 0x0800f0, PANEL_HWC_LOCATION 0x0800f4 and
+  /sys/kernel/debug/dri/0/state plane[39]; staging_timing was Y for the window and
+  restored to N (get N). No pointer motion was made by the agent, no input was
+  injected and no cursor register was written.
+- Measurements: [FACT] bound plane (crtc-0, fb 45 or 48) has ADDRESS 0x80fffc00 in
+  13/14 samples; unbound plane has ADDRESS 0x00000000 in 76/76. The single mixed
+  sample (62, fb=45, ADDRESS 0) is recorded as [UNKNOWN] because the register and
+  the debugfs state are two reads a few tens of ms apart.
+- [FACT] Three bound->unbound transitions were seen 3, 4 and 1 sample-ticks after
+  the last observed LOCATION change; idle from the last logged cursor write to the
+  first unbound sample is (4.71,5.71], (4.27,5.27] and (0.36,1.36] s.
+- [FACT] Of two unbound->bound transitions, one coincides with a sampled LOCATION
+  change; the other is preceded 0.096 s by an address_written=1 line with LOCATION
+  unchanged until the next sample. Both are preceded within 1 s by an enable write.
+- [FACT] 101 staging-bench lines in the window, 10 with rows_copied>64: 2 bound,
+  7 unbound, 1 at the transition edge. Cursor counters lw 9293->9499 (+206, one
+  print per location write) and aw 3574->3587 (+13, 8 of them silent on the
+  disable/rebuild path).
+- Verdict: mechanism recorded, no pass or fail claimed and no driver change. The
+  observation supports the hypothesis that KWin stops using the hardware cursor
+  after pointer idle and re-binds on motion, and that the cursor is composited in
+  software while unbound (7/10 large-row staging flips were unbound).
+- Files: docs/evidence/mesa-gallium/30-cursor-bind-policy.txt (new),
+  docs/LOGBOOK.md (this entry).
+- Evidence: docs/evidence/mesa-gallium/30-cursor-bind-policy.txt
+- Outcome: no code or configuration change; the record is the 90-sample table and
+  the derived facts above.
+- Checks: `make check`, `./tests/check-whitespace.sh` and
+  `./tests/audit-release.sh` exit 0 on this tree (whitespace re-run after this
+  entry); make check and audit-release do not read docs/LOGBOOK.md.
