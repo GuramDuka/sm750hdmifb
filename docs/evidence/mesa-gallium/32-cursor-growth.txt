@@ -1,0 +1,182 @@
+32. Cursor growth during fast circular motion - passive dmesg analysis (2026-12-04T15:31:33Z to 15:34:02Z)
+
+Purpose: explain the owner's observation that the hardware cursor grows greatly
+in size when it is moved quickly in a circle, on release 4 (0.6.20-4), after
+release 4 had already removed the stationary wobble and the stray artifact
+pixels.
+
+This file is a new record. It does not replace 29-release4-stationary.txt or
+30-cursor-bind-policy.txt. It was taken read-only: no pointer motion was made by
+the agent, no input was injected, no cursor register was written, no VT, seat or
+compositor action was taken, and the module was not reloaded. The motion under
+analysis is the owner's own hand, recorded by the driver's existing cursor-write
+line.
+
+1. Environment
+
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64.
+Module: sm750hdmidrm 0.6.20-4, srcversion 4B9646D86016082C6C6886E, loaded from
+boot (boot_vga=1, no reload in this session).
+Display: 1920x1080 at 148500 kHz, active_mode_refresh_hz 60.00, HDMI-A-1
+connected, dpms On. Frame 16.667 ms, line 14.81 us, vertical blanking 45 lines
+= 667 us, active scanout 1080/1125 = 96.0 percent of the frame.
+Scanout: rgb565-bbdither, shadow scanout on, backbuffer_staging=Y, pitch 3840,
+frame_bytes 4147200, backbuffer_offset 4147200, vram_total 16777216,
+vram_used 8295424 = 2*4147200 + 1024.
+Cursor: hardware cursor enabled (disable_hardware_cursor=N), sprite 64x64, 2 bpp,
+1024 bytes at vram offset 16776192 (0xFFFC00).
+Tree HEAD at capture: ec9d8e9 (T8: cursor bind-policy observation).
+
+2. Method
+
+The kernel log was read with dmesg while the driver's own pr_info lines were
+already in place: one "cursor write: location=.. address_written=..
+location_writes=.. address_writes=.." per actual cursor register write
+(src/sm750_drm.c:3814), and one "staging-bench" line per staged full-frame
+present (src/sm750_drm.c:2986). No parameter was changed for this capture; the
+staging instrument was already enabled by the previous work arm.
+The ring buffer was saved immediately to
+/mega/tmp/sm750/t8-growth/dmesg-153531.txt (1948 lines, kernel t 41267.10 to
+41491.95, wall clock 15:31:33Z to 15:41:13Z). The analysis script re-parsed that
+file only; it performed no register read and no write.
+Derived quantities: LOCATION word split into x = word & 0x7ff and
+y = (word >> 16) & 0x7ff; deltas between consecutive writes inside one motion
+segment; apparent sprite bounding box (64+|dx|) x (64+|dy|) and its area ratio
+to 64x64.
+
+3. Measurements
+
+3.1 Motion segments (gap > 0.5 s between writes)
+
+  segment                    n     duration   rate
+  41267.10..41285.60        622    18.5 s     33.6/s
+  41286.80..41296.70        288     9.8 s     29.3/s
+  tails 41300.6..41391.3    few    sparse     -
+  re-bind write 41491.946     1      -        address_written=1
+
+[FACT] 1329 cursor-write lines in the capture. 1328 of them have
+address_written=0: during motion the enable word and the sprite offset are never
+rewritten. The single address_written=1 line at 41491.946 is the re-bind after
+idle (address_writes 3863 -> 3866, location_writes 12090 -> 12091).
+
+3.2 Timing
+
+[FACT] Segment 1 inter-write interval: mean 29.8 ms, median 33.2 ms, sd 12.2 ms,
+min 15.9 ms, max 234 ms. 75 percent of intervals fall in 31..36 ms, i.e. two
+frames at 60 Hz, with occasional one-frame intervals. Commits are therefore
+roughly vblank-quantised, not vblank-aligned, and each write lands after the
+compositor's present latency, inside active scanout.
+
+3.3 Geometry
+
+[FACT] Segment 1 sweeps x 131..1422 and y 228..805, a wide ellipse centred near
+(776, 516), with |dx| max 208 mean 50.4, |dy| max 142 mean 36.7, mean step
+70.1 px per write and 2350 px/s.
+[FACT] Other fast segments reach |dx| 298 (mean 93.9) and |dy| 234 (mean 69.0).
+[FACT] No delta approaches the x mask boundary 2048 or the y ceiling 1080, so no
+transition can be truncated by the coordinate masks.
+
+3.4 Apparent size if the old and the new location are both drawn in one frame
+
+[FACT] Over all 1307 contiguous transitions: median 2.6x, p90 5.0x, p99 9.9x,
+max 19.2x of the 64x64 area; 20.5 percent above 4x.
+[FACT] Segment 1: median 2.50x, p90 4.61x, max 7.90x; |dy| > 64, a visibly
+doubled height, on 113 of 621 writes (18 percent).
+
+3.5 Staging
+
+[FACT] 619 staging-bench lines, all in 41319.69..41415.24 (15:32:26Z to
+15:34:02Z), after the densest motion; every line has rows=16 and
+frame_bytes=4147200; rows_copied ranges 0..898 with 22 as the idle mode (89 of
+619). There are zero staging-bench lines inside 41267..41286.
+[INFERENCE] A pointer-only commit stages nothing: sm750_present_staged_frame
+prints only when staging_measure was armed, and sm750_stage_full_frame arms it
+only for a complete full-frame damage commit with a ready backbuffer
+(src/sm750_drm.c:2955-2964). So in the motion window the primary frame and the
+scanout address were untouched, and the only hardware state that changed was the
+cursor location word.
+
+4. Placement arithmetic
+
+[FACT] Sprite: offset 16776192, size 1024, bytes 0xFFFC00..0xFFFFFF.
+[FACT] Highest byte any frame-staging path can write: front buffer
+0..4147199 plus the back buffer 4147200..8294399, i.e. 8294400 (0x7E9000).
+[FACT] Gap to the sprite: 16776192 - 8294400 = 8477792 bytes (8.09 MiB).
+[FACT] The gap is enforced twice: a scanout format whose frame does not fit
+below cursor_offset is refused (src/sm750_drm.c:6809-6813), and the backbuffer
+is only offered while backbuffer_offset + scanout_frame_size <= cursor_offset
+(:5186-5189); the shadow upload itself refuses any destination above
+vram_size - size (:2104-2106).
+[FACT] The direct non-shadow path checks only offset + frame_size <= vram_size
+(:5195) and would be a latent hazard if shadow scanout were disabled; it is not
+the configuration under test.
+
+5. Interpretation
+
+[FACT] The hardware cursor has no size, scale or hotspot register: the panel
+cursor interface is PANEL_HWC_ADDRESS 0x0800F0, PANEL_HWC_LOCATION 0x0800F4,
+PANEL_HWC_COLOR_12 0x0800F8 and PANEL_HWC_COLOR_3 0x0800FC (src/ddk750_reg.h:852-868;
+docs/REGISTERS.md:80-83). Nothing the driver or a compositor can write changes
+the 64x64 extent of the plane.
+[FACT] sm750_cursor_atomic_update writes PANEL_HWC_LOCATION immediately when the
+composed location differs from the committed one (:3790, :3798), and its own
+comment states the consequence: a rewrite of HWC_LOCATION restarts the sprite
+fetch mid-scanout with no double buffer to cover it, which is why an identical
+commit must write nothing (:3783-3789).
+[INFERENCE] Release 4 fixed only the identical-commit case. A moving pointer
+always changes the location, so every commit still performs that immediate
+write, and the scanout in progress draws the sprite at the old position above the
+write and at the new position below it. The result is a horizontal or vertical
+smear whose length is the per-commit pointer step, i.e. an apparent enlargement
+that grows with pointer speed and disappears when the pointer is slow: median
+2.6x, up to 19x in this capture, and 18 percent of writes in the fast segment
+doubling the sprite height alone.
+[INFERENCE] The release-3 wobble is the control experiment for the same
+mechanism: back then the driver rewrote LOCATION and the enable word even for an
+identical commit and the sprite visibly shifted while the pointer was still
+(docs/LOGBOOK.md:8360, 8385-8389). A register latched at vblank could not do
+that; the write takes effect immediately on the fetch.
+
+6. Verdict
+
+[FACT] The growth is a mid-scanout update of PANEL_HWC_LOCATION with no double
+buffering; its magnitude is the per-commit pointer displacement.
+[INFERENCE] Not the sprite image: no overwrite is possible (8.09 MiB gap) and
+nothing was staged during the motion. Not a size field: none exists. Not
+coordinate truncation: the guard at :3718 keeps x below 2048 and y below 1080.
+Not a compositor resize: the plane stays bound and only LOCATION changes.
+
+Confidence 0.9. Not measured: the on-screen shape (no capture exists, no
+injection was authorised) and the exact write phase relative to the 667 us
+vertical blank; a PANEL_CURRENT_LINE read taken at the write would close the
+latter and is part of the proposed proof test.
+
+7. Proposed fix (analysis only, no code change in this record)
+
+Keep the release-4 commit cache, but stop writing LOCATION and the enable word
+from sm750_cursor_atomic_update. Store the pending location and pending enable
+under cursor_lock and arm a one-shot drm_vblank_work on the CRTC; the device
+already owns a drm_vblank_work (crc_work, initialised at src/sm750_drm.c:5942-5943,
+scheduled at :4132 and :4240, cancelled at :4073). The work writes the newest
+pending location, and the enable word only when it is needed, once, inside the
+667 us vertical blanking interval, and coalesces any commits that arrived since
+the last vblank. Cost: the sprite lags at most one frame (16.7 ms) and never
+tears. Proof: a read-only counter comparing PANEL_CURRENT_LINE (0x080034,
+src/sm750_drm.c:103-104) with the vertical display height immediately before the
+write must stay at zero over a 20 s circular-motion run, and the log-derived
+bounding box must stay 64x64.
+
+8. Limits
+
+[UNKNOWN] On-screen shape during motion: no frame capture exists. The arithmetic
+bounds the apparent area (2.5x to 19x) but does not image it.
+[UNKNOWN] Write phase inside the frame: dmesg timestamps cannot resolve the
+667 us blanking interval. Needs the PANEL_CURRENT_LINE counter above.
+
+9. Files
+
+New: this file.
+Log: /mega/tmp/sm750/t8-growth/dmesg-153531.txt (1948 lines, saved 15:35:31Z).
+Notes: /mega/tmp/sm750/t8-growth/NOTES.md.
+Logbook: docs/LOGBOOK.md, entry of 2026-12-04T15:47Z.
+Driver source read: src/sm750_drm.c, src/ddk750_reg.h.
