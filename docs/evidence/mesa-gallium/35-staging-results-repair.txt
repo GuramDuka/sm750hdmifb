@@ -1,0 +1,300 @@
+Staging-results repair - definite verdict for zero-DMA and single-line windows
+================================================================================
+
+Actor: gem-implementer (subagent), delegated by the driver session.
+Date: 2026-12-04 (UTC).
+Repo: /home/coder/sm750hdmifb, branch main, base commit
+ed1dec91b49427163190917171a97d1df6ffee65 (tree clean at start).
+Files in scope: tools/staging-results.py, tests/test-staging-results.py,
+docs/TEST-STRATEGY.md (S38 and the command-17 row), docs/LOGBOOK.md (one
+entry), this file.
+
+Scratch: /mega/tmp/sm750/staging-mutation/ (fixtures, mutation script,
+before/after script, gate logs). Nothing here is a deliverable.
+
+
+1. Defect and what the tree actually contained
+----------------------------------------------
+
+GAP-4 (docs/evidence/mesa-gallium/ACCEPTANCE.md:243,
+docs/plan/20261202-sm750-mesa-gallium/plan.yaml:216, :218) records that
+tools/staging-results.py is blind to a measurement window that contains 0
+complete DMA frames and reports the result as UNVERIFIED, and that a
+single-line window is unusable.
+
+The recorded description MATCHES the code at the base commit. Read as a
+whole, the old tool was 38 lines:
+
+  tools/staging-results.py:16  loops sorted(directory.glob('phase-*.log'))
+  tools/staging-results.py:20  valid = [ ... s[1] == s[2] ... ]   <-- the gate
+  tools/staging-results.py:22  if len(valid) < 30 or any(... ok != 1 ...):
+  tools/staging-results.py:23      print(f'UNVERIFIED: {log.name}: '
+                                        f'{len(valid)} complete DMA frames; '
+                                        f'need 30 and no failed flips')
+  tools/staging-results.py:28  if invalid or rows set != SWEEP_ROWS or 14 files:
+  tools/staging-results.py:29      sys.exit('No batch-size recommendation: '
+                                            'incomplete or invalid capture.')
+
+Two independent causes, both real:
+
+  a. "Complete DMA frame" is s[1] == s[2], i.e. frame_bytes == dma_bytes.
+     With dma_bytes=0 (no copy happened) that is false for every line, so
+     len(valid) == 0 and the window is UNVERIFIED. The measurement is not
+     missing; the tool's notion of a frame cannot express "no copy".
+  b. The 14-file / rows-set contract at tools/staging-results.py:28-29 fires
+     for any window that is not a full 14-file sweep, so a single-line
+     window also died with "No batch-size recommendation".
+
+What the brief describes as "median/p90/max semantics" only partly matches
+the old tool: the old tool printed "median upload ms", "p95 upload ms",
+"median flip ms" and no p90 at all. p90 appears only in the AC4 acceptance
+text (docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt:258). The p90
+reported below is therefore new for window mode; the sweep's p95 upload
+remains nearest-lower and unchanged.
+
+Observed before/after on four fixtures (old tool = git show
+HEAD:tools/staging-results.py, new tool = tools/staging-results.py), one
+directory per case, each holding phase-16.log with kernel-prefixed lines:
+
+  zero-dma (rows_copied 0, 22, 63, 64; dma_bytes=0)
+    OLD exit 1: UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and
+                no failed flips
+                No batch-size recommendation: incomplete or invalid capture.
+    NEW exit 0: WINDOW-RESULT: .../zero-dma: lines=4 rows=16
+                frame_bytes=4147200 frames=0 max_dma_bytes=0
+                median_rows_copied=42.5 p90_rows_copied=63.7
+                max_rows_copied=64 above64=0 dma_clause=PASS
+                rows_clause=PASS verdict=PASS
+
+  single-line (rows_copied 80)
+    OLD exit 1: UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and
+                no failed flips
+                No batch-size recommendation: incomplete or invalid capture.
+    NEW exit 1: WINDOW-SINGLE-LINE: .../single-line: lines=1 rows=16
+                frame_bytes=4147200 frames=0 max_dma_bytes=0
+                median_rows_copied=80.0 p90_rows_copied=80.0
+                max_rows_copied=80 above64=1 dma_clause=PASS
+                rows_clause=FAIL verdict=FAIL
+
+  empty (file present, 0 staging-bench lines)
+    OLD exit 1: UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and
+                no failed flips
+                No batch-size recommendation: incomplete or invalid capture.
+    NEW exit 2: WINDOW-EMPTY: .../empty: 0 staging-bench lines
+
+  malformed (one good line, one truncated staging-bench line)
+    OLD exit 1: UNVERIFIED: phase-16.log: 0 complete DMA frames; need 30 and
+                no failed flips
+                No batch-size recommendation: incomplete or invalid capture.
+                (the truncated line was silently dropped by finditer)
+    NEW exit 3: WINDOW-PARSE-ERROR: .../malformed:
+                malformed-staging-bench-line: phase-16.log:
+                [  793.816270] sm750hdmidrm 0000:01:00.0: [drm] staging-bench
+                rows=16 frame_bytes=
+
+Three distinct tokens, three distinct exit codes: 0 PASS, 1 FAIL (a real
+measurement that misses the clause), 2 EMPTY (nothing to judge), 3
+PARSE-ERROR (the capture cannot be trusted). An empty file is never a parse
+failure and a one-line window is never mistaken for a multi-line result.
+
+
+2. What changed
+---------------
+
+tools/staging-results.py
+
+  - MAX_ROWS = 64 and MAX_DMA_BYTES = 16384 (:23, :24), the AC4 thresholds
+    from the governing sentence docs/LOGBOOK.md:6721: "zero staging-bench
+    lines pass, or at most 64 rows and 16384 dma_bytes per step".
+  - read_log() (:35) returns (samples, malformed): any line containing the
+    marker "staging-bench" that pattern.search() rejects is malformed. This
+    replaces the silent finditer() drop and is the fix for cause (b) of
+    parse blindness.
+  - percentile() (:50) is linear interpolation, used for p90 of rows_copied
+    in window mode. The sweep keeps its own nearest-lower p95 expression
+    (:82) byte-compatible.
+  - sweep() (:59) keeps the original contract and output: 14 files, rows
+    4/8/16/32/64/96/128, >= 30 complete DMA frames and no failed flips per
+    file, otherwise UNVERIFIED and "No batch-size recommendation". Its only
+    new behaviour is the malformed-line rejection, which now exits with
+    "Corrupt capture: <name>: malformed staging-bench line: <first 160
+    chars>" instead of dropping the line.
+  - window() (:90) decides the verdict:
+      malformed line              -> WINDOW-PARSE-ERROR malformed-staging-bench-line, exit 3
+      0 lines                     -> WINDOW-EMPTY, exit 2
+      phase numbers not 1..n      -> WINDOW-PARSE-ERROR sequence-gap, exit 3
+      differing rows/frame_bytes  -> WINDOW-PARSE-ERROR mixed-geometry, exit 3
+      rows == 0 or frame_bytes 0  -> WINDOW-PARSE-ERROR zero-geometry, exit 3
+      ok != 1                     -> WINDOW-PARSE-ERROR failed-flip, exit 3
+      dma_bytes 0, batches != 0   -> WINDOW-PARSE-ERROR batches-without-dma, exit 3
+      0 < dma_bytes != frame_bytes-> WINDOW-PARSE-ERROR partial-dma, exit 3
+      dma == frame, batches wrong -> WINDOW-PARSE-ERROR batch-count, exit 3
+    The sequence-gap rule applies only when the window holds more than one
+    file whose names all match phase-<n>.log; a single file named
+    phase-16.log is one window (this was the one bug found during GATE and
+    fixed before commit).
+    above64 = count(rows_copied > MAX_ROWS) (:139);
+    dma_clause = max_dma <= MAX_DMA_BYTES (:141);
+    rows_clause = max_rows_copied <= MAX_ROWS (:142);
+    verdict = dma_clause and rows_clause (:143);
+    token = WINDOW-SINGLE-LINE if len(samples) == 1 else WINDOW-RESULT (:144).
+  - main() (:168) keeps sweep mode for a directory whose names match
+    phase-<n>-<rows>.log with no --window, and uses window mode for a file
+    argument, for a directory without such names, and always with --window.
+    usage errors exit 1.
+
+  Why dma_bytes=0 is a PASS by definition: dma_bytes is the number of bytes
+  the staging readback copied with the DMA engine. Zero means no copy
+  happened, so the clause "at most 16384 dma_bytes per step" is satisfied
+  vacuously; the rows clause still has to be met by real rows_copied
+  numbers. That is why the zero-dma fixture above is a PASS and the
+  single-line and AC4 fixtures are FAILs with dma_clause=PASS and
+  rows_clause=FAIL.
+
+  Sweep versus window is deliberate: a 14-file sweep with no DMA measured
+  no batching and still yields UNVERIFIED / "No batch-size
+  recommendation", because a sweep that never copied cannot recommend a
+  batch size. A window is a judgement about one capture, and there the same
+  numbers are a definite verdict. The two modes are not interchangeable and
+  the tests pin both.
+
+tests/test-staging-results.py
+
+  19 tests: the nine pre-existing sweep tests kept verbatim
+  (test_complete_comparison, test_old_format_without_cursor_ns,
+  test_cursor_ns_field_accepted, test_non_numeric_cursor_ns_field,
+  test_missing_cursor_field, test_non_numeric_cursor_field,
+  test_insufficient_frames, test_failed_flip, test_incomplete_dma_frame) plus
+  ten window tests:
+
+    test_zero_dma_window_passes          exit 0, WINDOW-RESULT, verdict=PASS
+    test_zero_dma_window_rows_clause_fails exit 1, dma_clause=PASS, rows_clause=FAIL
+    test_single_line_window              exit 1, WINDOW-SINGLE-LINE, lines=1
+    test_empty_window_is_distinct        exit 2, WINDOW-EMPTY only
+    test_malformed_line_is_a_failure     exit 3, malformed-staging-bench-line
+    test_malformed_hex_field_is_a_failure exit 3 (rows=0x10)
+    test_sequence_gap_is_a_failure       exit 3, sequence-gap
+    test_window_failed_flip_is_a_failure exit 3, failed-flip
+    test_window_partial_dma_is_a_failure exit 3, partial-dma
+    test_ac4_window_numbers_reproduce    rebuild of the AC4 window, exit 1
+
+  No existing assertion was loosened; the ten new tests are the only
+  addition. The AC4 test builds its 578 lines from the rows_copied
+  histogram in section 7 of docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt
+  (see section 4), so it re-asserts the acceptance's own numbers rather
+  than a number chosen to fit the tool.
+
+docs/TEST-STRATEGY.md: S38 added after S37, and the command-17 row (:986)
+now records that the suite runs 19 tests. `make check` keeps 18 recipe
+command lines; S38 rides on command 17 (`Makefile:48`).
+
+
+3. Mutation proof (each new assertion can fail)
+-----------------------------------------------
+
+Script: /mega/tmp/sm750/staging-mutation/mutate-detail.py. The tool was
+backed up first, mutated, run, and restored; the final sha256 of
+tools/staging-results.py matched the backup
+(f32e25e8e770e685ca67a1a158e0151699428600262c51f9ecc01d9c9b092e73).
+
+  M1  zero-DMA window reported as UNVERIFIED (restore the s[1] == s[2]
+      gate ahead of the window verdict)
+      -> test_zero_dma_window_passes: AssertionError: 1 != 0 :
+         UNVERIFIED: ... 0 complete DMA frames; need 30 and no failed flips
+      -> test_zero_dma_window_rows_clause_fails: AssertionError:
+         'WINDOW-RESULT' not found in 'UNVERIFIED: ...'
+
+  M2  empty window reported as a parse error (emit WINDOW-PARSE-ERROR
+      instead of WINDOW-EMPTY)
+      -> test_empty_window_is_distinct: AssertionError: 3 != 2 :
+         WINDOW-PARSE-ERROR: ... empty-window
+
+  M3  single-line token collapsed (always emit WINDOW-RESULT)
+      -> test_single_line_window: AssertionError: 'WINDOW-SINGLE-LINE' not
+         found in 'rows  lines ...'
+
+  M4  malformed lines dropped again (restore finditer-only parsing)
+      -> test_malformed_line_is_a_failure: AssertionError: 0 != 3 :
+         rows  lines  frames ...   (the tool exited 0)
+      -> test_malformed_hex_field_is_a_failure: same shape
+
+  M5  p90 computed nearest-lower instead of linearly interpolated
+      -> test_ac4_window_numbers_reproduce: AssertionError:
+         'p90_rows_copied=308.0' not found in 'rows  lines ...'
+         (the value became 305.0)
+
+Each mutation was reverted; the suite passes only with the committed tool.
+
+
+4. Real AC4 window
+------------------
+
+docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt does NOT hold the raw
+578 staging-bench lines. It holds aggregates only: section 7 (:255-265)
+gives lines=578, rows=16, frame_bytes=4147200, dma_bytes=0, batches=0,
+ok=1, rows_total=1080, cursor_us=0, cursor_ns 37..260, rows_copied min=0
+median=144 p90=308.0 max=615, the full (rows:count) histogram (counts sum
+to exactly 578), and "lines with rows_copied>64: 461 of 578". Per-line
+upload_us and flip_us were never recorded.
+
+So the window was rebuilt from that histogram
+(/mega/tmp/sm750/staging-mutation/ac4-window.py; output
+ac4-window.out), with upload_us and flip_us set to fixed placeholders and
+labelled as such - they are not part of any assertion here. Result
+(tool exit 1):
+
+  rows  lines  frames  median rows_copied  p90 rows_copied  max rows_copied  above64  max dma_bytes  median upload ms  p95 upload ms  median flip ms  cursor us  batches/frame
+    16    578       0              144.0           308.0              615      461              0             8.000          8.000           6.000          0              0
+  WINDOW-RESULT: .../phase-16.log: lines=578 rows=16 frame_bytes=4147200
+  frames=0 max_dma_bytes=0 median_rows_copied=144.0 p90_rows_copied=308.0
+  max_rows_copied=615 above64=461 dma_clause=PASS rows_clause=FAIL
+  verdict=FAIL
+
+Every number the brief asked about reproduces: 578 lines, median 144,
+p90 308.0, max 615, 461 above 64, dma_bytes 0. The verdict is FAIL against
+docs/LOGBOOK.md:6721 on the rows clause alone, with the dma clause
+definitely satisfied - which is the definite result GAP-4 asked for, and
+the same FAIL section 10 of the acceptance records.
+
+
+5. Gate results (all exit 0)
+-----------------------------
+
+  python3 tests/test-staging-results.py   exit 0  Ran 19 tests ... OK
+  make check KDIR=/lib/modules/7.3.5-100.fc43.x86_64/build
+       CC=/usr/bin/gcc                   exit 0  Ran 19 tests ... OK;
+                                                 sm750-smi checks passed
+                                                 (27 fields, 16 fixtures,
+                                                 9 planted controls)
+  ./tests/check-whitespace.sh             exit 0  Whitespace checks passed:
+                                                 20 pinned file(s),
+                                                 working tree clean
+  ./tests/audit-release.sh                exit 0  Release audit passed
+
+make check needs libdrm headers; the run above used
+PKG_CONFIG_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64/pkgconfig,
+PKG_CONFIG_SYSROOT_DIR=/mega/tmp/sm750/t3/libdrm,
+LD_LIBRARY_PATH=/mega/tmp/sm750/t3/libdrm/usr/lib64,
+C_INCLUDE_PATH=/mega/tmp/sm750/t3/libdrm/usr/include
+(docs/ENVIRONMENT.md section 3). Logs:
+/mega/tmp/sm750/staging-mutation/{ut,ws,audit,make-check}.out.
+
+
+6. Where the brief and the tree disagree
+----------------------------------------
+
+  - The brief's validator "python3 -m unittest tests.test-staging-results.py"
+    does not work: there is no tests/__init__.py. The documented runner is
+    the direct script, `python3 tests/test-staging-results.py`
+    (Makefile:48), and that is what was run.
+  - The brief says the repair keeps "the median/p90/max semantics". The old
+    tool printed median upload, p95 upload and median flip, and no p90. p90
+    of rows_copied is new to window mode; the sweep's p95 upload is
+    unchanged. No existing output key was deprecated.
+  - The brief calls docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt a
+    window transcript. It is an aggregate report; the 578 lines are
+    reconstructed from its histogram, not read from it.
+  - The brief requires an empty window to be distinct from a parse failure.
+    The tree had no empty case at all: 0 lines and an unparsable line both
+    fell into the single UNVERIFIED gate. Both are now separate tokens and
+    separate exit codes.
