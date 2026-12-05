@@ -9200,3 +9200,31 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
 - Real AC4 window: docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt holds aggregates only, not the 578 lines, so the window was rebuilt from its rows_copied histogram section (upload_us and flip_us placeholders). The tool prints lines=578, rows=16, frames=0, max_dma_bytes=0, median 144.0, p90 308.0, max 615, above64=461, dma_clause=PASS, rows_clause=FAIL, verdict=FAIL (exit 1): the dma clause is definitely satisfied and the rows clause definitely fails, matching section 7 and section 10 of that file.
 - Gates: python3 tests/test-staging-results.py exit 0 (19 tests OK); make check KDIR=/lib/modules/7.3.5-100.fc43.x86_64/build CC=/usr/bin/gcc exit 0; ./tests/check-whitespace.sh exit 0; ./tests/audit-release.sh exit 0. The brief's `python3 -m unittest tests.test-staging-results.py` form fails because there is no tests/__init__.py; the documented runner Makefile:48 was used.
 - Evidence: docs/evidence/mesa-gallium/35-staging-results-repair.txt (before/after, four fixtures, mutation proof, real-window result, brief/tree disagreements).
+
+### 2026-12-05T07:03:04Z | orchestrator | release-5 install refused: RPMs owned by uid 1005
+
+- After the 2026-12-05T06:50Z reboot `rpm -q sm750hdmifb sm750hdmifb-tools` reports both not
+  installed and `dkms status` has no sm750hdmifb registration, so the previous arm ran
+  `sm750-pkg remove` and never installed.
+- The loaded module is an unowned leftover: /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz,
+  version 0.6.19, srcversion EEBC286D40DED17B746DCC9, `rpm -qf` names no package. A genuine 0.6.20
+  build reports srcversion 0C020A1237EAB20FEBD403D (/mega/tmp/sm750/t6-tree/dkms/...,
+  /mega/tmp/sm750/t7-repair3/rpmdkms-work/dkms/...).
+- `strings` on the decompressed running module has no "cursor write:" message, so neither the
+  f3c9366 per-commit cache nor the d662a5e vblank deferral is active on the host and the visible
+  wobble has returned. Its drm_vblank_work references come from the older coalesced async shadow
+  path and are not evidence of release 5.
+- Refusal cause measured: /usr/local/sbin/sm750-pkg:48 ROOT=/mega/tmp/sm750/t6/rpmbuild/RPMS and
+  the ownership rule at :274-281 accepts uid 0 or caller_uid() (:102-106, SUDO_UID else current
+  uid). `stat` on both RPMs gives uid 1005 (localcode); the directories are coder:coder 0755, so
+  the invoking user duka (uid 1000) can neither chown nor replace them in place, and `sudo -n`
+  carries no chown entry.
+- Artifact content is unchanged and not pinned in the plan: sm750hdmifb-0.6.20-5.fc43.noarch.rpm
+  171965 B sha256 111ade6e6964926ea68c31613aa9428daf3744f2dbd5903195bb00af730b76b9,
+  sm750hdmifb-tools-0.6.20-5.fc43.x86_64.rpm 36057 B sha256
+  a933cc74befdba25f703f14aa7135d3dc3161bcf1f72a2f0965ed7be3368e2f1.
+- Owner action handed over: `sudo chown root:root` on the two RPMs, then
+  `sudo -n /usr/local/sbin/sm750-pkg install`. Evidence /mega/tmp/sm750/install-5.txt holds the
+  refusal line from the owner's run.
+- Lesson: a build arm that runs under a foreign uid produces artifacts the helper refuses;
+  artifacts meant for installation must be owned by root or by the invoking user.
