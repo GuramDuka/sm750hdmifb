@@ -9392,3 +9392,33 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
 - Files touched: `docs/evidence/mesa-gallium/ACCEPTANCE.md` (section 11 added),
   `docs/LOGBOOK.md` (this entry). Zero non-ASCII in the appended text.
   Not committed and not pushed per the review mandate; report both paths.
+
+## 2026-12-06T15:30:00Z | gem-planner | GAP-7 closed in the live plan text: four passages corrected to the revision-13 reading
+
+- Actor: gem-planner (plan text only, no code, no commit). Fixes the T6
+  second-pass blocking finding of gem-reviewer ses_db438a6edffeiYpL1JbMjXh0jq:
+  the live plan still claimed six places carry the three artifact digests.
+- Action: edited exactly the four live passages of
+  `docs/plan/20261202-sm750-mesa-gallium/plan.yaml` - :100 (decision 3), :132
+  (decision 8), the T7 criterion at :484 and the T6 criterion at :580, which
+  after these edits read :100, :137, :489 and :585 - so
+  each states the revision-13 reading: four payload sha256 pinned in three
+  files (the spec globals and %prep gate, tests/check-mesa-rpm.sh and
+  packaging/sm750hdmifb-mesa.README:12-18), plus the three artifact digests
+  carried, two carriers partial, in four places (packaging/sm750-mesa.sh:50,
+  docs/ROOT-ACTIONS.md row 19, docs/PACKAGING-RPM.md:858-860 and
+  docs/evidence/mesa-gallium/19-package-gbm.txt), with the carriers agreeing
+  with the payload pins.
+- History left in place, not rewritten: the same six-places wording at
+  plan.yaml:82, :114, :464 and :560 stays unedited as the labelled superseded
+  record, and the revision-13 correction note at :210 is unchanged. No
+  decision rewritten, no top-level AC1..AC5 text changed, no task status
+  changed, T6/T7 not reopened.
+- Evidence: `./tests/check-whitespace.sh` exit 0 (20 pinned files); grep -n
+  "six" plan.yaml now hits only :47, :80, :215, :252, :272 (the revision-13
+  correction note and a review record), :584 (the wave-5 record of "six
+  non-blocking warnings", unrelated) and :593 (the T6 criterion that requires
+  the claim be gone). plan.yaml parses with 8 tasks and 5 acceptance criteria.
+- Files touched: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`,
+  `docs/LOGBOOK.md` (this entry). Zero non-ASCII in the appended text. Not
+  committed and not pushed; the orchestrator commits.
