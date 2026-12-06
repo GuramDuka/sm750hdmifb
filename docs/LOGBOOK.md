@@ -9505,3 +9505,27 @@ T6 now depends on both and re-scores AC5.
 
 Next. Run T9 and T10, then T6's AC5 re-score against
 `docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt`.
+
+## 2026-12-06T21:40:00Z - acceptance: evidence 38 closes T10, whitespace defect fixed
+
+Actor: parent orchestration session. Commit c39ea19 delivered
+`docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt` and plan revision 15,
+but the committed file carried one line that ends in whitespace: line 150 had
+four spaces and a tab before the quoted git advice, so
+`./tests/check-whitespace.sh` returned 1 on the committed blob ("has 1 line(s)
+ending in whitespace or a space before a tab"). The quoted text kept its
+leading tab; the four spaces were removed. The file is still 484 lines, 0
+non-ASCII, and the gate now reads "20 pinned file(s), working tree clean",
+rc 0. New sha256 d07847650377a8465f4d61a7ee99dabfe3a10700c819076e7e4b7c4836d9edff;
+the value 1b9a335d... recorded at c39ea19 is superseded.
+
+T10 is marked completed in the plan with its completion evidence, and every
+number in the file was re-derived from `/mega/tmp/sm750/ac4-r2-fixed` in this
+session: 901 staging-bench lines with rows_copied=0 on every one, 0 above 64
+rows, upload_us 45180..52350, flip_us 106..16807; 1723 cursor-write lines,
+1721 distinct locations, location_writes 143988..145710, address_writes
+40750..40900, address_written=1 on 71 lines, errors=0 everywhere; 464 of 1722
+cursor intervals hold at least one staging flip, median 0, max 145.
+
+Next. T9 (harness under `tools/` with a FAKE_DMESG self-test) is in flight;
+then T6's AC5 re-score.

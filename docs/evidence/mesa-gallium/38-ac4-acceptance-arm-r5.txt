@@ -147,7 +147,7 @@ its files.
     fatal: detected dubious ownership in repository at '/home/coder/sm750hdmifb'
     To add an exception for this directory, call:
 
-    	git config --global --add safe.directory /home/coder/sm750hdmifb
+    git config --global --add safe.directory /home/coder/sm750hdmifb
 
   The repository is owned by uid 1005 (coder, mode 777); root's safe.directory
   list has no entry for it and /etc/gitconfig defines none. The diagnosis
