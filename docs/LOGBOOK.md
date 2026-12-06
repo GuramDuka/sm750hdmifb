@@ -9529,3 +9529,56 @@ cursor intervals hold at least one staging flip, median 0, max 145.
 
 Next. T9 (harness under `tools/` with a FAKE_DMESG self-test) is in flight;
 then T6's AC5 re-score.
+
+## 2026-12-06T21:50:00Z - coder (agent) - T9 committed: AC4 harness under tools/ with a rootless self-test
+
+Actor: implementer session. Action: plan task T9, commit a3b5e00. Files
+touched: `tools/ac4-measure.sh` (new, 292 lines, sha256
+f16e4e07f4d7e77e58a45cd005a4886ea51ca11326d4399d8247e322ed115295),
+`tools/ac4-measure-selftest.sh` (new, 431 lines, sha256
+775ea8a7d7011db6ae9fc231e17dd3db78dbb12789d9b92811a47f800ecdc13c),
+`Makefile` (opt-in target `test-ac4-measure` and its `.PHONY` entry; the
+`check` recipe is untouched and still 18 commands).
+
+The harness is the scratch script recovered from
+`/mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh` (276 lines, sha256
+046d5bd97d9873d87fff7c6e82a4f1f7294e68ae23b7ea7653db263fdaeb83a8), with the
+header comment the task requires and two changes. First, the `git_head` defect
+is closed: as root under `sudo` the tree belongs to uid 1005, `git rev-parse`
+refuses it ("fatal: detected dubious ownership in repository at
+'/home/coder/sm750hdmifb'") and the AC4 run recorded git_head=unknown; the
+harness now reads `.git/HEAD`, follows its `ref: ` line to the ref file and
+takes the 40 hex there, falling back to a literal sha in a detached HEAD and
+then to `git rev-parse`. It needs no new privilege, no safe.directory entry and
+no root gitconfig edit. Residual risk stated in the header: a repository whose
+ref exists only in `packed-refs`, and a linked worktree whose `.git` is a file,
+are not covered by the ref-file read. Second, `REPO` and `PARSER` are derived
+from the script's own location (`SELF_ROOT`) instead of a hardcoded tree, and
+INT/TERM/HUP are trapped into the existing EXIT restore so `staging_timing` is
+put back on a signal too. The capture loop, the 1.0 s clock margin at both
+window boundaries, the never-resetting timestamp cursor, the one-line-per-
+timestamp dedupe with its dropped count, the self-check refusal and the
+`chmod a+r` review path are byte-for-byte the proven logic.
+
+The self-test needs no root and no hardware: six synthetic kernel logs through
+the harness `FAKE_DMESG` hook with a stub in place of `/usr/local/sbin/sm750-param`.
+`make test-ac4-measure` exits 0 with "SELFTEST: PASS 6 cases, window
+999.000000..1037.000000"; the clean case keeps raw=185 kept=185
+drop_dup=0, the repeated-poll case raw=245 kept=185 drop_dup=60, the
+below-window case drops the polls before the window, and the cursor-reset arm
+is refused at exit 4. The three weakened arms are the proven failure modes, not
+new ones: window filter removed (drop_out goes 0 to the out-of-window count),
+timestamp dedupe removed (dup_ts 60) and self-check disabled (a 25.622 raw/kept
+run reaches the output instead of being refused). Each weakened figure is
+asserted by name, so a harness edit that silently stops filtering, deduping or
+checking fails the self-test with the case named; the arm guards also assert
+the weakened copy differs from the pristine one.
+
+Evidence: this entry, the commit a3b5e00 and the run transcript
+`/mega/tmp/sm750/t9-make-check.log` (transient); no AC4 measurement was
+re-run and no AC4 evidence or acceptance criterion was touched.
+`./tests/check-whitespace.sh` rc 0, `./tests/check-drm-module.sh` rc 0 on the
+installed 7.3.5-100 module, `make check` 18 commands.
+
+Next. T6's AC5 re-score against
+`docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt`.
