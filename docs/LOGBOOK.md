@@ -9356,3 +9356,39 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
   remain with their owners. `./tests/check-whitespace.sh` exit 0 (20 pinned
   files); zero non-ASCII characters in the three touched files. Next: the T6
   second pass at plan revision 13.
+
+## 2026-12-06T18:12:00Z | gem-reviewer | T6 second acceptance pass at revision 13: AC1-AC3 PASS, AC4 FAIL, AC5 GAP
+
+- Actor: gem-reviewer (independent, review only). Reviewed tree commit
+  80f0f3d9e4cbc0779c5b1b9821ad4566c51225d2, equals origin/main, clean. Plan
+  revision 13 (plan.yaml:157); T6 criteria at plan.yaml:571-591.
+- Action: second pass over `docs/evidence/mesa-gallium/ACCEPTANCE.md`,
+  appended as section 11 (sections 1 to 10 untouched). Sections re-run
+  read-only: make check exit 0 (27 fields, 16 fixtures, 9 planted controls),
+  audit-release exit 0, check-whitespace exit 0 (20 pinned), four DKMS kernels
+  built and 0.6.20 installed, ls-remote equals HEAD. Plain
+  `./tests/check-mesa-rpm.sh` exit 0 in 21.5 s and left the tracked transcript
+  unchanged (366 lines, sha e8b0d7f5...).
+- GAP-5 and GAP-6 closed by f4e940f and proven by planted controls in scratch
+  copies (`/mega/tmp/sm750/t6-review/gap5/`, `.../gap6.sh`): the ownership
+  predicate accepts only the three own forms and its weakened copy exits 1;
+  the evidence guard exits 1 on a truncation and on a corrupt capture prefix,
+  and exits 0 on a clean append. The wrong F4 sentence at LOGBOOK:9105-9108 is
+  corrected by note in ACCEPTANCE section 11.2 (rpm 6.0.2 filesbypkg prints
+  the bare name, rpm -qf prints the NEVRA).
+- Verified for the criteria: rpmdb header #12023 owns none of the payload
+  paths (docs/evidence/packaging/rpmdb-skip-12023.txt); the four revision-10
+  ownership files are tracked; criterion 7's two-image arm is at
+  docs/evidence/mesa-gallium/15-no-env-selector.txt:204-218 (RSS delta 110412
+  KB, READBACK PASS); criteria 13/21 are carried by the WORK override control
+  printed by the plain run.
+- Findings: AC4 stays FAIL (578 lines, 461 above 64 rows, dma_bytes 0, owner
+  window 31-ac4-acceptance-arm.txt against LOGBOOK:6721; the redo task and wave
+  are T8, wave 6). AC5 stays GAP (review done, cannot certify while AC4 fails).
+  GAP-4 stays open as an accepted tool limitation. GAP-7 stays open: plan.yaml
+  still says "six places" at :100, :132, :484 and T6 :580 while :210 and :588
+  say it is not six; owner gem-planner. ACCEPTANCE section 10's closing line
+  and section 9's check-mesa-rpm row are superseded by this section.
+- Files touched: `docs/evidence/mesa-gallium/ACCEPTANCE.md` (section 11 added),
+  `docs/LOGBOOK.md` (this entry). Zero non-ASCII in the appended text.
+  Not committed and not pushed per the review mandate; report both paths.

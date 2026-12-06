@@ -351,3 +351,116 @@ AC4 FAIL, AC5 GAP. What changed is evidence that did not exist on 2026-12-04.
   Shake Cursor cause explains but does not lower (plan.yaml:525); GAP-4
   accepted as a tool limitation; GAP-5, GAP-6 and GAP-7 remain with their
   owners as recorded in section 8.
+
+## 11. Second acceptance review, plan revision 13 (2026-12-06)
+
+Second pass by an independent reviewer over the tree at commit
+80f0f3d9e4cbc0779c5b1b9821ad4566c51225d2 (equals origin/main, clean tree).
+Sections 1 to 10 are the first-pass record at d99d54a and are not rewritten;
+this section states what changed since then and what the second pass
+verified. The first-pass verdict stands: AC4 FAIL, AC5 GAP.
+
+### 11.1 Checks re-run at 80f0f3d (read-only)
+
+- `make check` exit 0, ending "sm750-smi checks passed (27 fields, 16
+  fixtures, 9 planted controls)". Log `/mega/tmp/sm750/t6-review/make-check.log`.
+- `./tests/audit-release.sh` exit 0. `./tests/check-whitespace.sh` exit 0,
+  "20 pinned file(s), working tree clean".
+- Four DKMS kernels at 80f0f3d: 7.2.15/7.3.3/7.3.4/7.3.5-100 built,
+  `sm750hdmifb/0.6.20` installed. `git ls-remote origin refs/heads/main`
+  equals HEAD.
+- Plain `./tests/check-mesa-rpm.sh` exit 0 in 21.5 s (log
+  `/mega/tmp/sm750/t6-review/plain-run.log`): "PASS: reproducible x86_64 RPM
+  ...; four measured payload paths, exact Mesa pins, no environment
+  selector". The tracked transcript
+  `docs/evidence/mesa-gallium/19-package-gbm.txt` was unchanged afterwards
+  (366 lines, sha256 e8b0d7f5a7299f06630fc84f22892538c56bc0e94011e705cb8cb32a9284ab19,
+  `git status --short` empty).
+
+### 11.2 GAP-5 and GAP-6 closed by f4e940f and proven by planted controls
+
+- GAP-5 (ownership predicate). `tests/check-mesa-rpm.sh:647-653` accepts
+  exactly `$pkg_name`, `$pkg_nvr` and `$pkg_nevra` and rejects anything else.
+  A verbatim copy in scratch accepted the three own forms and rejected
+  `sm750hdmifb-mesa-tools`, `sm750hdmifb-mesa-docs` and
+  `nvidia-driver-libs-580.196.07-1.fc42.x86_64` (exit 0). Weakening the accept
+  line to a prefix match made the run exit 1 with "the ownership predicate
+  accepts the foreign owner 'sm750hdmifb-mesa-tools'". The repaired check can
+  fail.
+- GAP-6 (evidence guard). `tests/check-mesa-rpm.sh:177-227` exit trap. In a
+  scratch git repo, truncating the tracked transcript made the run exit 1 with
+  "GUARD: this run modified docs/evidence/mesa-gallium/19-package-gbm.txt ...
+  the check must not rewrite evidence"; an append-only capture preserved the
+  digest prefix (exit 0); corrupting the prefix exited 1 with "GUARD: capture
+  rewrote the first 30 bytes". The plain run above is the positive case: the
+  EVIDENCE-GAPS.md guard held with no capture mode.
+- The wrong F4 sentence at docs/LOGBOOK.md:9105-9108 (rpm prints the package
+  name "without a version") is historically inaccurate: rpm 6.0.2
+  `rpm -qa --filesbypkg` prints the bare package NAME, while `rpm -qf` prints
+  the NEVRA. The entry is left unedited; this note is the correction.
+
+### 11.3 Criterion-12 disposition (rpmdb header #12023)
+
+`docs/evidence/packaging/rpmdb-skip-12023.txt` (23 lines, read-only sqlite
+query) records that header #12023 belongs to
+`intel-oneapi-common-licensing-2022.2.1` and that a files query returns zero
+rows for `/usr/lib64/gbm`, `/usr/share/glvnd/egl_vendor.d` and the four
+payload basenames. The package owns none of the payload paths through that
+header, so the ownership arm needs no rerun.
+
+### 11.4 Criterion-4 committed file set
+
+`git ls-files` confirms the four revision-10 ownership files are committed:
+`docs/evidence/mesa-gallium/15-no-env-selector.txt`,
+`docs/evidence/mesa-gallium/17-gbm-backend-spike.txt`,
+`mesa/patches/0002-no-env-selector.patch`,
+`mesa/patches/0003-sm750-gbm-backend.patch`.
+
+### 11.5 Criterion-7 control arm (single-process two-image + read-back)
+
+`docs/evidence/mesa-gallium/15-no-env-selector.txt:204-218` holds the
+two-image arm: VM_RSS_BEFORE_KB 21184, VM_RSS_AFTER_KB 131596,
+VM_RSS_DELTA_KB 110412, `READBACK PASS` over 6 samples. The earlier text at
+:100 cites only :255-264; this section records the stronger arm.
+
+### 11.6 AC verdicts (second pass)
+
+| AC | Verdict | Evidence |
+|----|---------|----------|
+| AC1 | PASS | `docs/evidence/mesa-gallium/10-dkms-matrix.txt:5-73`; make check exit 0 at 80f0f3d (`/mega/tmp/sm750/t6-review/make-check.log`) |
+| AC2 | PASS | `docs/evidence/mesa-gallium/19-package-gbm.txt:47-58`; `packaging/sm750hdmifb-mesa.spec:50-53`; `docs/evidence/mesa-gallium/07-licence.txt:14`; `docs/PROVENANCE.md` |
+| AC3 | PASS | `docs/evidence/mesa-gallium/21-t8-pointer-step.txt:44-72`; `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt:231`; `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt:75-121` |
+| AC4 | FAIL | `docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt:257-300` (578 lines, 461 > 64 rows, dma_bytes 0); threshold `docs/LOGBOOK.md:6721` |
+| AC5 | GAP | this file, sections 1 and 11; review performed, cannot certify while AC4 fails |
+
+AC4 is not renegotiated. The Shake Cursor cause (KWin 6.7.6, owner m01129 and
+m01185) explains the number and does not lower the threshold; a PASS without a
+new owner measurement is not accepted, and disabling the effect is not this
+review's decision. The task and wave that must redo it are T8, wave 6.
+
+### 11.7 AC5 decision and remaining gaps
+
+AC5 is the review of the whole tree and its evidence. The review is now
+complete and its evidence is verified (sections 11.1 to 11.6), but the tree
+still fails its central criterion AC4 and one tool limitation remains.
+Consistent with section 8, AC5 cannot exceed GAP while AC4 is FAIL.
+
+- GAP-1 CLOSED, `docs/evidence/mesa-gallium/18-rollback.txt` (root run 2,
+  26/26 PASS; section 10).
+- GAP-2 CLOSED, `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt`
+  (uid 1000; the `/proc/2092/environ` read is a recorded limitation, not a
+  pass; section 10).
+- GAP-3 CLOSED, `docs/evidence/mesa-gallium/36-release5-cursor-write.txt`
+  (125 s window; section 10).
+- GAP-4 OPEN, accepted tool limitation: `tools/staging-results.py:23` blind
+  under 30 complete DMA frames; `tools/sm750-mouse.c` needs root/ACL for
+  `/dev/uinput` and libinput ignores it. Owner action: none beyond the AC4
+  verdict resting on the owner's 31 capture; if the tool gap is to be removed,
+  T8 with gem-devops must supply a measurement the tool can consume.
+- GAP-5 CLOSED by f4e940f; proven in section 11.2. Owner action: none.
+- GAP-6 CLOSED by f4e940f; proven in section 11.2. Owner action: none.
+- GAP-7 OPEN as a plan wording defect: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml:100`
+  and `:132` (and `:484`, T6 criterion :580) still say "six places", while the
+  revision-13 correction at `:210` and T6 criterion `:588` say it is not six
+  places. Owner action: gem-planner corrects the surviving "six places"
+  wording so the plan no longer contradicts its own correction.
