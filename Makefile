@@ -2,7 +2,7 @@
 KDIR ?= /lib/modules/$(shell uname -r)/build
 CC ?= /usr/bin/gcc
 
-.PHONY: all clean check check-deps check-package check-pkg check-all-kernels mesa-gallium module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops check-mesa-rpm tools install-tools
+.PHONY: all clean check check-deps check-package check-pkg check-all-kernels mesa-gallium module-info package static vbios-re vbios-trace crc-check console-check check-kunit check-oops check-mesa-rpm tools install-tools test-ac4-measure
 
 all:
 	$(MAKE) -C $(KDIR) M=$(CURDIR)/src modules
@@ -74,6 +74,16 @@ mesa-gallium:
 # (docs/evidence/EVIDENCE-GAPS.md, GAP-5/GAP-6).
 check-mesa-rpm:
 	./tests/check-mesa-rpm.sh
+
+# Opt-in, rootless, hardware-free self-test for the AC4 capture harness
+# tools/ac4-measure.sh: six synthetic kernel logs through its FAKE_DMESG hook,
+# with a stub in place of the allowlisted sm750-param. Three of the six weaken
+# one stage of the harness (window filter, timestamp dedupe, self-check) and
+# must fail with the case named, so a check that cannot fail shows up here.
+# Kept out of `check` because that recipe's command count is asserted by
+# tests/check-drm-module.sh.
+test-ac4-measure:
+	tools/ac4-measure-selftest.sh
 
 # Opt-in static analysis (sparse, smatch, cppcheck, coccinelle, pahole). Kept
 # out of `check` on purpose: the recipe command count of `check` is asserted by
