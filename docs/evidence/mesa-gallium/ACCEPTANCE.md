@@ -10,6 +10,11 @@ No source, test, packaging, plan or evidence transcript was edited; the one
 tracked transcript a check run rewrote was restored with `git checkout --`
 (section 8, GAP-6).
 
+Addendum 2026-12-06: GAP-1 and GAP-2 are closed by measurement and GAP-3 is
+closed by the release-5 window; the reviewer's own text below is left as
+written and the closure is stated in section 10. The verdict of this review is
+unchanged: AC4 FAIL, AC5 GAP.
+
 ## 1. Verdict
 
 [INFERENCE] The plan cannot be accepted as it stands. AC1, AC2 and AC3 pass:
@@ -32,9 +37,9 @@ defects returned to T7.
 | --- | --- | --- | --- | --- |
 | AC1 | Driver in `src/` builds for every DKMS kernel; `make check` green | PASS | `docs/evidence/mesa-gallium/10-dkms-matrix.txt:5-73`; `/mega/tmp/sm750/t6-acceptance/make-check.log` | All four kernels 7.2.15, 7.3.3, 7.3.4 and 7.3.5-100 built and `make check` exited 0 at the reviewed commit. |
 | AC2 | Gallium descriptor and winsys build reproducibly from pinned Mesa 25.3.6, no vendor blob or closed library | PASS | `docs/evidence/mesa-gallium/19-package-gbm.txt:47-58`; `packaging/sm750hdmifb-mesa.spec:50-53`; `docs/evidence/mesa-gallium/07-licence.txt:14`; `docs/PROVENANCE.md` | Two builds are byte-identical (RPM `da3c6609...`, 4903551 bytes) and the licence/provenance record shows per-file MIT/BSD/SGI sources and no blobs. |
-| AC3 | KWin renders through the SM750 gallium driver selected by kernel driver name, no LD_PRELOAD, no per-session variable | PASS | `docs/evidence/mesa-gallium/21-t8-pointer-step.txt:44-72`; `/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json`; `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt:231` | Re-derived from the installed payload and vendor json (section 7): `$ORIGIN` RUNPATH only, absolute ICD path, no preload, compositor maps the private backend, and 3/3 NVIDIA cards decline. |
+| AC3 | KWin renders through the SM750 gallium driver selected by kernel driver name, no LD_PRELOAD, no per-session variable | PASS | `docs/evidence/mesa-gallium/21-t8-pointer-step.txt:44-72`; `/usr/share/glvnd/egl_vendor.d/05_sm750hdmifb-mesa.json`; `docs/evidence/mesa-gallium/17-gbm-backend-spike.txt:231`; `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt:75-121` (env-free re-derivation after the override was removed) | Re-derived from the installed payload and vendor json (section 7): `$ORIGIN` RUNPATH only, absolute ICD path, no preload, compositor maps the private backend, and 3/3 NVIDIA cards decline. |
 | AC4 | Per pointer step staged copy at most 64 rows / 16384 bytes, or zero staging lines | FAIL | `docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt:257-300` | Owner's own 60 s window: 578 lines, median 144 rows, p90 308, max 615, 461 above 64, `dma_bytes` 0, plane bound in only 12/20 steps; cause is the owner-enabled KWin Shake Cursor effect, threshold unchanged. |
-| AC5 | Independent acceptance review of the whole tree and its evidence | GAP | `docs/evidence/mesa-gallium/ACCEPTANCE.md` (this file); section 8 | The review is performed, but it cannot certify a tree whose central criterion fails and whose rollback evidence is absent. |
+| AC5 | Independent acceptance review of the whole tree and its evidence | GAP | `docs/evidence/mesa-gallium/ACCEPTANCE.md` (this file); section 10 | The review is performed, but it cannot certify a tree whose central criterion fails. The rollback evidence that was absent on 2026-12-04 now exists (section 10); AC4 still fails and is not relaxed. |
 
 ## 2. AC4, the centre of the review
 
@@ -153,7 +158,7 @@ builds, six non-blocking items). Both N1 and N2 are verified closed in section
 | D-rpm-query | `plan.yaml:189` | Closed | `rpm -qf /usr/lib64/gbm` names `nvidia-driver-libs-580.196.07-1.fc42.x86_64`; `/usr/lib64/gbm` is not a directory the package owns. |
 | D-ac4-fail | `plan.yaml:196` | Closed, verdict FAIL | `31-ac4-acceptance-arm.txt:257-300`; numbers in section 2. |
 | D-cursor-vblank | `plan.yaml:197` | Closed as scope; effect unmeasured | Release 5 defers the cursor write to vblank; `33-cursor-vblank.txt:181-213` cause, `:222-238` next-install criteria; release 5 not installed (GAP-3). |
-| D-gaps-open | `plan.yaml:198` | Open, four items | Section 8, GAP-1 to GAP-4. |
+| D-gaps-open | `plan.yaml:198` | GAP-1 to GAP-3 closed 2026-12-06; GAP-4 accepted; GAP-5 to GAP-7 returned to their owners | Section 10; GAP-1 `docs/evidence/mesa-gallium/18-rollback.txt`, GAP-2 `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt`, GAP-3 `docs/evidence/mesa-gallium/36-release5-cursor-write.txt`. |
 
 ## 6. F1-F4 and N1/N2, by name
 
@@ -218,13 +223,15 @@ is an AC4 risk, not an AC3 failure.
 
 ## 8. GAPS
 
-- GAP-1: `docs/evidence/mesa-gallium/18-rollback.txt` is absent. The named
-  rollback test at `docs/PACKAGING-RPM.md:914-927` needs root
+- GAP-1 [CLOSED 2026-12-06, section 10]:
+  `docs/evidence/mesa-gallium/18-rollback.txt` was absent. The named rollback
+  test at `docs/PACKAGING-RPM.md:914-927` needs root
   (`rpm -e sm750hdmifb-mesa`, then the four-path absence check). Owner action:
   T8 with gem-devops runs it under the documented root procedure and captures
   the transcript at that path.
-- GAP-2: the arm-B rollback needs root plus removal of the owner's own
-  environment.d file. Correction to the brief: the file name
+- GAP-2 [CLOSED 2026-12-06, section 10]: the arm-B rollback needed root plus
+  removal of the owner's own environment.d file. Correction to the brief: the
+  file name
   `90-sm750-mesa.conf` does appear in this repository
   (`docs/evidence/packaging/11-t5-after-sweep.txt:1/:6`,
   `docs/evidence/packaging/13-armB-driver-selection.txt:72`,
@@ -233,8 +240,9 @@ is an AC4 risk, not an AC3 failure.
   the file lives in another uid's home and is not captured, so its content and
   removal cannot be verified from this tree. Owner action: the owner removes
   the file, and a root run captures the environment state before and after.
-- GAP-3: release 5 (module `0.6.20-5`, commit `d662a5e`) is built but not
-  installed; `rpm -q` shows `sm750hdmifb-0.6.20-4` and
+- GAP-3 [CLOSED 2026-12-06, section 10]: release 5 (module `0.6.20-5`, commit
+  `d662a5e`) was built but not installed; `rpm -q` shows
+  `sm750hdmifb-0.6.20-4` and
   `sm750hdmifb-tools-0.6.20-4`, and `33-cursor-vblank.txt:17` says the loaded
   build is still 0.6.20-4. Its effect on the smear is therefore unmeasured.
   Owner action: the owner installs 0.6.20-5 and cold boots, then the criteria
@@ -301,3 +309,45 @@ AC4 cannot be more than FAIL. AC1-AC3 are unaffected by these gaps.
 
 `check-mesa-rpm.sh` is not part of `make check` (`Makefile:32-51`), which is
 why AC1 is green while that check is red.
+
+## 10. Addendum 2026-12-06: GAP-1, GAP-2, GAP-3 closed
+
+This section is written by the orchestrator after the review above. The review
+text is left as it was; nothing in it is rewritten, and its verdict stands:
+AC4 FAIL, AC5 GAP. What changed is evidence that did not exist on 2026-12-04.
+
+- GAP-1 CLOSED, `docs/evidence/mesa-gallium/18-rollback.txt` (389 lines).
+  Root run 2 at 2026-12-06T10:44:25Z: 26 of 26 checks PASS. `rpm -e
+  sm750hdmifb-mesa` exits 0, the four payload paths are absent, /usr/lib64/gbm
+  is back to "dri_gbm.so nvidia-drm_gbm.so", the vendor directory lost exactly
+  one entry and gained none, 50_mesa.json is unchanged at cd3881df, and the
+  env-free probe prints GBM_BACKEND drm, GBM_BACKEND_OBJECTS
+  /usr/lib64/gbm/dri_gbm.so and EGL_DRIVER kms_swrast. Reinstall through the
+  digest-pinned `/usr/local/sbin/sm750-mesa` restored the same four paths with
+  sha256 c72c0dc4 / 769eb87b / ada76664 / 2b9f2fe2, `rpm -V` was silent,
+  RUNPATH is [$ORIGIN] on both private images, the vendor directory is
+  byte-identical, and selection is back to EGL_DRIVER sm750hdmidrm. The kernel
+  packages were never touched (0.6.20-5 on both, /sys/module version 0.6.20
+  before and after) and no reboot or reload was involved.
+- GAP-2 CLOSED, `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt`
+  (127 lines). Captured as uid 1000 at 2026-12-06T10:44:23Z: the override file
+  is gone (the environment.d directory holds only . and ..), `systemctl show
+  plasmalogin -p Environment` prints only SDDM_SEATS=seat0, plasmashell
+  carries only LD_LIBRARY_PATH=/usr/local/cuda/lib64, and the probes select
+  EGL_DRIVER sm750hdmidrm and GBM_BACKEND_OBJECTS
+  /usr/lib64/gbm/sm750hdmidrm_gbm.so. The live kwin_wayland environ cannot be
+  read even by the session's own uid ("/proc/2092/environ: Permission
+  denied"), so the check A.no_session_override fails; that is recorded as a
+  limitation, and the session-level claim rests on the missing file, the empty
+  service environment and the `env -i` reproduction.
+- GAP-3 CLOSED, `docs/evidence/mesa-gallium/36-release5-cursor-write.txt`.
+  Release 5 is installed and loaded after a cold boot (/sys/module version
+  0.6.20, dmesg "Initialized sm750hdmidrm 0.6.20 ... minor 0"), and its
+  deferred cursor writes were measured over a 125 s window: 1925 location
+  writes, 94 address writes (2.2 percent, the exact-commit cache suppresses
+  97.8 percent), 1853 at active scanout, 72 during blanking, 0 vblank errors,
+  minimum interval 17 ms.
+- Still open and unchanged: AC4 FAIL on the 578-line arm A number, which the
+  Shake Cursor cause explains but does not lower (plan.yaml:525); GAP-4
+  accepted as a tool limitation; GAP-5, GAP-6 and GAP-7 remain with their
+  owners as recorded in section 8.

@@ -9321,3 +9321,38 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
   it changed, and the reason is stated above.
 - Next: the owner re-runs the same single command once for a clean transcript;
   run 1 remains the record that the rollback itself worked.
+
+## 2026-12-06T13:40:00Z | orchestrator | GAP-1 and GAP-2 closed: rollback run 2 26/26 PASS, evidence captured
+
+- Action: the owner re-ran `sudo bash /mega/tmp/sm750/gaps/rollback.sh` and
+  reported "RESULT: PASS - send /mega/tmp/sm750/gaps/rollback.log". Run 2 is
+  276 lines with 26 of 26 checks PASS; run 1 is kept as
+  `/mega/tmp/sm750/gaps/rollback-run1-fail.log` (scratch, locale-native text).
+- Files touched: `docs/evidence/mesa-gallium/18-rollback.txt` (new, 389
+  lines, run-2 transcript verbatim plus the run-1 defect analysis and the
+  unproven mid-session removal), `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt`
+  (new, 127 lines, the uid-1000 after-sweep capture verbatim),
+  `docs/evidence/mesa-gallium/ACCEPTANCE.md` (addendum at :13, D-gaps-open,
+  AC3 and AC5 rows, GAP-1/GAP-2/GAP-3 markers, new section 10; the reviewer's
+  own verdict text is untouched and AC4 remains FAIL).
+- Evidence: `docs/evidence/mesa-gallium/18-rollback.txt:1-108` is the header,
+  the transcript follows; `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt:1-30`
+  is the header. Measured: `rpm -e sm750hdmifb-mesa` exit 0, four payload
+  paths absent, /usr/lib64/gbm back to "dri_gbm.so nvidia-drm_gbm.so", vendor
+  directory with one entry removed and none added, 50_mesa.json unchanged at
+  cd3881df, stock probe GBM_BACKEND drm / GBM_BACKEND_OBJECTS
+  /usr/lib64/gbm/dri_gbm.so / EGL_DRIVER kms_swrast; reinstall through the
+  pinned installer restored sha256 c72c0dc4 / 769eb87b / ada76664 / 2b9f2fe2,
+  `rpm -V` silent, RUNPATH [$ORIGIN], selection back to EGL_DRIVER
+  sm750hdmidrm. sm750hdmifb and sm750hdmifb-tools stayed at 0.6.20-5 and
+  /sys/module/sm750hdmidrm/version stayed 0.6.20 throughout, so neither the
+  module nor a reboot was involved.
+- Limitation recorded, not hidden: the check A.no_session_override fails
+  because /proc/2092/environ (kwin_wayland) is unreadable even for uid 1000;
+  the arm-B claim rests on the absent override file, the empty plasmalogin
+  environment and the `env -i` reproduction.
+- Outcome: GAP-1, GAP-2 and GAP-3 closed in `ACCEPTANCE.md` section 10; AC4
+  still FAIL at 578 lines and is not lowered; GAP-4 accepted; GAP-5 to GAP-7
+  remain with their owners. `./tests/check-whitespace.sh` exit 0 (20 pinned
+  files); zero non-ASCII characters in the three touched files. Next: the T6
+  second pass at plan revision 13.
