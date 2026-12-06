@@ -9273,3 +9273,51 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
 - Open: GAP-1 rollback transcript docs/evidence/mesa-gallium/18-rollback.txt, GAP-2 arm-B rollback
   capture, T6 second pass at plan revision 13, and whether
   ~/.config/environment.d/90-sm750-mesa.conf still exists.
+
+## 2026-12-06T12:56:00Z | orchestrator | GAP-1/GAP-2 rollback run 1: rollback worked, four harness checks were wrong
+
+- Actor: orchestrator. Action: the owner ran the single-command harness
+  `sudo bash /mega/tmp/sm750/gaps/rollback.sh` (one line, per his m01388 request
+  to stop receiving paste-ready blocks) and pasted the summary.
+- Result, run 1 (/mega/tmp/sm750/gaps/rollback-run1-fail.log, 276 lines, kept as
+  the first capture; RESULT-run1-fail.txt): 22 PASS, 4 FAIL, and the script then
+  reinstalled the artifact and re-verified, so the host ended in the pinned
+  state. PASS covered A.after_sweep, B.mesa_rpm_sha, B.helper_sha, B.fifty_sha,
+  B.installed_selects, the four B.gone payload checks, B.gbm_dir,
+  B.dri_unchanged, B.fifty_unchanged, B.stock_selects (stock probe reported
+  GBM_BACKEND drm and GBM_BACKEND_OBJECTS /usr/lib64/gbm/dri_gbm.so),
+  B.reinstalled, the four B.restored checks, B.rpm_verify,
+  B.vendor_restored and B.restored_selects.
+- FAIL B.removed, B.vendor_one_line_removed, B.vendor_nothing_added,
+  B.runpath_origin. All four are harness defects, not rollback defects:
+- (1) B.removed compared against the English string "package sm750hdmifb-mesa is
+  not installed" while the host rpm is localized: `rpm -q sm750hdmifb-mesa-nope`
+  prints a localized "package sm750hdmifb-mesa-nope is not installed" message (observed in Russian) on stdout with rc=1, and
+  rollback.sh never set LC_ALL or LANG.
+- (2) The vendor checks diffed `ls -l` snapshots, whose "total N" line
+  (the localized "total N" header, rendered in Russian on this host) changes when a file leaves the directory,
+  so diff produced two removed lines and one added line instead of 1 and 0.
+- (3) B.runpath_origin grepped "Library runpath: [$ORIGIN]" inside a
+  double-quoted command, so the shell expanded $ORIGIN to empty before grep ran;
+  the run's own `readelf -d ... | grep -F "Library runpath"` also exited 1
+  because readelf is localized in Russian as well.
+- Fix applied to /mega/tmp/sm750/gaps/rollback.sh: `export LC_ALL=C LANG=C`
+  after `set -u`; B.removed now tests the rpm exit code
+  (`test "$(rpm -q sm750hdmifb-mesa >/dev/null 2>&1; echo $?)" = 1`); the
+  dri and vendor snapshots use `ls -1`; B.runpath_origin asserts
+  `grep -cF 'Library runpath: [$ORIGIN]'` equals 1 for both private images; the
+  script now rotates rollback.log and RESULT.txt to .prev instead of
+  overwriting them.
+- Verification of the fix without another root run: with LC_ALL=C, readelf
+  prints "Library runpath: [$ORIGIN]" for /usr/lib64/gbm/libgallium-sm750hdmifb-25.3.6.so
+  and /usr/lib64/gbm/libEGL_sm750hdmifb.so.0 and grep -cF returns 1 for each;
+  rpm -q of an absent package returns 1; re-running the two vendor assertions
+  against run 1's own /var/tmp/test-mesa-rollback.vendor.{before,after} name
+  lists gives 1 removed and 0 added; DRYRUN=1 now reports 50 SKIP lines and no
+  FAIL.
+- No check was weakened: each of the four assertions still requires the same
+  outcome (package absent, exactly one vendor file removed, nothing added,
+  RUNPATH exactly [$ORIGIN] on both images); only the expression that evaluates
+  it changed, and the reason is stated above.
+- Next: the owner re-runs the same single command once for a clean transcript;
+  run 1 remains the record that the rollback itself worked.
