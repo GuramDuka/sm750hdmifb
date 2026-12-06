@@ -9582,3 +9582,39 @@ installed 7.3.5-100 module, `make check` 18 commands.
 
 Next. T6's AC5 re-score against
 `docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt`.
+
+## 2026-12-06T21:58:00Z - coder (agent) - correction: the T9 self-test failed the scratch-policy gate
+
+Correction to the entry above (2026-12-06T21:50:00Z, commit a3b5e00): that
+entry says `make check` passed, but the committed self-test was refused by
+`tests/check-scratch-policy.sh` in `make check`, which exited 2 with
+"scratch policy: tools/ac4-measure-selftest.sh calls mktemp but is not in the
+census". The run I cited as passing was `make check >> log` without an exit
+line recorded, so the failure reached the log but not my report. A re-run with
+the exit code captured shows the 18-command `check` recipe stopping in the
+scratch-policy step.
+
+Cause: `tools/ac4-measure-selftest.sh` created its scratch with a bare
+`mktemp -d` under `/mega/tmp/sm750` when that directory existed and under
+`$TMPDIR` (unset on this host, so `/tmp`) otherwise, and it was absent from the
+gate's script census. Fix in commit 52c70e8: the self-test exports the
+repository resolver `export TMPDIR=${TMPDIR:-/mega/tmp/sm750/tmp}` before its
+first `mktemp`, uses `mktemp -d "${TMPDIR}/ac4-selftest/run.XXXXXX"`, and is
+added to the census list in `tests/check-scratch-policy.sh`. The header's env
+line was reworded so it no longer mentions mktemp, which the gate counts even
+in prose. Files touched: `tools/ac4-measure-selftest.sh` (new sha256
+b9c92d3228c6ed7c8953f8b572679391a9a571042b87d9d035b4a34635f768b4; the 775ea8a7
+value in the previous entry is superseded, the file is still 431 lines) and
+`tests/check-scratch-policy.sh` (census entry only). No harness logic changed;
+`tools/ac4-measure.sh` is unchanged at sha256
+f16e4e07f4d7e77e58a45cd005a4886ea51ca11326d4399d8247e322ed115295.
+
+Evidence: `make check` exit 0 with `make check exit=0` appended to the log by
+the wrapper, the scratch-policy gate passing "(38 scripts, resolver before
+first mktemp, census pinned)", `make test-ac4-measure` "SELFTEST: PASS 6
+cases, window 999.000000..1037.000000", `./tests/check-whitespace.sh` rc 0,
+`./tests/check-drm-module.sh` rc 0 on the installed 7.3.5-100 module, and the
+`check:` recipe still counting 18 commands.
+
+Lesson: a gate run whose exit code is not captured is not a pass; the wrapper
+`make check > log; echo exit=$?` is the form to use.
