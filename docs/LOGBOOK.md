@@ -9228,3 +9228,48 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
   refusal line from the owner's run.
 - Lesson: a build arm that runs under a foreign uid produces artifacts the helper refuses;
   artifacts meant for installation must be owned by root or by the invoking user.
+
+### 2026-12-06T07:25:00Z | orchestrator | release 5 installed and loaded; GAP-3 cursor write window captured
+
+- Actor: parent orchestration session. Owner duka ran the privileged commands and moved the
+  pointer; the agent only read kernel state and wrote evidence. No VT, seat, compositor or input
+  injection action.
+- Install followed the entry above: `sudo chown root:root` on both RPMs left the digests
+  unchanged (111ade6e... noarch 171965 B, a933cc74... tools 36057 B), so
+  `sudo -n /usr/local/sbin/sm750-pkg install` proceeded and dnf installed
+  sm750hdmifb-0.6.20-5.fc43.noarch and sm750hdmifb-tools-0.6.20-5.fc43.x86_64 from @commandline
+  ("Warning: skipped OpenPGP checks for 2 packages", expected for a local file with gpgcheck on).
+  The `%posttrans` scriptlet built and signed the module with /var/lib/dkms/mok.key for
+  7.2.15-100, 7.3.3-100, 7.3.4-100 and 7.3.5-100; 6.18.13-200 was skipped as its headers are
+  absent, which is outside the DKMS matrix.
+- Owner transcript: /mega/tmp/sm750/install-5.txt. Post-install state:
+  `rpm -q sm750hdmifb sm750hdmifb-tools` reports both at 0.6.20-5.fc43, `dkms status` lists
+  sm750hdmifb/0.6.20 on all four kernels annotated "(Original modules exist)", and
+  `dkms remove --all` remains unexercised.
+- Correction of the previous entry: the srcversion comparison there was wrong as a discriminator.
+  The installed image /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz reports version
+  0.6.20 and srcversion D583E51A151BDB2A5D9ED58, not the sandbox value
+  0C020A1237EAB20FEBD403D. srcversion hashes the build environment, so it is not portable between
+  a /mega/tmp sandbox build and an on-host DKMS build; the previous entry's expectation of
+  0C020A1237EAB20FEBD403D on the host is superseded. The portable discriminators are the version
+  string 0.6.20 and the release-5 log format.
+- After a full power-off cold boot the host runs 0.6.20: /sys/module/sm750hdmidrm/version is
+  0.6.20 and dmesg holds "[drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on minor 0" at
+  3.030554 s. The single "cursor write:" format string in the image carries the
+  active/blank/errors fields added at d662a5e, so the vblank deferral is what is loaded.
+- GAP-3 measured. The owner moved the pointer by hand for about 20 s with no clicks; the agent
+  captured dmesg | grep 'cursor write' (1926 lines, /mega/tmp/sm750/gap3/cursor-write-raw.txt,
+  scratch) at uptime 2079.44 s to 2204.07 s. Over the window location_writes rose 11274 -> 13199
+  (+1925), address_writes 3397 -> 3491 (+94), active 10865 -> 12718 (+1853), blank 409 -> 481
+  (+72), errors stayed 0. Inter-write gaps: 1403 of 1925 at 17 ms, 383 at 33 ms, the rest 50 ms or
+  more, none below 16.5 ms, so commits are coalesced to at most one per frame. Only 43 of 1926
+  lines carry address_written=1, so the f3c9366 exact-commit cache suppressed 97.8 percent of the
+  address writes during motion.
+- Owner statement (translated): no wobble and no artifact pixels while the pointer moves, against
+  release 3 where both were present. Recorded as an owner report, not an agent measurement.
+- Evidence: docs/evidence/mesa-gallium/36-release5-cursor-write.txt. AC4 is untouched: staging_timing
+  was N for the whole window and dmesg holds no "staging line" record, so AC4 stays FAIL as
+  measured at docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt and is not renegotiated here.
+- Open: GAP-1 rollback transcript docs/evidence/mesa-gallium/18-rollback.txt, GAP-2 arm-B rollback
+  capture, T6 second pass at plan revision 13, and whether
+  ~/.config/environment.d/90-sm750-mesa.conf still exists.

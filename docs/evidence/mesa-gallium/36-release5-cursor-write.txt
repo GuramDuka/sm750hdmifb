@@ -1,0 +1,135 @@
+36. Release-5 cursor write measurement: owner motion window (closes plan GAP-3)
+
+Date: 2026-12-06, capture 07:19Z to 07:22Z (kernel uptime 2079.44 s to 2204.07 s).
+Actor: parent orchestration session; owner duka performed all pointer motion by hand.
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64, module sm750hdmidrm 0.6.20,
+srcversion D583E51A151BDB2A5D9ED58, repo HEAD 74830e7, tree clean.
+No input injection, no register writes, no VT, seat or compositor action. The owner
+used his own session; the agent only read the kernel log.
+
+1. Package and boot state this window rests on
+
+  rpm -q sm750hdmifb sm750hdmifb-tools
+    sm750hdmifb-0.6.20-5.fc43.noarch
+    sm750hdmifb-tools-0.6.20-5.fc43.x86_64
+  cat /sys/module/sm750hdmidrm/version            -> 0.6.20
+  modinfo -F version /lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+                                                  -> 0.6.20
+  modinfo -F srcversion ...                        -> D583E51A151BDB2A5D9ED58
+  dmesg | grep Initialized
+    [    3.030554] [drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on minor 0
+  dkms status: sm750hdmifb/0.6.20 installed on 7.2.15-100, 7.3.3-100, 7.3.4-100
+  and 7.3.5-100, each annotated "(Original modules exist)".
+
+  The srcversion recorded here is the on-host DKMS build. The value
+  0C020A1237EAB20FEBD403D reported from the /mega/tmp/sm750 sandbox build is a
+  different binary of the same source: srcversion hashes the build environment, so
+  it is not a portable identifier. The portable identifiers are the version string
+  0.6.20 and the release-5 log format (see 2).
+
+2. Instrumentation
+
+  src/sm750_drm.c:3380 emits, inside the vblank work and after the writes:
+    pr_info("cursor write: location=%#x address_written=%u location_writes=%llu
+            address_writes=%llu active=%llu blank=%llu errors=%llu\n", ...)
+  The line is not gated by cursor_debug (src/sm750_drm.c:308, :366), so no module
+  parameter was set for this window; the debug-only loggers are
+  sm750_cursor_debug_check (src/sm750_drm.c:3625) and sm750_cursor_debug_update
+  (src/sm750_drm.c:3694), both of which return early unless cursor_debug=1.
+
+  Counter semantics as implemented at src/sm750_drm.c:3357-3381:
+    line = peek32(SM750_DRM_CURRENT_LINE) & SM750_DRM_CURRENT_LINE_MASK
+    if (vdisplay && line < vdisplay) cursor_writes_active++ else cursor_writes_blank++
+    cursor_location_writes++ on each PANEL_HWC_LOCATION write
+    cursor_address_writes++ on each PANEL_HWC_ADDRESS write
+    cursor_vblank_errors counts drm_crtc_vblank_get/put failures for the deferral
+
+  Reading route: dmesg, not journalctl -k. The agent uid 1005 (coder) is in groups
+  kvm and video but not adm, systemd-journal or wheel, so journalctl -k prints
+  "not seeing messages from other users and the system" and the agent falls back
+  to dmesg, which is readable here.
+
+3. Window
+
+  The owner moved the pointer by hand across the desktop for about 20 seconds with
+  no clicks. Raw copies:
+    /mega/tmp/sm750/gap3/cursor-write-raw.txt   (1926 lines, scratch, not committed)
+  First and last lines verbatim:
+    [ 2079.441031] cursor write: location=0x40c00fa address_written=1 location_writes=11274 address_writes=3397 active=10865 blank=409 errors=0
+    [ 2204.074152] cursor write: location=0x30303af address_written=0 location_writes=13199 address_writes=3491 active=12718 blank=481 errors=0
+
+  Counter deltas over the window:
+    location_writes 11274 -> 13199   (+1925, exactly one per captured line)
+    address_writes   3397 ->  3491   (+94)
+    active          10865 -> 12718   (+1853)
+    blank             409 ->   481   (+72)
+    errors              0 ->     0   (none)
+
+  Cumulative at window end: 13199 location writes, 3491 address writes,
+  12718 active, 481 blank, 0 errors since boot.
+
+4. Inter-write interval histogram (1925 gaps, milliseconds)
+
+    17  1403   72.9 percent, one frame apart (frame 16.667 ms at 60 Hz)
+    33   383   19.9 percent, two frames apart
+    50    24
+    67    14
+    83     7
+   100     8
+   117     4
+   133     7
+   150     6
+   167     5
+   183     5
+   >=200 59    of which 20 gaps exceed 1000 ms (pointer at rest)
+
+  Minimum gap 17 ms; no gap below 16.5 ms anywhere in the window. The writes are
+  therefore coalesced to at most one per frame: the queue of pending cursor state
+  is collapsed between vblanks instead of being pushed once per input event.
+  Values are rounded to whole milliseconds by the dmesg timestamp format.
+
+5. Address writes and the per-commit cache
+
+  The owner-visible artifact source was the PANEL_HWC_ADDRESS write, which attaches
+  a new cursor image address. In this window 43 of 1926 lines carry
+  address_written=1 (2.2 percent), so the exact-commit cache introduced in f3c9366
+  suppressed 97.8 percent of them while the pointer moved. The cumulative ratio is
+  3491/13199 = 26.4 percent and includes bring-up and image changes, so the window
+  figure is the one that describes motion.
+
+  Blank share 481/13199 = 3.6 percent, active 96.4 percent. This is the counter as
+  defined, not a correctness verdict: a write at line < vdisplay is recorded as
+  active scanout, and the deferral places the write just after vblank ends, near
+  line 0. The load-bearing facts are the one-per-frame cadence and errors=0.
+
+6. Owner statement (translated from the original, not measured by an agent)
+
+  Question: is there visible wobble or artifact pixels while the pointer moves,
+  compared with release 3 where both were present?
+  Answer: "2. visually everything is normal" - no wobble, no artifact pixels.
+
+7. What this window does and does not establish
+
+  [FACT] With 0.6.20 loaded, pointer motion produces at most one cursor commit per
+  frame (min gap 17 ms, none below 16.5 ms), no vblank deferral errors, and the
+  address write is suppressed on 97.8 percent of motion commits.
+
+  [FACT] The owner sees neither wobble nor artifact pixels under motion.
+
+  [INFERENCE] The wobble mechanism recorded against release 3 is gone because the
+  writes no longer land at input rate inside the scanned frame; this window
+  measures the cadence and the errors, not the intermediate reader's DMA position,
+  so the causal chain rests on src/sm750_drm.c:3357-3381 plus the owner statement.
+
+  Not established here: AC4. staging_timing was N for the whole window
+  (sudo -n /usr/local/sbin/sm750-param get staging_timing -> N) and dmesg holds no
+  "staging line" record, so no rows_copied or dma_bytes figure exists in this
+  window. AC4 remains FAIL as measured at docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt
+  and is not renegotiated by this measurement. Also out of scope: the rollback
+  transcript (GAP-1) and arm-B rollback capture (GAP-2).
+
+8. Reproduction
+
+  dmesg | grep 'cursor write' > /mega/tmp/sm750/gap3/cursor-write-raw.txt
+  awk '{t=$2; gsub(/\]/,"",t); if(prev!=""){h[int((t-prev)*1000+0.5)]++} prev=t} END{for(k in h) print k, h[k]}' \
+    /mega/tmp/sm750/gap3/cursor-write-raw.txt | sort -n
