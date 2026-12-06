@@ -9422,3 +9422,46 @@ not part of this repair. Evidence: 34-mesa-rpm-check-repair.txt.
 - Files touched: `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`,
   `docs/LOGBOOK.md` (this entry). Zero non-ASCII in the appended text. Not
   committed and not pushed; the orchestrator commits.
+
+## 2026-12-06T17:55:00Z - coder (agent) - AC4 capture 1 rejected as a measurement, capture loop repaired
+
+Action. The owner ran `sudo /mega/tmp/sm750/gaps/ac4-measure.sh` (capture 1,
+window 2026-12-06T16:51:17Z-16:52:22Z, module 0.6.20, kernel 7.3.5-100). The
+script printed `RESULT: PASS WINDOW-RESULT` and restored `staging_timing` to N,
+but the capture is not a measurement and is not attached to AC4.
+
+Evidence. `/mega/tmp/sm750/ac4-r2/capture.dmesg` (172104302 bytes, root:root)
+holds 1093850 lines: 261893 `staging-bench` occurrences from only 1137 distinct
+lines (single lines repeat up to 388 times), 5020 whole-line duplicates, and
+content from kernel time 33961.293473 s, which is 478 s before the first
+in-window line (36439.848010-36504.282949 s at 50 ms spacing). Audit and
+re-parse: `/mega/tmp/sm750/ac4-r2-audit/AUDIT.md`.
+
+Cause. `/mega/tmp/sm750/gaps/ac4-measure.sh:83-100` re-read the whole dmesg ring
+on every poll and appended lines newer than a timestamp high-water mark, but
+the awk END block at line 97 wrote `0.000000` when a poll found no new line and
+line 99 (`[ -s "$TMP_MAX" ] && last_ts=$(cat "$TMP_MAX")`) accepted it,
+resetting the cursor to 0 so the next poll re-appended the entire ring. No
+`klogctl` READ_CLEAR and no `dmesg --since` was used; the cursor was a
+timestamp, not an index.
+
+Content. Re-parsed on unique lines inside the window: 1137 samples, all
+`rows=16 frame_bytes=8294400 dma_bytes=0 batches=0 rows_total=0 rows_copied=0
+ok=1`, so 0 above the 64-row threshold and 0 dma bytes. This is a genuine
+kernel emission and is consistent with the release-5 cursor path, but it
+supports no AC4 verdict because the capture is defective.
+
+Repair. `/mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh` (276 lines, sha256
+046d5bd97d9873d87fff7c6e82a4f1f7294e68ae23b7ea7653db263fdaeb83a8): monotonic
+cursor that only advances on a seen timestamp, window bounds from
+`/proc/uptime` (CLOCK_BOOTTIME) read at both boundaries with a 1.0 s margin,
+one line per kernel timestamp with the dropped count printed, `SELFCHECK:
+PASS|WINDOW-SELFCHECK: FAIL` (exit 4) on out-of-window lines, raw/kept > 3 or
+unique-timestamp fraction < 0.9, `git_head` recorded, output dir left readable
+for a non-root follow-up. Six synthetic cases with a fake dmesg
+(`/mega/tmp/sm750/ac4-r2-audit/PROOF.txt`) match, including the arm where the
+self-check must fire.
+
+Next. Owner re-runs the fixed script with the pointer; only a clean window is
+attached to docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt and AC5 is
+re-scored after it. AC4 stays FAIL until then; the threshold is unchanged.
