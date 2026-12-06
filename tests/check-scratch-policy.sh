@@ -63,6 +63,7 @@ scripts=(
 	tools/sm750-crc-cycle.sh
 	tools/sm750-pmtest.sh
 	tools/sm750-soak.sh
+	tools/ac4-measure-selftest.sh
 )
 # packaging/write-xorg-config.sh also calls mktemp, but its template is
 # "${output}.XXXXXX" on purpose: the temporary file must sit on the same

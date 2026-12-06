@@ -30,8 +30,8 @@
 # Usage:   tools/ac4-measure-selftest.sh [-v]
 #            -v  keep the scratch tree and print every case transcript.
 # Needs:   bash, awk, sed, sort, cmp, python3 (the harness's parser).
-# Env:     TESTDIR=dir  scratch root (default: an mktemp dir under
-#                      /mega/tmp/sm750 when that exists, else $TMPDIR).
+# Env:     TESTDIR=dir  scratch root; default a fresh temporary directory
+#                      under TMPDIR, which defaults to /mega/tmp/sm750/tmp.
 # Provenance: ported 2026-12-06 from test/run-proof.sh in
 #   /mega/tmp/sm750/ac4-r2-audit, whose fake dmesg, stub parameter helper and
 #   expected figures are reused here.
@@ -51,9 +51,9 @@ WINDOW_HI=1037.000000
 
 scratch=${TESTDIR:-}
 if [ -z "$scratch" ]; then
-  base=/mega/tmp/sm750
-  if [ -d "$base" ]; then mkdir -p "$base/ac4-selftest"; else base=${TMPDIR:-/tmp}; fi
-  scratch=$(mktemp -d "$base/ac4-selftest/run.XXXXXX")
+  export TMPDIR=${TMPDIR:-/mega/tmp/sm750/tmp}
+  mkdir -p "${TMPDIR}/ac4-selftest"
+  scratch=$(mktemp -d "${TMPDIR}/ac4-selftest/run.XXXXXX")
 fi
 mkdir -p "$scratch"
 
