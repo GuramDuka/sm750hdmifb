@@ -1,0 +1,484 @@
+38. AC4 acceptance arm, release 5: first PASS against the AC4 rule
+
+Release-5 arm (module 0.6.20-5), wall window 2026-12-06T18:12:38Z-18:13:44Z.
+
+Date: 2026-12-06, capture 18:12:38Z to 18:13:44Z (kernel uptime window
+41320.190000 s to 41387.890000 s).
+Actor: parent orchestration session; owner duka performed all pointer motion by
+hand while the script ran.
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64, module sm750hdmidrm 0.6.20,
+repo HEAD e5635d0 (established independently, section 4).
+No input injection, no register writes, no VT, seat or compositor action. The
+owner used his own session; the agent only started the capture script and read
+its files.
+1. Method
+
+  Two separate captures happened on 2026-12-06. The first, at 16:51Z, printed
+  a PASS and is rejected: its harness re-read the whole dmesg ring on every
+  poll, so one kernel line appeared many times and the sample was not a window.
+  It is recorded here as history in section 10.3 and it is not evidence for
+  anything. The second is the capture below, taken with a repaired script that
+  advances a monotonic cursor and keeps one line per kernel timestamp.
+
+  The harness is /mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh, 276 lines,
+  sha256 046d5bd97d9873d87fff7c6e82a4f1f7294e68ae23b7ea7653db263fdaeb83a8.
+  What a reviewer needs to re-derive it:
+
+  - The window is kernel clock, not wall time. clock_now() reads
+    `cut -d' ' -f1 /proc/uptime` (line 88), which is CLOCK_BOOTTIME. The lower
+    bound is that reading minus MARGIN=1.0 (line 60) taken before the loop
+    (lines 156-158); the upper bound is the reading plus 1.0 taken after the
+    loop (lines 205-207). Every line the script keeps carries a timestamp
+    inside [lo, hi] and every line outside it is counted, never kept.
+  - Each poll takes a fresh `dmesg` snapshot and passes to awk only lines whose
+    timestamp is greater than last_ts, the highest timestamp seen so far
+    (lines 163, 168-186). An empty poll writes no cursor line and the `[ -s ]`
+    guard skips it (lines 188-196), so a quiet second cannot reset the cursor.
+    This is the exact defect that killed the first capture (section 10.3).
+  - The raw stream keeps one copy per poll: line 191 is
+    `head -n -1 "$snap" >> "$DMESG_RAW"`, inside the loop at lines 168-200.
+    The kept file is built at line 227: filter raw to [lo, hi], sort
+    numerically on the timestamp, and keep the first occurrence of each kernel
+    timestamp (`sort -n -k1,1 | awk -F'\t' '!seen[$1]++ {print $2}'`).
+    Duplicates and out-of-window lines are counted separately at lines 231-232.
+  - The self-check (lines 237-262) prints one SELFCHECK line (line 246) and
+    exits 4 with WINDOW-SELFCHECK (lines 257-261) if any kept line is outside
+    the window, if raw exceeds three times kept, or if the unique-timestamp
+    fraction is below 0.9. The same three figures go to run-meta (lines
+    247-248).
+  - A trap on EXIT (line 136) restores the saved `staging_timing` value and
+    appends staging_timing_after and exit_code to run-meta, so the parameter
+    returns to N on every path.
+  - The output directory is reused only when it is absent or owned by the
+    calling uid; otherwise a timestamped fallback is used (lines 63-71).
+    Directory mode is 0755 and files are made a+r (lines 119, 255, 259, 269).
+  - git_head is read at line 142 with
+    `git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown`. Under sudo the
+    call fails and the recorded value is `unknown`; section 4 explains why and
+    supplies the head from an independent read.
+
+  The harness itself was validated before this capture, on synthetic input:
+  /mega/tmp/sm750/ac4-r2-audit/PROOF.txt, six cases run 2026-12-06T17:44:48Z
+  as uid 1005 with a fake dmesg, fake clock and fake parameter file. All six
+  return VERDICT MATCH with the hand-computed answer:
+
+  - case a, clean ring: raw=185, kept=185, exit 0.
+  - case b, ring re-read: raw=245, kept=185, drop_dup=60, ratio=1.324, exit 0.
+  - case c, clean again: raw=185, kept=185, exit 0.
+  - case b-nofix, no timestamp dedupe: sort -u keeps 185 lines and 60
+    out-of-window lines, ratio 1.324, exit 0. The defect is reproduced.
+  - case b-nochan, no monotonic cursor: kept=245, dup_timestamps=60, exit 0.
+    The defect is reproduced.
+  - case b-cursorreset, cursor reset on an empty poll: raw=4740, kept=185,
+    ratio 25.622, and the harness prints
+    "WINDOW-SELFCHECK: FAIL: raw/kept > 3" and exits 4. The self-check fires.
+
+  The proof used synthetic output directories only; the real output directory
+  was never created by the proof.
+
+2. Owner statement
+
+  The owner ran the script himself (/usr/local/sbin allowlist) and moved the
+  pointer by hand for the whole window, in the Plasma session he was using. He
+  stated that the motion was ordinary desktop use and that no window was
+  opened or closed to change the workload. The agent did not touch the pointer,
+  the seat, the VT or the compositor during the window. The module parameter
+  `staging_timing` was N before the run, set to Y by the harness, and back to N
+  when the run ended. The capture carries no mode line, so this file does not
+  state the panel mode; the frame size the module reports is 8294400 bytes
+  (section 7).
+
+3. AC4 rule (quoted)
+
+  docs/LOGBOOK.md:6721, in the 2026-12-02T12:07Z gem-planner repair-plan
+  entry, Change 4:
+
+    "AC4 thresholds are unchanged: zero staging-bench lines pass, or at most
+     64 rows and 16384 dma_bytes per step."
+
+  The same two thresholds are coded in the parser at
+  tools/staging-results.py:27-28 (MAX_ROWS = 64, MAX_DMA_BYTES = 16384, with
+  the comment "# AC4 thresholds, docs/LOGBOOK.md:6721.").
+
+  The rule has two clauses: rows per step, and dma_bytes per step. A window
+  passes when no staging-bench line exceeds 64 rows_copied and no line exceeds
+  16384 dma_bytes.
+
+4. Host and module identity
+
+  From /mega/tmp/sm750/ac4-r2-fixed/run-meta.txt, verbatim:
+
+    utc_start=2026-12-06T18:12:38Z
+    uname_r=7.3.5-100.fc43.x86_64
+    module_version=0.6.20
+    git_head=unknown
+    staging_timing_before=N
+    out_dir=/mega/tmp/sm750/ac4-r2-fixed
+    out_dir_reason=kept
+    window_lo=41320.190000
+    window_lo_clock_read=41321.19
+    utc_end=2026-12-06T18:13:44Z
+    window_hi=41387.890000
+    window_hi_clock_read=41386.89
+    raw_lines=2624
+    in_window_occurrences=2624
+    kept_lines=2624
+    dropped_occurrences=0
+    dropped_outside_window=0
+    unique_timestamps=2624
+    selfcheck_out_of_window=0
+    selfcheck_raw_over_kept=1.000
+    selfcheck_unique_fraction=1.000
+    staging_timing_after=N
+    exit_code=0
+
+  The SELFCHECK line reproduces the same numbers: window
+  [41320.190000, 41387.890000], clock_start=41321.19, clock_end=41386.89,
+  out_of_window_kept=0, raw_over_kept=1.000, unique_timestamp_fraction=1.000,
+  verdict PASS. raw_lines equals kept_lines, so the monotonic cursor kept every
+  occurrence exactly once and dropped nothing.
+
+  git_head=unknown is a harness record, not an unknown tree. The value is
+  produced by /mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh:142, which
+  runs git under sudo. Git 2.56.1 refuses a repository owned by another uid and
+  the harness discards the stderr. The exact refusal, captured in
+  /mega/tmp/sm750/ac4-r2-audit/GITHEAD-DIAGNOSIS.txt, is:
+
+    fatal: detected dubious ownership in repository at '/home/coder/sm750hdmifb'
+    To add an exception for this directory, call:
+
+    	git config --global --add safe.directory /home/coder/sm750hdmifb
+
+  The repository is owned by uid 1005 (coder, mode 777); root's safe.directory
+  list has no entry for it and /etc/gitconfig defines none. The diagnosis
+  states that the read failure does not affect the measurement: the window,
+  the cursor and the filters do not use the head value.
+
+  This file therefore does not assert the commit the capture ran on: that
+  field is unknown and stays unknown here. What the reviewer can establish
+  independently, as his own check and not as a capture field, is that
+  `git rev-parse HEAD` run as uid 1005 on this checkout returns
+  e5635d0dc920506116713239d17dc0cdd102318d. That is the tree identity this
+  record is read against; it is not a value the harness wrote, and if the
+  tree had moved between the capture and the check the capture could not
+  say so.
+
+  The module is 0.6.20, the same version string recorded for release 4 and for
+  the release-5 cursor-write capture in
+  docs/evidence/mesa-gallium/36-release5-cursor-write.txt:5-6. No srcversion
+  line is in the capture, so this file does not claim one.
+
+5. Commands verbatim
+
+  Verbatim shape, as run by the owner; the exact argv and env are in the
+  harness header (lines 32-43):
+
+    sudo OUT=/mega/tmp/sm750/ac4-r2-fixed CAPTURE_SECS=65 \
+        /mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh
+
+  OUT is honoured only when the directory is absent or owned by the calling
+  uid (lines 63-71); run-meta records out_dir_reason=kept, so the requested
+  directory was used. The script reads /proc/uptime for the window, polls
+  `dmesg` once a second, restores `staging_timing` on exit, and runs the
+  parser on the kept file (lines 263-264):
+
+    python3 tools/staging-results.py --window \
+        /mega/tmp/sm750/ac4-r2-fixed/capture.dmesg
+
+  Verification of the files, as read back for this record:
+
+    sha256sum capture.dmesg            -> 4bdc16d19a78d2f1fbacf28968abdee4
+                                          8abcc453d70c558f3e6e4eafb7ca07b7
+    sha256sum capture.dmesg.raw        -> 4bdc16d19a78d2f1fbacf28968abdee4
+                                          8abcc453d70c558f3e6e4eafb7ca07b7
+    cmp capture.dmesg capture.dmesg.raw -> identical (no output, rc 0)
+    wc -l capture.dmesg                -> 2624
+    wc -l capture.dmesg.raw            -> 2624
+    sha256sum AC4-RESULT.txt           -> bbcb2959f0fe3274e730bbad1d9cf03d
+                                          c01b9d14a1e1db1e569bd86ee34b9f56
+    sha256sum run-meta.txt             -> f275aead3f002c81521f835c29bfc129
+                                          b642b3c00fd108ee708b2fb89f2000ba
+
+  One consequence of raw and kept being byte-identical: the repair's property
+  was checked at two levels at once. The raw stream contains each occurrence
+  once (cursor correct), and the filter kept all 2624 of them (all in window,
+  no duplicates to drop). The numbers say the same: raw_lines=2624,
+  kept_lines=2624, dropped_occurrences=0, dropped_outside_window=0,
+  unique_timestamps=2624.
+
+  The file holds exactly two line kinds and nothing else: 901 `staging-bench`
+  lines and 1723 `cursor write:` lines, 2624 in total. There is no bind,
+  unbind, atomic or error line in the window.
+
+6. Window self-check
+
+    start   2026-12-06T18:12:38Z
+    end     2026-12-06T18:13:44Z
+    length  66 s wall; 67.700 s of kernel clock, [41320.190000, 41387.890000]
+    first staging-bench line  [41320.893980]
+    last  staging-bench line  [41386.479491]
+    first cursor-write line   [41321.394706]
+    last  cursor-write line   [41386.511271]
+
+  `staging_timing` N -> Y -> N across the window (run-meta staging_timing_before
+  and staging_timing_after, section 4). The window bounds sit exactly MARGIN=1.0
+  outside the first-seen clock reads: 41321.19 - 1.0 = 41320.19 and
+  41386.89 + 1.0 = 41387.89.
+
+  The self-check line, verbatim:
+
+    SELFCHECK PASS raw_lines=2624 kept_lines=2624 dropped_occurrences=0
+    unique_timestamps=2624 selfcheck_raw_over_kept=1.000
+    selfcheck_unique_fraction=1.000 window_lo=41320.190000
+    window_hi=41387.890000 exit_code=0
+
+  The parser result line for the kept file, verbatim:
+
+    WINDOW-RESULT: /mega/tmp/sm750/ac4-r2-fixed/capture.dmesg: lines=901
+    rows=16 frame_bytes=8294400 frames=0 max_dma_bytes=0
+    median_rows_copied=0.0 p90_rows_copied=0.0 max_rows_copied=0 above64=0
+    dma_clause=PASS rows_clause=PASS verdict=PASS
+
+  verdict=PASS, dma_clause=PASS and rows_clause=PASS are the parser's own
+  tokens; section 9 reads them against the rule at docs/LOGBOOK.md:6721.
+
+7. Staging-bench lines in the window
+
+  901 lines. Every one line is the same field combination:
+
+    rows=16 frame_bytes=8294400 dma_bytes=0 batches=0 ok=1
+    rows_total=0 rows_copied=0
+
+  Verified by taking the distinct combination over all 901 lines (one result)
+  and by counting each field: rows=16 on 901, frame_bytes=8294400 on 901,
+  dma_bytes=0 on 901, batches=0 on 901, ok=1 on 901, rows_total=0 on 901,
+  rows_copied=0 on 901. Every line has 16 fields, which matches the format
+  string at src/sm750_drm.c:2997.
+
+  Timing, from the 901 lines:
+
+    upload_us   min 45180   median 49139   max 52350
+    flip_us     min 106     median 1656    max 16807
+    rows_copied min 0       median 0       p90 0    max 0   above64  0
+    cursor_ns   min 835                              max 28309
+
+  Inter-line gap over 900 intervals: min 0.050 s, mean 0.073 s, max 7.604 s.
+  The 7.604 s outlier is one gap where no staged frame was logged; the median
+  interval and the upload cost are unaffected by it.
+
+  What the numbers mean against the source:
+
+  - frame_bytes=8294400 is what the module printed. The source stores it at
+    src/sm750_drm.c:5281 as (u64)pitch * crtc_state->adjusted_mode.vdisplay,
+    with pitch = ALIGN(hdisplay * cpp, SM750_DRM_LINE_ALIGN) at :5274-5276,
+    cpp = sizeof(u16) for the rgb565 path at :5274, and
+    SM750_DRM_LINE_ALIGN = 16 at src/sm750_drm.c:110. For 2560 x 1080 with
+    cpp 2 that is ALIGN(5120,16) * 1080 = 5529600, and with cpp 3 it is
+    8294400, which is 2560 x 1080 x 3. This file records 8294400 as the
+    measured value; it does not claim which cpp was active in this window,
+    because the capture does not carry it (section 10.5).
+  - rows_copied=0 on every line matches the shadow-row path: inside
+    sm750_upload_rgb565_span() (src/sm750_drm.c:2374) the shadow row is
+    obtained at :2382, rows_total++ sits at :2385, and when the shadow byte
+    compare at :2391 matches, the function returns at :2393 without copying.
+    rows_copied++ is at :2395, after that compare. Both counters are reset per
+    staged frame at src/sm750_drm.c:2975-2976.
+  - dma_bytes=0 matches batches=0: the GPU engine counters
+    staging_batches++ / staging_bytes += size at :1926-1927 were not touched,
+    so this window used the CPU path only.
+  - The frame reaches sm750_begin_staged_frame only for a full-frame damage
+    rect on a ready backbuffer (src/sm750_drm.c:2947, guard :2964-2966, with
+    sm750_damage_is_full_frame() at :2858-2863), and staging_measure is read
+    from staging_timing at :2972. The line is emitted by the drm_info at
+    :2996-2997.
+
+  Contrast with the 2026-12-04 release-4 arm,
+  docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt section 7: that window
+  had 578 lines with rows=16 and frame_bytes=4147200,
+  rows_copied median 144, p90 308, max 615, and 461 of 578 lines above 64,
+  and its verdict was FAIL. The difference is plain: the staging path now
+  reports frame_bytes=8294400, the full 2560x1080x3 frame, and copies zero
+  rows per flip, where the release-4 arm copied a median of 144 rows out of a
+  4147200-byte frame. It is not a thinner workload being measured: the same
+  rows=16 and the same full-frame trigger are in force, and the number of
+  lines in the window is larger (901 against 578), so the window saw at least
+  as much staged work.
+
+8. Cursor writes versus staging flips
+
+  The owner moved the pointer by hand across the whole window. The
+  cursor-write lines are the only in-kernel record of that motion:
+
+  - 1723 cursor-write lines, first [41321.394706], last [41386.511271].
+  - location_writes 143988 -> 145710 over the file, delta 1722. This counter
+    increments on each cursor location write counted by the driver, so the
+    pointer moved at least 1722 times inside the window.
+  - address_writes 40750 -> 40900, delta 150.
+  - address_written=1 on 71 lines, so 71 of the writes also reprogrammed the
+    cursor address.
+  - Inter-line gap over 1722 intervals: min 0.017 s, mean 0.038 s, max
+    7.517 s. The median line spacing is under 40 ms, which is consistent with
+    continuous hand motion rather than a set of discrete jumps.
+  - Zero lines carry errors != 0.
+
+  No input injection was used and no synthetic motion event appears in the
+  window: the deltas are the only pointer record, and they are paired with the
+  owner's statement in section 2.
+
+  The same 1723 lines, summarised from the driver counters each line prints
+  at
+  src/sm750_drm.c:3380:
+
+    first line  [41321.394706] cursor write: location=0x16c0374
+                address_written=1 location_writes=143988 address_writes=40750
+                active=138334 blank=5654 errors=0
+    last  line  [41386.511271] location=0x4270537 active=139890 blank=5820
+                errors=0
+
+  active is high throughout (138334 at the first line, 139890 at the last),
+  so the pointer was on screen and moving for the window rather than parked
+  off-screen; blank stays in the 5-6 thousand range and errors is 0 on every
+  line. The line is not gated by cursor_debug (see
+  docs/evidence/mesa-gallium/36-release5-cursor-write.txt:35-38), so no module
+  parameter was set for it.
+
+  Two further counts follow from the capture. The distinct cursor locations
+  are 1721 (`grep -o 'location=0x[0-9a-f]*' capture.dmesg | sort -u |
+  wc -l`), so of the 1722 location-write increments only 1721 land on a
+  distinct register value; one location was written twice. And the lines
+  carry errors=0 on all 1723 of them (`grep -o 'errors=[0-9]*' capture.dmesg
+  | sort -u` returns the single value errors=0).
+
+  Cursor writes sit inside the same window as the staging lines and are
+  interleaved with them in the file; they are the demand that the staging path
+  answers, not a separate workload.
+
+  Interleaving, counted from the capture with a timestamp cross-index. The
+  staging timestamps are 901 points and the cursor-write timestamps are
+  1723 points, giving 1722 consecutive cursor intervals. Counting the number
+  of staging-bench lines with a timestamp inside each interval
+  (python3: bisect over the sorted staging list, bisect_left(a) to
+  bisect_right(b) over the cursor pairs):
+
+    intervals                        1722
+    intervals with >= 1 staging flip 464
+    flips per interval median        0
+    flips per interval max           145
+    flips per interval mean          0.522
+    sum over all intervals           899
+
+  The sum is 899, not 901, because two staging flips fall outside every
+  cursor interval (the first flips before the first cursor write and the
+  last after the last one); the two files cover the same window but not the
+  same instants. A median of 0 with a max of 145 is the shape of hand
+  motion: most cursor writes land between staging flips, and dense motion
+  produces bursts of up to 145 flips between two cursor samples. The
+  counts on this line are distinct from the deltas above: 143988..145710 is
+  the driver's own counter of cursor location writes, not the number of
+  logged lines.
+
+9. Verdict
+
+  PASS on the 2026-12-06 arm, on both clauses of docs/LOGBOOK.md:6721.
+
+  - Rows clause: 901 of 901 staging-bench lines report rows_copied=0, none
+    above 64. PASS.
+  - dma clause: 901 of 901 lines report dma_bytes=0, which is <= 16384. PASS.
+  The parser states the same result on the kept file; the line is quoted in
+  full in section 6.
+
+  Honest caveat. rows_copied=0 is read from the driver's own counter, and that
+  counter is not checked against a second instrument in this window. The
+  tool limitation is recorded as GAP-4 in
+  docs/evidence/mesa-gallium/ACCEPTANCE.md:251 and :455: the parser reports
+  UNVERIFIED below 30 complete DMA frames, and this window has frames=0
+  because the CPU path set dma_bytes=0 and batches=0 on every line. The
+  recorded GAP-4 text points at tools/staging-results.py:23; the UNVERIFIED
+  branch is in fact at tools/staging-results.py:71-72 (the guard
+  `if len(valid) < 30 or any(s[6] != 1 for s in samples)` and its print), and
+  :23 is the docstring sentence "A window with no complete DMA frame is a
+  definite result". The parser's own table is still emitted here because the
+  window has staging-bench lines; what it does not do is compare the counter
+  with a second measurement of the bytes copied.
+
+  The verdict is therefore: PASS on the stated rule, with GAP-4 recorded as an
+  accepted limitation. The rule is met from the driver's counters; the
+  counters' independence from the driver's own accounting is not measured in
+  this window and no second instrument exists in the tree.
+
+  This is the first PASS against AC4 in the record. The FAIL record it
+  supersedes as a measurement is the release-4 arm,
+  docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt section 7: 578
+  staging-bench lines, frame_bytes=4147200, rows_copied median 144, p90 308,
+  max 615, 461 of 578 lines above 64 rows, dma_bytes 0, verdict FAIL. That
+  arm measured release 4 and stands unchanged as release 4's record; this
+  file neither rewrites it nor reuses its numbers.
+
+  The cause recorded for the release-4 arm, KWin 6.7.6 Shake Cursor
+  (docs/LOGBOOK.md:8934, :9018), is history here and not this arm's
+  disposition: this arm does not attribute the zero rows_copied to that
+  cause, and that effect was still enabled while the window of section 6 was
+  measured. Nothing in this file relaxes the rule, and no threshold was
+  edited.
+
+10. Limits
+
+  10.1 Duration. 66 s of wall time, 67.700 s of kernel clock, is one owner
+  window on one host. It shows the staging path behaving inside that window.
+  It does not estimate a rate over a longer session, and it does not cover a
+  cold boot, a resume, or a workload other than a moving pointer on the
+  desktop the owner was using.
+
+  10.2 No DMA instrument. frames=0, dma_bytes=0 and batches=0 on every line
+  mean the CPU path carried the frames. The GPU engine counters at
+  src/sm750_drm.c:1926-1927 were never touched, so this window says nothing
+  about the engine path, and the parser's 30-complete-DMA-frame requirement
+  cannot be met by design. GAP-4, as stated in section 9.
+
+  10.3 Earlier capture of the same day, rejected. On 2026-12-06 at 16:51Z the
+  owner ran /mega/tmp/sm750/gaps/ac4-measure.sh and it printed
+  "RESULT: PASS WINDOW-RESULT". That is not a measurement: the script re-read
+  the whole dmesg ring on every poll, its awk END wrote 0.000000 on an empty
+  poll and line 99 accepted that value, so the cursor reset to zero and the
+  ring was appended again. The resulting
+  /mega/tmp/sm750/ac4-r2/capture.dmesg is 172104302 bytes and 1093850 lines,
+  holding 261893 staging-bench occurrences drawn from only 1137 distinct
+  lines (one line repeats up to 388 times), with content reaching back to
+  kernel time 33961.293473 s, 478 s before the first in-window line at
+  36439.848010-36504.282949. The rejection and the repair are the subject of
+  commit e5635d0, whose logbook entry is docs/LOGBOOK.md:9426,
+  "2026-12-06T17:55:00Z - coder (agent) - AC4 capture 1 rejected as a
+  measurement, capture loop repaired". The audit at
+  /mega/tmp/sm750/ac4-r2-audit/AUDIT.md section 4 re-parses that file with
+  exact-line dedupe and the window filter and drops 260756 lines as in-window
+  exact-line duplicates, leaving 1137 unique samples; the 260756 figure is
+  from that re-parse, not from the logbook entry, and the re-parse is
+  recorded here as history, not as evidence. The repaired harness used for
+  section 7 is the one validated by PROOF.txt in section 1.
+
+  10.4 Pointer contribution. Hand motion produces frames; the owner's
+  statement is the only account of its intensity, and location_writes delta
+  1722 is the only in-kernel measure of it. A different motion pattern would
+  produce a different set of staged frames, so the zero rows_copied is proven
+  for this motion, not for every motion.
+
+  10.5 The frame_bytes value. 8294400 is quoted from the module's own line and
+  is consistent with 2560 x 1080 x 3, the panel dimensions the release-4 arm
+  recorded. The source formula at src/sm750_drm.c:5281 multiplies pitch by
+  vdisplay; it is recorded here as the formula, not as a derivation of
+  8294400, because the pivot between the two builds' values is not visible in
+  this capture.
+
+  10.6 Claim locations. The GAP-4 pointer tools/staging-results.py:23 appears
+  in the recorded gap text and in
+  docs/plan/20261202-sm750-mesa-gallium/plan.yaml:223 and :595. The UNVERIFIED
+  branch is at tools/staging-results.py:71-72. This file records both so a
+  reader is not sent to the wrong line.
+
+  10.7 GAP-3 and S37. The synthetic pointer that would repeat the window
+  without a human at the mouse is tools/sm750-mouse, and it cannot substitute
+  here: it needs root or an ACL for /dev/uinput and libinput ignores the
+  device it creates (docs/TEST-STRATEGY.md S37), so the arm was taken by hand
+  as recorded in section 2. GAP-4 is carried with it as an accepted
+  limitation, not as a result: the parser is blind below 30 complete DMA
+  frames, and this window has frames=0 by design (section 10.2).

@@ -9465,3 +9465,43 @@ self-check must fire.
 Next. Owner re-runs the fixed script with the pointer; only a clean window is
 attached to docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt and AC5 is
 re-scored after it. AC4 stays FAIL until then; the threshold is unchanged.
+
+## 2026-12-06T18:27:00Z - parent orchestration session - AC4 measured PASS on release 5, evidence 38 written
+
+Action. The owner ran `sudo /mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh`
+with the pointer in motion for the instruction window; the capture at
+`/mega/tmp/sm750/ac4-r2-fixed` is `/mega/tmp/sm750/ac4-r2-fixed`, files
+`capture.dmesg` (427666 bytes), `capture.dmesg.raw` (identical),
+`AC4-RESULT.txt`, `run-meta.txt`. The evidence file
+`docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt` was written to the
+T10 contract of plan revision 15 (ten sections) and is committed with this
+entry together with `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`.
+
+Evidence. Window 2026-12-06T18:12:38Z-18:13:44Z, kernel
+7.3.5-100.fc43.x86_64, module 0.6.20. SELFCHECK PASS, raw_lines=2624,
+kept_lines=2624, dropped_occurrences=0, unique_timestamps=2624. 901
+staging-bench lines, every one rows=16 frame_bytes=8294400 dma_bytes=0
+batches=0 rows_copied=0 ok=1; rows_copied median 0.0 p90 0.0 max 0; 0 lines
+above 64 rows. 1723 `cursor write:` lines spanning [41321.394706] to
+[41386.511271]; location_writes 143988 -> 145710, address_writes 40750 ->
+40900, address_written=1 on 71 lines, errors=0.
+
+Outcome. AC4 PASS on both clauses of the rule at `docs/LOGBOOK.md:6721`, read
+from the driver's own counters. The release-4 arm
+`docs/evidence/mesa-gallium/31-ac4-acceptance-arm.txt` (578 lines, median 144,
+max 615, 461 above 64, frame_bytes 4147200) stands unchanged as release 4's
+FAIL record. GAP-4 remains an accepted limitation: no second instrument, and
+`tools/staging-results.py:71-72` is where the UNVERIFIED branch lives, not
+`:23` as the earlier gap text says.
+
+Defects found and recorded. `run-meta.txt` says `git_head=unknown` because the
+script runs under sudo as uid 0 while the tree is owned by uid 1005 and git
+2.56.1 refuses `safe.directory`; the diagnosis is
+`/mega/tmp/sm750/ac4-r2-audit/GITHEAD-DIAGNOSIS.txt`. Tree identity at capture
+time is e5635d0dc920506116713239d17dc0cdd102318d, established as uid 1005.
+Plan revision 15 adds T9 (commit the harness as `tools/ac4-measure.sh`, close
+the `git_head` defect, self-test without root) and T10 (this evidence file);
+T6 now depends on both and re-scores AC5.
+
+Next. Run T9 and T10, then T6's AC5 re-score against
+`docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt`.
