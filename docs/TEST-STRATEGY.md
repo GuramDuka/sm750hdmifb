@@ -94,7 +94,7 @@ exports `TMPDIR=${TMPDIR:-/mega/tmp/sm750/tmp}`), never to `/tmp`.
 | S10 | In-repo `tests/check-console-scanout.sh` (`make console-check`, opt-in) | Root-only: the console reaches the panel on a `KD_TEXT` VT; skips with a named cause under `KD_GRAPHICS` | PASS on the card under `KD_TEXT` (2026-11-20, all three assertions); the script still skips with exit 77 when the VT is `KD_GRAPHICS` or the caller is not root |
 | S11 | In-repo `tests/check-restore-path.sh` (via `make check`) | Source-level restore-path gate: masked transition compare with re-poke, mode-derived budget, kept display-off result, terminal fail path | PASS (source gate) plus PASS on hardware 2026-11-20: 30 restore cycles, 20 mode changes, 95 enable events, zero fault lines |
 | S12 | In-repo `tests/check-test-pattern.sh` (via `make check`) | Source-level test-card gate: the three writable parameters and their defaults and clamps, the bounded painter, the rectangle writer used by both the full card and the animation tick, the pitch-padded row copy, both pixel encodings, the card elements, the disc's motion and reflection, the exact paint message and call ordering, the rotation's cancel sites and tick silence, and the CRC-ownership rules (an armed scanout CRC source owns the window; a userspace master's black frame is a picture) | PASS (source gate); eighteen planted defects rejected. Bars and the 5 s palette jump observed on the panel 2026-11-20; the animated disc is not yet observed |
-| S13 | In-repo `tests/check-rpm-dkms.sh` (outside `make check`) | Evidence-hygiene gate on the packaging transcripts: every captured command runs under `LC_ALL=C LANG=C`, and after the last transcript is written the run fails on any non-ASCII byte in `docs/evidence/packaging/0[1-6]-*.log`, printing the file and its line numbers | PASS; `plant_localized_evidence` (one injected Russian `rpmbuild` line) rejected. 01-06 regenerated ASCII-clean at 0.6.2; the frozen `0.5.9/` archive predates the fix and is not covered |
+| S13 | In-repo `tests/check-rpm-dkms.sh` (outside `make check`) | Evidence-hygiene gate on the packaging transcripts: every captured command runs under `LC_ALL=C LANG=C`, and after the last transcript is written the run fails on any non-ASCII byte in its six logs `01-06` (scratch by default; `docs/evidence/packaging/` only on the `SM750_RPM_EVIDENCE` opt-in, and then a committed log is replaced only under `SM750_RPM_EVIDENCE_REPLACE=1`), printing the file and its line numbers | PASS; `plant_localized_evidence` (one injected Russian `rpmbuild` line) rejected. 01-06 regenerated ASCII-clean at 0.6.2; the frozen `0.5.9/` archive predates the fix and is not covered |
 | S14 | In-repo `tests/check-sii902x-recovery.sh` (via `make check`, called by `tests/check-drm-policy.sh`) | Source-level A42 gate: the readiness wait accumulates the plugged bit (and accepts a stable powered receiver) inside a 500 ms budget, a timed-out TPI write is retried after a software bus clear with only `-ETIMEDOUT` recoverable, the retrying write covers the option-ROM step, the initialization register, the video block, the AVI InfoFrame and the HPD workaround but never a read, a final timeout warns with the stage name and does not fail the enable, and the EDID read is skipped while the transmitter is powered down | PASS (source gate); nine planted defects rejected (readiness keyed on `RX_SENSE`, retry on `-ENXIO`, retry with no bus clear, the helper used on the EDID read, the wrapper returning the timeout, a literal DDC poll interval, a raised grant budget, a third grant attempt, no per-mode-set bus clear). T53 added the DDC grant budget (200 ms poll, 2000 ms budget, one retry after a bus clear) and the per-mode-set software bus clear. Post-fix power-cycle behaviour is not yet observed on hardware |
 | S15 | In-repo `tests/check-sm750-smi.sh` (via `make check`) | Fixture-driven gate for the `sm750-smi` monitoring tool: all 27 fields resolved from synthetic sysfs/DRM trees, eleven fixture shapes, `--strict` exit codes, CSV and JSON parsed by `python3`, five planted controls rejected; no GPU and no root needed | PASS (2026-11-25) |
 | S16 | In-repo `tests/check-sysfs-attributes.sh` (via `make check`, called by `tests/check-drm-policy.sh`) | Source-level gate for the twelve monitoring attributes `sm750-smi` reads from `/sys/class/drm/cardN/device/` and the eleven GAP-B8 counters: one `DEVICE_ATTR_RO()` and one array entry per name, the group registered on `&pdev->dev` before `drm_dev_register()`, every show function using `dev_get_drvdata()` with a NULL guard and `sysfs_emit()` and neither sleeping nor taking a lock other than the mode lock, `clear_events = false` on the link-status read, `vblank_count` reading DRM core's counter, and every counter holding an increment site on the path it counts (`b8_i2c_write_timeouts` inside the write-retry loop after the `-ETIMEDOUT` test, `b8_mode_retries` between the enable-failed guard and the recursive enable) | PASS (2026-11-22); nine planted defects rejected (renamed attribute, `clear_events` true, `msleep` in a show function, group on the DRM class device, spin lock in a show function, counter show bypassing `sysfs_emit()`, counter show sleeping, counter show taking a spin lock, timeout increment moved off the retry path), re-run 2026-11-27 with the counters |
@@ -525,21 +525,43 @@ LD_LIBRARY_PATH=$IGT/usr/lib64:/mega/tmp/sm750/t10/gsl/gsl-2.8-2.fc43.x86_64/usr
 ### S13: packaging-transcript ASCII gate
 
 - Command: `./tests/check-rpm-dkms.sh` (not part of `make check`; it builds an
-  RPM and a DKMS module).
+  RPM and a DKMS module). A plain run writes its per-step logs `01-06` under
+  the scratch root, `SM750_RPM_EVIDENCE` defaulting to
+  `SM750_RPM_WORK/evidence` (`/mega/tmp/sm750/t6/evidence`), and leaves
+  `docs/evidence/packaging/` untouched; the tracked directory is written only
+  when the caller sets `SM750_RPM_EVIDENCE` to it, and that capture mode
+  refuses to replace a committed log unless `SM750_RPM_EVIDENCE_REPLACE=1`
+  names the intent. The same class of defect as GAP-6
+  (`tests/check-mesa-rpm.sh`, closed at f4e940f).
 - Why: the transcripts under `docs/evidence/packaging/` are committed tool
   output. On a localized host `rpm`/`rpmbuild` print translated messages, and
   nothing checked the produced files, so 11 non-ASCII lines in
   `01-rpmbuild.log`, 40 in `03-rpm-qlp.log` and 1 in `05-dkms-sandbox.log`
   (Russian dates and progress lines) were carried through several commits.
-- Holds: `tests/check-rpm-dkms.sh:32-33` exports `LC_ALL=C LANG=C` for every
+- Holds: `tests/check-rpm-dkms.sh:43-44` exports `LC_ALL=C LANG=C` for every
   command whose output reaches a transcript, so the capture is ASCII at the
   source and no output is scrubbed afterwards; `transcripts_ascii`
-  (`tests/check-rpm-dkms.sh:89`, called at `:1002`) then walks `0[1-6]-*.log` and fails with the
-  offending file and `grep -n` line numbers.
+  (`tests/check-rpm-dkms.sh:139`, called at `:1401`) then walks the six logs by
+  name and fails with the offending file and `grep -n` line numbers.
+- Scratch default and replace guard: `evidence_guard_controls`
+  (`tests/check-rpm-dkms.sh:1150`) runs the gate itself on a fake checkout with
+  a stub `git`, proving a plain run leaves `docs/evidence/packaging/` empty
+  (`plant_scratch_default`), that the capture opt-in refuses a committed log
+  and names the file (`plant_replace_guard`), and that the guard fires when a
+  direct write is reintroduced (`plant_guard_fires`). Three controls, counted in
+  the run's planted-control total (11). Arm 1 pins the scratch directory it
+  requires to `$root/work/evidence` and names it in its failure, so a run that
+  wrote some other scratch path fails the control. Can-fail proof, run outside
+  the gate and not counted in the total: a copy of the gate with the default
+  reverted to the tracked directory, cut at the source payload marker so no
+  rpmbuild runs, is seeded with the six committed logs in a stub checkout and
+  must exit non-zero naming `docs/evidence/packaging/01-rpmbuild.log`, while
+  the shipped copy exits 0 and writes only to its scratch evidence directory.
 - Negative control: `plant_localized_evidence` appends one Russian `rpmbuild`
   status line, written as octal escapes so the gate script itself stays ASCII,
   to a copy of `01-rpmbuild.log`; `transcript_ascii` must reject that copy. It
-  is counted in the run's planted-control total (7).
+  is counted in the run's planted-control total (11, with the three
+  scratch-default controls below).
 - Status: PASS, `OK: evidence transcripts 01-06: no non-ASCII byte, captured
   under LC_ALL=C`, `plant_localized_evidence: rejected`, zero non-ASCII lines
   in all six regenerated transcripts. The pre-fix shape reproduced the same

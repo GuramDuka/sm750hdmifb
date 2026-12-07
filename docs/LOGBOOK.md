@@ -9817,3 +9817,45 @@ by a concurrent session during this entry (the GAP-6-class evidence-directory
 fix recorded at `docs/evidence/mesa-gallium/ACCEPTANCE.md` section 12.5, file
 mtime 2026-12-07T11:26:32+03:00, last commit to it 0f7c9ef). That path belongs to
 gem-devops/T7, not to this entry, and was left unstaged and uncommitted here.
+
+## 2026-12-07T11:22:09Z - gem-devops: check-rpm-dkms.sh writes scratch by default (GAP-6 class)
+
+- Actor: gem-devops (T6 acceptance second pass, commit a50906b, finding in
+  `docs/evidence/mesa-gallium/ACCEPTANCE.md` section 12).
+- Change: `tests/check-rpm-dkms.sh` no longer writes the six packaging
+  transcripts into `docs/evidence/packaging/` on a plain run. The default
+  evidence directory is now `$work/evidence`, with
+  `work=${SM750_RPM_WORK:-/mega/tmp/sm750/t6}`, so a plain run writes only under
+  the scratch root. `docs/evidence/packaging/` is written only when the caller
+  sets `SM750_RPM_EVIDENCE` to it, and in that capture mode the gate refuses to
+  replace an existing committed log unless `SM750_RPM_EVIDENCE_REPLACE=1`; the
+  refusal names the file. A final guard compares `git status --short --
+  docs/evidence/packaging` before and after the run. Same class as GAP-6
+  (`tests/check-mesa-rpm.sh`, closed at f4e940f); the pattern and the EXIT trap
+  follow that script.
+- Controls: the in-script `evidence_guard_controls` (`tests/check-rpm-dkms.sh:1150`)
+  now proves three arms on a fake checkout with a stub `git`:
+  `plant_scratch_default` (a plain run writes `$root/work/evidence` and leaves
+  the tracked directory empty), `plant_replace_guard` (capture mode refuses a
+  committed log and names it), `plant_guard_fires` (a reintroduced direct write
+  is caught). Can-fail proof outside the gate, bounded, no rpmbuild
+  (`/mega/tmp/sm750/gap6-dkms/canfail.sh`): a copy of the gate with the default
+  reverted to `$tree/docs/evidence/packaging`, seeded with the six committed
+  logs, exits 1 and prints `refusing to replace the committed log
+  docs/evidence/packaging/01-rpmbuild.log`, while the shipped copy exits 0 and
+  writes only to its scratch evidence directory. Exit 0, `PASS: the control can
+  fail (reverted default caught, shipped gate clean)`.
+- No existing assertion was weakened. `docs/TEST-STRATEGY.md` S13 now documents
+  the scratch default, the opt-in and the replace guard.
+- Verification: `bash -n tests/check-rpm-dkms.sh` exit 0;
+  `./tests/check-whitespace.sh` exit 0; `./tests/check-drm-module.sh
+  src/sm750hdmidrm.ko` exit 0 (60.15 vblanks/s, metadata checks passed);
+  can-fail harness exit 0; `git status --short` clean of
+  `docs/evidence/packaging/`. A full plain run of the fixed gate (rpmbuild plus
+  the DKMS sandbox) was not run in this session; the scratch default and the
+  guard are proven by the bounded harness instead, and no full-build result is
+  claimed.
+- Unrelated: the `RPM/DKMS checks passed: sm750hdmifb 0.6.7 ... 8 planted
+  controls rejected` line in `/mega/tmp/sm750/check-rpm-dkms.log` (22:46) is a
+  2026-11-25 run of an older tree and does not describe this change.
+- Files: `tests/check-rpm-dkms.sh`, `docs/TEST-STRATEGY.md`, `docs/LOGBOOK.md`.

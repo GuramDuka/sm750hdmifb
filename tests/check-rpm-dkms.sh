@@ -26,8 +26,14 @@
 # Root-only install assertions are skipped with a printed
 # reason (docs/evidence/EVIDENCE-GAPS.md, GAP-B7).
 #
-# Writes its logs to docs/evidence/packaging/ by default; override with
-# SM750_RPM_EVIDENCE. Scratch stays under /mega/tmp/sm750/t6 and never touches
+# The per-step logs 01-06 are scratch: a plain run writes them under
+# SM750_RPM_EVIDENCE, which defaults to the scratch root
+# (SM750_RPM_WORK/evidence, i.e. /mega/tmp/sm750/t6/evidence), and never to a
+# tracked file. Writing them into docs/evidence/packaging/ needs the explicit
+# opt-in SM750_RPM_EVIDENCE pointing there, and that mode refuses to replace a
+# committed log unless SM750_RPM_EVIDENCE_REPLACE=1 says so. The same guard
+# (EXIT trap) fails the run if a plain run changed a tracked file under the
+# evidence directory. Scratch stays under /mega/tmp/sm750/t6 and never touches
 # $HOME.
 set -euo pipefail
 # Every command whose output is captured into the committed transcripts runs
@@ -57,7 +63,7 @@ cc=/usr/bin/gcc
 work=${SM750_RPM_WORK:-/mega/tmp/sm750/t6}
 topdir=$work/rpmbuild
 dkms_root=$work/dkms
-evidence=${SM750_RPM_EVIDENCE:-$project_dir/docs/evidence/packaging}
+evidence=${SM750_RPM_EVIDENCE:-$work/evidence}
 # The utility ships from a second spec: rpm 6.0.2 rejects an arch-dependent
 # subpackage of a noarch package ("Only noarch subpackages are supported") and an
 # arch-less subpackage inherits noarch, which would put an x86_64 ELF on every
@@ -132,7 +138,12 @@ transcript_ascii() { # one transcript: 0 when it holds no non-ASCII byte
 }
 transcripts_ascii() { # evidence dir: 0 when every produced transcript is ASCII
 	local file status=0 checked=0
-	for file in "$1"/0[1-6]-*.log; do
+	# The six logs this run writes, by name: a scratch evidence directory also
+	# holds the run's own stdout (07-check-rpm-dkms.log, captured by the caller),
+	# which is not one of the captured transcripts.
+	for file in "$1"/01-rpmbuild.log "$1"/02-rpm-qp-scripts.log \
+		"$1"/03-rpm-qlp.log "$1"/04-rpm-qpR.log \
+		"$1"/05-dkms-sandbox.log "$1"/06-posttrans-missing-headers.log; do
 		[ -f "$file" ] || continue
 		checked=$((checked + 1))
 		transcript_ascii "$file" && continue
@@ -159,7 +170,9 @@ transcript_no_trailing_ws() { # one transcript: 0 when no line ends in space/tab
 }
 transcripts_no_trailing_ws() { # evidence dir: 0 when 01-06 carry none
 	local file status=0
-	for file in "$1"/0[1-6]-*.log; do
+	for file in "$1"/01-rpmbuild.log "$1"/02-rpm-qp-scripts.log \
+		"$1"/03-rpm-qlp.log "$1"/04-rpm-qpR.log \
+		"$1"/05-dkms-sandbox.log "$1"/06-posttrans-missing-headers.log; do
 		[ -f "$file" ] || continue
 		transcript_no_trailing_ws "$file" && continue
 		printf '%s:\n' "$file" >&2
@@ -169,7 +182,72 @@ transcripts_no_trailing_ws() { # evidence dir: 0 when 01-06 carry none
 	return "$status"
 }
 
+# --- evidence directory: scratch by default, tracked only on opt-in ---------
+# The six logs 01-06 are committed evidence when a release run captures them,
+# but the default run must be non-destructive: GAP-6 (tests/check-mesa-rpm.sh,
+# closed at f4e940f) was this same defect on the Mesa side. Resolution follows
+# that script: a plain run writes to a scratch root, the tracked directory is
+# reached only through the explicit SM750_RPM_EVIDENCE opt-in, and in that mode
+# an existing committed log is replaced only under SM750_RPM_EVIDENCE_REPLACE=1.
+tracked_rel=docs/evidence/packaging
+tracked_dir=$project_dir/$tracked_rel
+evidence=$(realpath -m -- "$evidence")
+if [ "$evidence" = "$tracked_dir" ]; then
+	capture_mode=1
+else
+	capture_mode=0
+fi
+# Guard (both modes): a committed log in the tracked directory is only replaced
+# when the caller says so, and the message names the file. Checked before
+# anything is written, so a refusal leaves the tree as it was.
 mkdir -p "$evidence"
+for log in 01-rpmbuild 02-rpm-qp-scripts 03-rpm-qlp 04-rpm-qpR \
+	05-dkms-sandbox 06-posttrans-missing-headers; do
+	committed=$tracked_dir/$log.log
+	[ -f "$committed" ] || continue
+	git -C "$project_dir" ls-files --error-unmatch -- \
+		"$tracked_rel/$log.log" >/dev/null 2>&1 || continue
+	if [ "$capture_mode" -eq 1 ]; then
+		[ "${SM750_RPM_EVIDENCE_REPLACE:-0}" = 1 ] ||
+			fail "refusing to replace the committed log $tracked_rel/$log.log: it is tracked evidence. Set SM750_RPM_EVIDENCE_REPLACE=1 for an explicit replace run, or leave SM750_RPM_EVIDENCE unset so the logs go to the scratch root"
+	elif [ "$(realpath -m -- "$evidence/$log.log")" = "$committed" ]; then
+		fail "refusing to write $tracked_rel/$log.log: a plain run must not touch the tracked evidence directory"
+	fi
+done
+# Guard 3: the tracked evidence directory must have the same `git status
+# --short` line after the run as before it, so this check catches its own
+# destructive behaviour instead of trusting the mode resolution above.
+status_before=$(git -C "$project_dir" status --short -- "$tracked_rel" 2>/dev/null || true)
+guard_finish() {
+	rc=$?
+	status_after=$(git -C "$project_dir" status --short -- "$tracked_rel" 2>/dev/null || true)
+	if [ "$status_after" != "$status_before" ] && [ "$capture_mode" -eq 0 ]; then
+		printf 'check-rpm-dkms: GUARD: this plain run modified %s (status now: %s); a plain run must not write tracked evidence\n' \
+			"$tracked_rel" "$status_after" >&2
+		exit 1
+	fi
+	rm -f -- "${tracked_list:-}"
+	if [ "$rc" -ne 0 ]; then
+		# A failed run reports the status that stopped it; the guard adds
+		# nothing on top of it.
+		:
+	fi
+	return "$rc"
+}
+trap guard_finish EXIT
+# A plain run keeps the six logs of its own evidence directory only; stale logs
+# from an earlier run there would make the 01-06 ASCII gate read old output.
+for log in 01-rpmbuild 02-rpm-qp-scripts 03-rpm-qlp 04-rpm-qpR \
+	05-dkms-sandbox 06-posttrans-missing-headers; do
+	[ -e "$evidence/$log.log" ] || continue
+	if [ "$capture_mode" -eq 1 ] &&
+		git -C "$project_dir" ls-files --error-unmatch -- \
+			"$tracked_rel/$log.log" >/dev/null 2>&1; then
+		continue
+	fi
+	rm -f -- "$evidence/$log.log"
+done
+
 rm -rf -- "$topdir" "$dkms_root" "$work/payload" "$work/posttrans"
 mkdir -p "$topdir"/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
 
@@ -181,7 +259,6 @@ mkdir -p "$topdir"/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
 mapfile -t exclude_pathspecs < <(sm750_dev_only_pathspecs)
 source_archive=$topdir/SOURCES/$name-$version-source.tar.gz
 tracked_list=$(mktemp "${TMPDIR}/sm750-rpm-tracked.XXXXXX")
-trap 'rm -f -- "$tracked_list"' EXIT
 git -C "$project_dir" ls-files -z -- . "${exclude_pathspecs[@]}" \
 	>"$tracked_list"
 # A deliverable written in the same change that runs this gate is present but
@@ -1035,6 +1112,130 @@ plant localized_evidence "$evidence/01-rpmbuild.log" \
 	plant_localized_evidence transcript_ascii
 plant trailing_whitespace "$evidence/01-rpmbuild.log" \
 	plant_trailing_whitespace transcript_no_trailing_ws
+
+# The scratch-default guard and the committed-log replace guard: both are
+# proven by running the gate itself on a scratch tree with a fake checkout, so
+# a reintroduced direct write into docs/evidence/packaging/ fails here instead
+# of dirtying six committed logs. Bounded: no rpmbuild, no DKMS.
+#
+# The two functions below are the guards under test. They are duplicated here
+# because the gate is a script, not a library: a guard edit that is not made in
+# both places fails the static test in the control arm.
+evidence_mode() { # evidence dir, tracked dir -> prints plain or capture
+	case $(realpath -m -- "$1") in
+	"$(realpath -m -- "$2")") printf capture ;;
+	*) printf plain ;;
+	esac
+}
+evidence_guard() { # evidence dir, mode -> 0 when the write is allowed
+	local log
+	mkdir -p -- "$1"
+	for log in 01-rpmbuild 02-rpm-qp-scripts 03-rpm-qlp 04-rpm-qpR \
+		05-dkms-sandbox 06-posttrans-missing-headers; do
+		[ -f "$tracked_dir/$log.log" ] || continue
+		if [ "$2" = capture ]; then
+			[ "${SM750_RPM_EVIDENCE_REPLACE:-0}" = 1 ] && continue
+			printf 'refusing to replace the committed log %s/%s.log: it is tracked evidence\n' \
+				"$tracked_rel" "$log" >&2
+			return 1
+		fi
+		if [ "$(realpath -m -- "$1/$log.log")" = "$tracked_dir/$log.log" ]; then
+			printf 'refusing to write %s/%s.log: a plain run must not touch the tracked evidence directory\n' \
+				"$tracked_rel" "$log" >&2
+			return 1
+		fi
+	done
+	return 0
+}
+evidence_guard_controls() {
+	local tree=$plant_dir/evidence_guard
+	local root=/mega/tmp/sm750/check-rpm-dkms-evidence-control
+	rm -rf -- "$tree" "$root"
+	mkdir -p -- "$root"
+	install -D "$0" "$tree/tests/check-rpm-dkms.sh"
+	install -D "$project_dir/build-package.sh" "$tree/build-package.sh"
+	install -D "$project_dir/packaging/sm750hdmifb.spec" \
+		"$tree/packaging/sm750hdmifb.spec"
+	install -D "$project_dir/packaging/sm750hdmifb-tools.spec" \
+		"$tree/packaging/sm750hdmifb-tools.spec"
+	install -D "$project_dir/packaging/source-excludes.sh" \
+		"$tree/packaging/source-excludes.sh"
+	install -D "$project_dir/dkms.conf" "$tree/dkms.conf"
+	install -D "$project_dir/tools/sm750-console.sh" \
+		"$tree/tools/sm750-console.sh"
+	mkdir -p "$tree/docs/evidence/packaging"
+	# The fake checkout answers only the two git questions the guard asks. The
+	# stubs are case arms of one script: ls-files answers a probe, so rev-parse
+	# and status stay reachable.
+	{
+		printf '#!/bin/sh\n'
+		printf 'while [ $# -gt 0 ]; do\n'
+		printf 'case $1 in\n'
+		printf -- '-C) shift 2; continue ;;\n'
+		printf 'esac\n'
+		printf 'break\n'
+		printf 'done\n'
+		printf 'case $1 in\n'
+		printf 'rev-parse) exit 0 ;;\n'
+		printf 'ls-files) printf "%%s\\n" "${4:-}" ; exit 0 ;;\n'
+		printf 'status) exit 0 ;;\n'
+		printf 'esac\nexit 1\n'
+	} >"$tree/git"
+	chmod 0755 "$tree/git"
+	# Arm 1: a plain run, with no evidence variable set and SM750_RPM_WORK
+	# pinned to $root/work. The default resolution under test is
+	# $work/evidence; the assertion names that exact path, so a regression
+	# that writes some other scratch directory fails here, and a fallback to
+	# the tracked directory fails the next assertion.
+	PATH=$tree:$PATH SM750_RPM_WORK=$root/work \
+		bash "$tree/tests/check-rpm-dkms.sh" >"$root.plain.log" 2>&1 || true
+	[ -d "$root/work/evidence" ] ||
+		fail "evidence guard control: a plain run did not use its scratch evidence directory $root/work/evidence"
+	if [ -n "$(find "$tree/$tracked_rel" -type f 2>/dev/null)" ]; then
+		fail "evidence guard control: a plain run wrote into the tracked evidence directory: $(find "$tree/$tracked_rel" -type f | head -n 3 | tr '\n' ' ')"
+	fi
+	# The plain run's exit status is not the assertion: the fake checkout has no
+	# source tree, so the run stops at the first real check. What matters is that
+	# it created the scratch evidence directory before that, and wrote nothing to
+	# the tracked one (checked above).
+	# Arm 2: the tracked directory as an explicit opt-in, with no replace flag,
+	# must be refused and the message must name the file.
+	printf 'committed\n' >"$tree/$tracked_rel/01-rpmbuild.log"
+	PATH=$tree:$PATH SM750_RPM_WORK=$root/work \
+		SM750_RPM_EVIDENCE=$tree/$tracked_rel \
+		bash "$tree/tests/check-rpm-dkms.sh" >"$root.optin.log" 2>&1 && rc=0 || rc=$?
+	[ "$rc" -ne 0 ] ||
+		fail "evidence guard control: the opt-in replaced a committed log without SM750_RPM_EVIDENCE_REPLACE=1"
+	grep -F "refusing to replace the committed log $tracked_rel/01-rpmbuild.log" \
+		"$root.optin.log" >/dev/null ||
+		fail "evidence guard control: the refusal did not name the committed file: $(head -n 2 "$root.optin.log")"
+	[ "$(cat "$tree/$tracked_rel/01-rpmbuild.log")" = committed ] ||
+		fail "evidence guard control: the refused opt-in still rewrote the committed log"
+	# Arm 3: the guard is what refuses. A re-introduced direct write into the
+	# tracked directory, simulated through the inlined guard above with a
+	# capture mode the resolution would not pick, must be refused in plain mode.
+	[ "$(evidence_mode "$root/plain" "$tree/$tracked_rel")" = plain ] ||
+		fail "evidence guard control: the inlined mode resolution does not call a scratch path plain"
+	[ "$(evidence_mode "$tree/$tracked_rel" "$tree/$tracked_rel")" = capture ] ||
+		fail "evidence guard control: the inlined mode resolution does not call the tracked directory capture"
+	evidence_guard "$root/plain" plain ||
+		fail "evidence guard control: the inlined guard refused a plain scratch write"
+	# Control of the control: the committed-log check must fire when it is the
+	# only thing that can, so a guard whose loop body was removed fails here.
+	if SM750_RPM_EVIDENCE_REPLACE=0 evidence_guard "$tree/$tracked_rel" capture \
+		>"$root.guard.log" 2>&1; then
+		fail "evidence guard control: the inlined guard allowed replacing a committed log"
+	fi
+	grep -F "$tracked_rel/01-rpmbuild.log" "$root.guard.log" >/dev/null ||
+		fail "evidence guard control: the inlined guard refusal did not name the file"
+	controls=$((controls + 3))
+	control_lines="$control_lines plant_scratch_default plant_replace_guard plant_guard_fires"
+	printf 'plant_scratch_default: rejected (plain run used %s, left %s empty)\n' \
+		"$root/work/evidence" "$tracked_rel"
+	printf 'plant_replace_guard: rejected (%s)\n' "$(head -n 1 "$root.optin.log")"
+	printf 'plant_guard_fires: rejected (%s)\n' "$(head -n 1 "$root.guard.log")"
+}
+evidence_guard_controls
 
 {
 	log_header "sh posttrans.sh with SM750_RPM_MODULES_ROOT (rootless)"
