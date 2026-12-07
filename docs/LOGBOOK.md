@@ -9917,3 +9917,39 @@ Lesson recorded for future sessions: when the audit reports a manifest
 mismatch, check the mtime of the archive against the commit that last touched
 the Makefile's source list before suspecting the gate; a stale tarball looks
 exactly like drift.
+
+## 2026-12-07T16:04:00Z - plan: revision 18, GAP-1 to GAP-3 corrected to closed in the tldr
+
+Actor: subagent planning session, on the parent session's report that the
+revision-17 tldr still carried a live GAP sentence that was false against the
+tree. Record-only correction of
+docs/plan/20261202-sm750-mesa-gallium/plan.yaml; no objective, acceptance
+criterion, threshold, task status or completed-task handoff line changed, and
+no evidence file was touched.
+
+The measured state is docs/evidence/mesa-gallium/ACCEPTANCE.md:313-330
+(section 10 addendum) and :598-614 (section 12.6): GAP-1 CLOSED by
+docs/evidence/mesa-gallium/18-rollback.txt (389 lines, root run 2 at
+2026-12-06T10:44:25Z, 26/26 PASS, rpm -e exit 0, four payload paths absent,
+/usr/lib64/gbm back to dri_gbm.so and nvidia-drm_gbm.so, 50_mesa.json
+cd3881df unchanged, env-free probe GBM_BACKEND drm and EGL_DRIVER kms_swrast,
+reinstall through /usr/local/sbin/sm750-mesa restoring
+c72c0dc4 / 769eb87b / ada76664 / 2b9f2fe2); GAP-2 CLOSED by
+docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt; GAP-3 CLOSED by
+docs/evidence/mesa-gallium/36-release5-cursor-write.txt; GAP-5 and GAP-6
+CLOSED by f4e940f; GAP-7 CLOSED by the revision-16 record edit at 75849be;
+only GAP-4 stays open as the accepted tool limitation.
+
+Changes: a revision-18 tldr record was added above the revision-15 block; the
+revision-13 tldr sentence "GAP-1, GAP-2, GAP-3 and GAP-4 stay open" was kept
+as quoted history with a dated correction marker at its own text; a revision-18
+decision entry was added that also records the T6 AC5 criteria premise at
+plan.yaml:682 and :683 as overtaken by the 2026-12-06 evidence, T6 having
+completed at a50906b with its AC5 PASS resting on the closed GAPs, so the
+criteria text of a completed task is not rewritten; the `revision:` field is
+18 and the replan progress_signal is updated. The revision-13 decision entry
+and the revision-12 replan reason are 2026-12-04 records and were not edited.
+
+Verified: python3 yaml.safe_load rc 0, ./tests/check-whitespace.sh rc 0 (20
+pinned files, working tree clean), file is ASCII. Files touched:
+docs/plan/20261202-sm750-mesa-gallium/plan.yaml and this entry.
