@@ -34,7 +34,7 @@ risk_signals:
   - ac4_measured_fail_owner_accepted
   - cursor_vblank_unverified_on_host
   - rpmdb_header_skip
-status: "pending"
+status: "completed"
 tldr: |
   Revision 15 is a record replan on the AC4 re-measurement of 2026-12-06 and
   changes no objective, criterion or threshold. The AC4 verdict for the current
@@ -656,8 +656,9 @@ tasks:
     wave: 7
     depends_on: [T1, T2, T3, T4, T5, T7, T8, T9, T10]
     agent: gem-reviewer
-    status: "pending"
+    status: "completed"
     retries_used: 0
+    completion_evidence: "Second pass delivered at a50906b94bc3b0b8c1e805695a2dc25563e3dc4f: docs/evidence/mesa-gallium/ACCEPTANCE.md section 12 appended (the first-pass record at d99d54a is not rewritten) and one docs/LOGBOOK.md entry 2026-12-07T11:23:00Z; pushed with ls-remote equal to HEAD. Verdict warning, not blocking. AC1 PASS (dkms 0.6.20 on 7.2.15/7.3.3/7.3.4/7.3.5-100, rpm 0.6.20-5, docs/evidence/packaging/10-dkms-matrix.txt four builds rc 0); AC2 PASS (private libgallium 769eb87b from the pinned tree, RPM reproducible twice, EGL_DRIVER sm750hdmidrm with no LD_PRELOAD); AC3 PASS (37-armB env -i selects sm750hdmidrm, the only FAIL being the /proc/2092/environ permission read and not an override; 17-gbm-backend-spike NVIDIA 3 of 3 on the stock backend); AC4 PASS re-derived from docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt (484 lines, sha256 d0784765..., 901 staging lines all rows_copied=0, 0 above 64 rows, 1723 cursor-write lines, WINDOW-RESULT PASS) with the release-4 FAIL arm kept as history; AC5 PASS as the conjunction of AC1-AC4 re-scored against evidence 38. D-gate met, D-digests consistent, D-F1F4 all four hold, D-rpm-query sound, N1 closed by a firing control, N2 recorded as a regression guard only, T7 complete. GAP-1/2/3/5/6 closed; GAP-4 open as the accepted tool limitation; GAP-7 was open on plan wording and is closed by the revision-16 record edit at 75849be. The warning-class finding outside the Mesa criteria - tests/check-rpm-dkms.sh writing its logs into tracked docs/evidence/packaging - is fixed at ef2dd59 (scratch default $work/evidence, opt-in plus SM750_RPM_EVIDENCE_REPLACE=1, EXIT-trap status guard, can-fail control /mega/tmp/sm750/gap6-dkms/canfail.sh exit 0). Stated and not moving AC1-AC5: the T9 root resolver unproven (uid-1005 proof only; the AC4 capture predates the tool, so run-meta.txt:4 is git_head=unknown) and the T8 criterion-9 RSS figure not located in evidence 21/24."
     acceptance_criteria:
       - "Verify docs/evidence/mesa-gallium/ACCEPTANCE.md gives a PASS, GAP or FAIL verdict for each of the five acceptance criteria in this revision, each citing an evidence path that exists."
       - "Verify every GAP names the missing artifact and the owner action, and every FAIL names the task and wave that must redo the work."

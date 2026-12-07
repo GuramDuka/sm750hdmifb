@@ -9859,3 +9859,30 @@ gem-devops/T7, not to this entry, and was left unstaged and uncommitted here.
   controls rejected` line in `/mega/tmp/sm750/check-rpm-dkms.log` (22:46) is a
   2026-11-25 run of an older tree and does not describe this change.
 - Files: `tests/check-rpm-dkms.sh`, `docs/TEST-STRATEGY.md`, `docs/LOGBOOK.md`.
+
+## 2026-12-07T14:25:00Z - plan: revision 17 closes T6 and the plan, GAP-7 record fix
+
+Actor: parent orchestration session. Revision 16 closed GAP-7 at 75849be
+(revision-15 tldr record). Revision 17 is a status replan on the two completed
+tasks and changes no objective, criterion or threshold: T6 is completed with
+its second-pass evidence at a50906b94bc3b0b8c1e805695a2dc25563e3dc4f (verdict
+warning, AC1-AC5 PASS, AC5 re-scored against
+`docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt`), and the plan status
+moves from pending to completed. The two limits T6 stated are carried into the
+T6 completion evidence rather than dropped: the T9 root resolver was not
+proven under sudo, and the T8 criterion-9 RSS figure was not located in
+evidence 21/24.
+
+The warning-class finding outside the Mesa criteria is closed separately at
+ef2dd596f5e32ca725ebbc744705798ebe2927ba: `tests/check-rpm-dkms.sh` now writes
+its logs to `$work/evidence` by default, writes into
+`docs/evidence/packaging/` only when `SM750_RPM_EVIDENCE` names it, refuses to
+replace a committed log without `SM750_RPM_EVIDENCE_REPLACE=1`, and its
+EXIT-trap status guard returns the child status. Its can-fail control
+`/mega/tmp/sm750/gap6-dkms/canfail.sh` exits 0 with "reverted default caught,
+shipped gate clean". Not proven this session: a full plain run of
+`tests/check-rpm-dkms.sh` with rpmbuild.
+
+Next. Nothing in the plan is open for work: GAP-1 stays an owner action
+(`docs/evidence/mesa-gallium/18-rollback.txt` via the root test at
+`docs/PACKAGING-RPM.md:914-927`) and GAP-4 stays an accepted tool limitation.
