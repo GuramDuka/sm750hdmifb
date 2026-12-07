@@ -9897,7 +9897,7 @@ matching the status replan described in the entry above. Nothing else changed.
 
 ## 2026-12-07T14:30:00Z - verification: make check rc 0, stale dist rebuilt, audit rc 0
 
-Actor: parent orchestration session. `make check` on 910e924 (then a910e92) exited
+Actor: parent orchestration session. `make check` on a910e92 exited
 0: 18 commands, sm750-smi 27 fields / 16 fixtures / 9 planted controls, the
 whitespace gate pinned and clean.
 
