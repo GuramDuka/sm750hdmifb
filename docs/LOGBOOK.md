@@ -9727,3 +9727,93 @@ because it predates the committed tool); T8 criterion 9 RSS figure not located
 in 21/24. Neither moves AC1-AC5.
 
 Next. Publish this entry and section 12; commit only those two paths.
+
+## 2026-12-07T08:26:58Z - plan record fix: GAP-7 closed (revision 16)
+
+Actor: gem-planner (session delegated by the T6 acceptance owner). Action: a
+record/consistency edit to `docs/plan/20261202-sm750-mesa-gallium/plan.yaml`
+only; no objective, acceptance criterion, threshold, task status or handoff
+line changes, and no historical line is rewritten.
+
+GAP-7 as recorded at `docs/evidence/mesa-gallium/ACCEPTANCE.md:611-615` was a
+plan-side wording defect: the revision-11 record sentence at
+`docs/plan/20261202-sm750-mesa-gallium/plan.yaml:231` still says the three
+D-digests values are "pinned in six places", and that sentence's own trailer
+listed `plan.yaml:82`, `:114`, `:464` and `:560` as the superseded sites.
+
+[FACT] The four named line numbers are stale at this revision: `:82` is the
+revision-11 header sentence, `:114` is the withdrawn-digest sentence, `:464` is
+the revision-9 T5 constraint, and `:560` is a T8 criterion about the logbook
+entry. None carries the six-places claim. [FACT] The live sites were `:271` (the
+planning_context D-digests item), `:507` (the T7 criterion that says "per the
+revision-13 reading" and then lists `tests/check-mesa-rpm.sh` among the carriers
+of the three artifact digests) and `:678` (the T6 criterion whose premise
+"plan.yaml no longer claims six places" was false while the record sentence at
+`:231` stood).
+
+[EXTRACTED] The corrected reading, unchanged from the revision-13 correction at
+`docs/plan/20261202-sm750-mesa-gallium/plan.yaml:231`: the four payload sha256
+are what the spec and the check pin and assert -
+`packaging/sm750hdmifb-mesa.spec:50-53` with the `%prep` gate `:122-137`,
+`tests/check-mesa-rpm.sh:136-139`, `:141` and `:156-175`,
+`packaging/sm750hdmifb-mesa.README:12-18` - and the three artifact digests are
+carried, two carriers partial, by `packaging/sm750-mesa.sh:50`,
+`docs/ROOT-ACTIONS.md:2726`, `:2728` and `:2776`,
+`docs/PACKAGING-RPM.md:858-860` and
+`docs/evidence/mesa-gallium/19-package-gbm.txt`. `tests/check-mesa-rpm.sh`
+carries no artifact digest and asserts no equality for one.
+
+Lines restated, before and after (line numbers after the edit):
+
+- `:231` trailer. Before: "The same six-places wording at plan.yaml:82, :114,
+  :464 and :560 is superseded by this correction and is left unedited as a
+  record of what revision 11 and T7 asserted." After: "The same six-places
+  wording is superseded by this correction. 2026-12-07 (GAP-7 closure, revision
+  16): the four line numbers this sentence named were stale and two of them
+  (:82, :464) never carried the claim; the live sites were restated in the
+  corrected form in place - the planning_context D-digests item (revision 16),
+  the T7 criterion that said the revision-13 reading and then listed a
+  carried-only file among the pins, and the T6 criterion whose premise
+  'plan.yaml no longer claims six places' was false while this record sentence
+  stood - and the revision-11 record sentence above is kept unedited." The
+  revision-11 record sentence itself is untouched.
+- planning_context D-digests item. Before: "D-digests values: RPM da3c6609
+  (4903551 bytes), SRPM d74eede3, helper 23d6c29f (6892 bytes) carried by the
+  spec globals and %prep gate, packaging/sm750-mesa.sh:50,
+  tests/check-mesa-rpm.sh, docs/ROOT-ACTIONS.md row 19,
+  docs/PACKAGING-RPM.md:853-854 and docs/evidence/mesa-gallium/19-package-gbm.txt."
+  After: the same three values, followed by "Revision 16 restatement of the
+  revision-13 reading at :231:" and the corrected split above, ending "so the
+  revision-11 list below is not a set of six pins."
+- T7 acceptance criterion (`:507`). Before: "the four payload sha256 are pinned
+  in three files - packaging/sm750hdmifb-mesa.spec globals and %prep gate,
+  tests/check-mesa-rpm.sh and packaging/sm750hdmifb-mesa.README:12-18 - and the
+  three artifact digests ...". After: "the four payload sha256 are pinned and
+  asserted in three files - packaging/sm750hdmifb-mesa.spec:50-53 globals with
+  the %prep gate at :122-137, tests/check-mesa-rpm.sh:136-139, :141 and :156-175
+  and packaging/sm750hdmifb-mesa.README:12-18 - and the three artifact digests
+  ...". The carrier list after that clause already matched the revision-13
+  reading and is unchanged.
+- T6 acceptance criterion (`:678`). Before: "Verify the revision-13 GAP-7
+  correction: plan.yaml no longer claims six places, the four payload sha256
+  are ...". After: "Verify the revision-13 GAP-7 correction: plan.yaml states no
+  live six-places claim (revision 16 restated the planning_context D-digests
+  item and the T7 criterion, and closed the stale-site list at :231), the four
+  payload sha256 are ...". The rest of the criterion is unchanged.
+
+Also: `revision: 15` -> `revision: 16`, and one decisions entry appended at the
+end of the decisions list, "2026-12-07 (revision 16, GAP-7 closed, record only)",
+carrying the corrected reading, the closure of GAP-7 and the statement that
+`docs/evidence/mesa-gallium/ACCEPTANCE.md` is not edited.
+
+GAP-7 is CLOSED by this entry and by the plan revision. It was a wording defect
+only: the digests themselves, the spec, the check and the evidence are unchanged
+and were not touched. Checks: `python3 -c "import yaml;
+yaml.safe_load(open('docs/plan/20261202-sm750-mesa-gallium/plan.yaml'))"` exit 0;
+`./tests/check-whitespace.sh` exit 0 ("20 pinned file(s), working tree clean").
+
+Note for the record: `tests/check-rpm-dkms.sh` was modified in the working tree
+by a concurrent session during this entry (the GAP-6-class evidence-directory
+fix recorded at `docs/evidence/mesa-gallium/ACCEPTANCE.md` section 12.5, file
+mtime 2026-12-07T11:26:32+03:00, last commit to it 0f7c9ef). That path belongs to
+gem-devops/T7, not to this entry, and was left unstaged and uncommitted here.
