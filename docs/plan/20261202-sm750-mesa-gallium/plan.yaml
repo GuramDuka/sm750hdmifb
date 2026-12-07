@@ -175,7 +175,7 @@ tldr: |
   next). T5 stays in the dependency chain as the recorded NO-GO.
 created_at: "2026-12-02T12:15:00Z"
 created_by: "gem-planner"
-revision: 16
+revision: 17
 replan_count: 10
 planner_revision_used: true
 

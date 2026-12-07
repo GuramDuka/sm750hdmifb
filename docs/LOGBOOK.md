@@ -9886,3 +9886,11 @@ shipped gate clean". Not proven this session: a full plain run of
 Next. Nothing in the plan is open for work: GAP-1 stays an owner action
 (`docs/evidence/mesa-gallium/18-rollback.txt` via the root test at
 `docs/PACKAGING-RPM.md:914-927`) and GAP-4 stays an accepted tool limitation.
+
+## 2026-12-07T14:28:00Z - plan: revision number corrected to 17
+
+Actor: parent orchestration session. The revision-17 commit
+af98910000109a1df3040694df04ca3d728ff8fe changed the status and the tldr but
+left the `revision:` field at 16, because the substitution ran against the tldr
+block's own first match. This entry is the correction: the field now reads 17,
+matching the status replan described in the entry above. Nothing else changed.
