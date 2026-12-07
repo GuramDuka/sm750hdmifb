@@ -9647,3 +9647,34 @@ run as root over the sudoers allowlist was NOT completed - sudo -n asked for a
 password in this session - so the root-side demonstration rests on the file
 read being ownership-independent, not on a root execution. That gap is stated
 rather than assumed closed.
+
+## 2026-12-07T11:15:00Z - plan: T9 and T10 closed, wave 6 complete, T6 is the only open task
+
+Actor: parent orchestration session. Status-only update of
+`docs/plan/20261202-sm750-mesa-gallium/plan.yaml`; no criterion, threshold or
+scope changed.
+
+T9 is completed at a3b5e00 with the follow-ups 51f9305, 8b4952b (the first
+logbook entry corrected because `make check` had failed the scratch-policy
+gate), 52c70e8 and the post-restart re-verification 2638891. Re-checked against
+the committed tree in this session: `tools/ac4-measure.sh` 292 lines sha256
+f16e4e07f4d7e77e58a45cd005a4886ea51ca11326d4399d8247e322ed115295,
+`tools/ac4-measure-selftest.sh` 431 lines sha256
+b9c92d3228c6ed7c8953f8b572679391a9a571042b87d9d035b4a34635f768b4, both 0
+non-ASCII, `SELFTEST: PASS 6 cases, window 999.000000..1037.000000`, the three
+weakened arms named (lost-zero raw=185 kept=185, lost-repeat raw=245 kept=245
+dup_ts=60, lost-check raw=245 kept=185), Makefile:5 .PHONY and :85-86 opt-in
+target `test-ac4-measure`, `make check` still 18 commands.
+
+The one open piece of T9's criterion 2 is stated, not hidden: the resolver at
+tools/ac4-measure.sh:59-71 is proven for the loose-ref, detached-HEAD and real
+repository paths as uid 1005 and equals `git rev-parse HEAD`, but a direct root
+run was not possible (`sudo -n` asked for a password and the allowlist covers
+only the `sm750*` helpers). That gap is recorded in the T9 entry of 2638891 and
+in the completion evidence of the plan.
+
+T10 is completed at a1138b9 with the completion evidence and the whitespace
+defect fixed. Wave 6 is complete; T6 (wave 7, independent acceptance second
+pass, AC5 re-scored against evidence 38) is the only open task.
+
+Next. Run T6.
