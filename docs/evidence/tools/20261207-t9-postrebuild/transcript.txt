@@ -1,0 +1,23 @@
+# T9 post-restart gate transcript, 2026-12-07 (agent, uid 1005)
+# tree HEAD 8b4952be9a9e8404cdc8de3810f7072189efeb09, worktree clean at capture
+
+$ make check
+# exit=0 (wrapper: make check > log 2>&1; echo exit=$?)
+# check: recipe counts 18 commands (tests/check-drm-module.sh assertion passed)
+# tail:
+planted control 'minus-one-is-malformed' rejected: active_crtc -1 reported as malformed (exit 3): 'crtc.index: n/a (malformed active_crtc attribute)'
+planted control 'set-ignores-mode-bits' rejected: read-only parameter attempted, exit 1: 'sm750-smi: /mega/tmp/sm750/tmp/sm750-smi-gate.WNqOm3/plant6-fixture/sys/module/sm750hdmidrm/parameters/read_only_param: cannot write: Permission denied (EACCES)'
+planted control 'access-instead-of-mode-bits' rejected: mode 0444/0422 classified by access(2), not by the mode bits
+planted control 'set-skips-domain-check' rejected: color_gain_red=20 written past the 50..150 domain (exit 0)
+planted control 'set-does-not-write' rejected: --set alpha_param=2 exited 0 and left ''
+sm750-smi checks passed (27 fields, 16 fixtures, 9 planted controls)
+
+$ make test-ac4-measure
+CASE clean PASS raw=185 kept=185 drop_dup=0 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE repeat PASS raw=245 kept=185 drop_dup=60 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE below PASS raw=185 kept=185 drop_dup=0 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE cursorreset PASS raw=4740 kept=185 drop_dup=4555 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE lost-zero PASS raw=185 kept=185 drop_dup=0 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE lost-repeat PASS raw=245 kept=245 drop_dup=0 drop_out=0 kept_file=245 oow=0 dup_ts=60
+CASE lost-check PASS raw=245 kept=185 drop_dup=60 drop_out=0 kept_file=185 oow=0 dup_ts=0
+SELFTEST: PASS 6 cases, window 999.000000..1037.000000

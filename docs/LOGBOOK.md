@@ -9618,3 +9618,32 @@ cases, window 999.000000..1037.000000", `./tests/check-whitespace.sh` rc 0,
 
 Lesson: a gate run whose exit code is not captured is not a pass; the wrapper
 `make check > log; echo exit=$?` is the form to use.
+
+## 2026-12-07T08:10:10Z - coder (agent) - T9 re-verified after the server restart
+
+The restart landed after T9 was committed (a3b5e00 tools + Makefile, 51f9305
+and 8b4952b logbook). No tree edit was made in this entry; the gate set was
+re-run on the committed state and its output captured, because the earlier
+evidence for these gates had no transcript on disk.
+
+Files: tools/ac4-measure.sh sha256
+f16e4e07f4d7e77e58a45cd005a4886ea51ca11326d4399d8247e322ed115295 (292 lines),
+tools/ac4-measure-selftest.sh sha256
+b9c92d3228c6ed7c8953f8b572679391a9a571042b87d9d035b4a34635f768b4 (431
+lines), Makefile target test-ac4-measure (opt-in, check: recipe untouched at 18
+commands).
+
+Evidence: docs/evidence/tools/20261207-t9-postrebuild/transcript.txt - make
+check exit 0 with the frozen 18-command count passing; make test-ac4-measure
+"SELFTEST: PASS 6 cases, window 999.000000..1037.000000" with repeat
+drop_dup=60, lost-repeat dup_ts=60 and lost-check refused; both scripts bash -n
+clean and 0 non-ASCII lines; check-whitespace rc 0; check-drm-module rc 0 on
+src/sm750hdmidrm.ko.
+
+git_head proof: the resolver read directly from the ref files returned the
+same 40-hex sha as uid 1005 (8b4952be9a9e8404cdc8de3810f7072189efeb09), a
+synthetic loose ref deadbeef..., and a detached .git/HEAD 0123...; a direct
+run as root over the sudoers allowlist was NOT completed - sudo -n asked for a
+password in this session - so the root-side demonstration rests on the file
+read being ownership-independent, not on a root execution. That gap is stated
+rather than assumed closed.
