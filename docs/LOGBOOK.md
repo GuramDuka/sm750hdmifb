@@ -9894,3 +9894,26 @@ af98910000109a1df3040694df04ca3d728ff8fe changed the status and the tldr but
 left the `revision:` field at 16, because the substitution ran against the tldr
 block's own first match. This entry is the correction: the field now reads 17,
 matching the status replan described in the entry above. Nothing else changed.
+
+## 2026-12-07T14:30:00Z - verification: make check rc 0, stale dist rebuilt, audit rc 0
+
+Actor: parent orchestration session. `make check` on 910e924 (then a910e92) exited
+0: 18 commands, sm750-smi 27 fields / 16 fixtures / 9 planted controls, the
+whitespace gate pinned and clean.
+
+`./tests/audit-release.sh` first exited 1 with "Source archive does not match
+the tracked tree": the diff listed only `tools/bbdither-rgb565.h` and
+`tools/benchmark-staging.sh` as tracked-but-unshipped. That was not a defect in
+any script: `dist/` is a build output, and the 0.6.20 artifacts in it were made
+at 2026-12-03T14:13, before the Makefile gained those two paths in a3b5e00.
+The archive was simply stale.
+
+Rebuilt with `bash build-package.sh` (exit 0, no root): deb 131404 bytes,
+source tar.gz 961656 bytes, tools deb 21340 bytes, SHA256SUMS refreshed, all at
+2026-12-07T14:28. `./tests/audit-release.sh` then exited 0:
+"Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt".
+
+Lesson recorded for future sessions: when the audit reports a manifest
+mismatch, check the mtime of the archive against the commit that last touched
+the Makefile's source list before suspecting the gate; a stale tarball looks
+exactly like drift.
