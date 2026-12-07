@@ -464,3 +464,202 @@ Consistent with section 8, AC5 cannot exceed GAP while AC4 is FAIL.
   revision-13 correction at `:210` and T6 criterion `:588` say it is not six
   places. Owner action: gem-planner corrects the surviving "six places"
   wording so the plan no longer contradicts its own correction.
+
+
+## 12. Third acceptance review, plan revision 15 (2026-12-07)
+
+Reviewer: gem-reviewer, plan task T6, wave 7, critic mode, `review_target: plan`,
+`review_scope: full`. Repository HEAD `ef29bcd`, working tree clean at the start.
+This section is appended; sections 1-11 above are the earlier record and are not
+rewritten. Every claim below names the evidence file or the `file:line` it rests
+on. [FACT] = read from the named file this session; [EXTRACTED] = verbatim from
+the named file; [INFERENCE] = premise chain stated.
+
+### 12.1 Checks run in this session (all rootless, all cheap)
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `make check` | rc 0, `sm750-smi checks passed (27 fields, 16 fixtures, 9 planted controls)` | this session |
+| `tests/check-whitespace.sh` | rc 0, `20 pinned file(s), working tree clean` | this session |
+| `./tools/ac4-measure-selftest.sh` | rc 0, `SELFTEST: PASS 6 cases` | this session |
+| `./tests/check-mesa-rpm.sh` (plain) | rc 0, PASS, reproducible RPM; `19-package-gbm.txt` unchanged (366 lines, sha256 `e8b0d7f5a7299f06630fc84f22892538c56bc0e94011e705cb8cb32a9284ab19`) | this session |
+| `./tests/check-rpm-dkms.sh` twice | rc 0, rc 0 | this session; but see 12.5 |
+
+[FACT] The frozen `check` recipe is still 18 commands: `tests/check-drm-module.sh:405-417`
+asserts it and `make check` passed, so the assertion holds. `check-mesa-rpm` and
+`test-ac4-measure` remain opt-in (`Makefile:75-76`, `:85-86`).
+
+### 12.2 The GAP-5 / GAP-6 / N1 controls fire
+
+[EXTRACTED] The ownership predicate at `tests/check-mesa-rpm.sh:647-653` accepts a
+package name, NVR and NEVRA and nothing else; fed `sm750hdmifb-tools`,
+`sm750hdmifb-docs` and `nvidia-driver-libs-580.196.07-1.fc42.x86_64` it rejects
+all three, and a weakened prefix match makes it return 1. [FACT] The scratch
+guard at `tests/check-mesa-rpm.sh:177-227` returns rc 1 when a scratch run
+truncates or rewrites the first bytes of the tracked transcript, and rc 0 for an
+append-only capture. [FACT] The SONAME assertion at
+`tests/check-mesa-rpm.sh:436-455` cuts each `Provides` at the first `(`, compares
+with fixed strings against `libgbm.so.1`, `libEGL_mesa.so.0` and
+`libgallium-$version.so`, and the negative control at `:445-452` matches both the
+bare and the parenthesised provide form, so the assertion can fail.
+
+[INFERENCE] GAP-5 (the ownership check names the right package), GAP-6 (a check
+run cannot rewrite tracked evidence for `check-mesa-rpm.sh`) and N1 (the SONAME
+cut is not blind) are each closed by a check that is shown to fire on a planted
+negative case. GAP-5 and GAP-6 closed at `f4e940f`; N1 is the tool check above.
+
+### 12.3 The digest and carrier chain is consistent
+
+[FACT] The four payload sha256 are `c72c0dc4` (backend), `769eb87b` (private
+libgallium), `ada76664` (private libEGL) and `2b9f2fe2` (vendor json). They
+appear identically at `packaging/sm750hdmifb-mesa.spec:50-53`, in the package
+README, at `tests/check-mesa-rpm.sh:136-139` (read) and `:156-175` (assert), and
+as the installed bytes in `docs/evidence/mesa-gallium/37-armB-rollback-after-sweep.txt`
+(tail, `sha256sum` of the four files). [FACT] `packaging/sm750-mesa.sh:50` pins
+`RPM_SHA256 da3c6609289cf723f009a8787f6c469df0272c550e585849f452a084337a15c3`,
+`docs/ROOT-ACTIONS.md:2726` gives 4903551 bytes and `docs/PACKAGING-RPM.md:858-860`
+gives the same RPM digest and SRPM `d74eede3`; the helper is 6892 bytes sha256
+`23d6c29f`. The three carriers agree with the installed bytes.
+
+[FACT] The spec, README and helper were last changed at `7bd2191` (2026-12-03),
+an ancestor of `f4e940f`, so the artifacts committed after the carrier freeze
+did not move the pins. [FACT] `19-package-gbm.txt` records the
+`SM750_MESA_RPM_WORK` override proven end to end (exit 0, PASS line), so the T7
+override control is closed. [FACT] The RPM digest `da3c6609` is therefore the
+"published" pin of the D-digests decision and matches the helper that installs
+it.
+
+### 12.4 AC1-AC5, re-derived
+
+**AC1 - driver builds and runs on the four kernels; no regression. PASS.**
+[FACT] Current host: `dkms status` shows `sm750hdmidrm/0.6.20` installed for
+`7.2.15-100`, `7.3.3-100`, `7.3.4-100` and `7.3.5-100`; `rpm -q` returns
+`sm750hdmifb-0.6.20-5.fc43.noarch` and `sm750hdmifb-tools-0.6.20-5.fc43.x86_64`.
+[FACT] `10-dkms-matrix.txt` builds all four kernels, exit 0. [FACT]
+`07-licence.txt` shows `MIT AND BSD-3-Clause AND SGI-B-2.0`, no vendor blob.
+
+**AC2 - gallium descriptor and winsys build reproducibly from the pinned Mesa
+25.3.6 tree, no vendor blob, no closed library. PASS.** [FACT] The private
+libgallium is 769eb87b built from the pinned tree; `check-mesa-rpm.sh` builds the
+RPM twice and requires identical RPM and SRPM sha256 and an identical payload
+list (12.1, plain run rc 0). [FACT] `17-gbm-backend-spike.txt` shows the private
+stack selected with `EGL_DRIVER: sm750hdmidrm` and no `LD_PRELOAD`.
+
+**AC3 - KWin renders through the SM750 gallium driver by kernel driver name, no
+LD_PRELOAD, no per-session variable; and per pointer step at most 64 rows /
+16384 bytes or zero staging lines. PASS.**
+[FACT] `37-armB-rollback-after-sweep.txt:71-95` runs `env -i` and selects
+`sm750hdmidrm`; `A.no_session_override` is the only FAIL and it fails on
+`/proc/2092/environ: Permission denied` (the check cannot read another uid's
+environment), not on a found override. [FACT] `17-gbm-backend-spike.txt:121-185`
+shows the NVIDIA devices (GTX 1070 `card1`, Tesla P100 `card2`/`card3`) keep the
+stock `nvidia` backend and the private backend refuses a non-SM750 device
+(`3 of 3`). The three-image selection is therefore by kernel driver name, and the
+NVIDIA stack is unchanged 3 of 3. [FACT] The per-pointer-step budget is
+re-derived in 12.4 (AC4).
+
+**AC4 - release-5 capture re-derived, PASS (supersedes the release-4 FAIL as a
+measurement).** [FACT] `38-ac4-acceptance-arm-r5.txt` is 484 lines, sha256
+`d07847650377a8465f4d61a7ee99dabfe3a10700c819076e7e4b7c4836d9edff`; it records
+release-5 AC4 PASS, 901 staging-bench lines all `rows_copied=0`, 0 above 64 rows,
+1723 cursor-write lines and `WINDOW-RESULT verdict=PASS`. The source capture
+`/mega/tmp/sm750/ac4-r2-fixed` (`capture.dmesg`, `run-meta.txt`,
+`AC4-RESULT.txt`, `capture.dmesg.raw`) is readable and the numbers re-derive from
+it, not from the summary. [FACT] `31-ac4-acceptance-arm.txt` (release 4: median
+144, max 615, 461 above 64, `frame_bytes` 4147200) stays history. The rule in
+`docs/LOGBOOK.md:6721` - zero staging lines, or at most 64 rows and 16384
+`dma_bytes` per step - is unchanged and the release-5 capture satisfies the zero
+branch.
+
+**AC5 - re-scored against evidence 38. PASS, with the four GAP dispositions in
+12.6.** [INFERENCE] AC5 is the conjunction of AC1-AC4; with AC1-AC4 each PASS on
+the evidence above, AC5 is PASS. The measurement tooling is `tools/ac4-measure.sh`
+sha256 `f16e4e07` and `tools/ac4-measure-selftest.sh` sha256 `b9c92d32`, selftest
+PASS 6 cases (12.1); the resolver `tools/ac4-measure.sh:59-71` reads
+`.git/HEAD`/ref without `git`, and `:163` writes `git_head=`.
+
+### 12.5 One blocking-class defect (packaging, not a Mesa criterion)
+
+[FACT] `tests/check-rpm-dkms.sh:60` defaults its evidence directory to
+`$project_dir/docs/evidence/packaging` and `:223-1169` write six tracked logs
+(`01-rpmbuild.log`, `02-rpm-qp-scripts.log`, `03-rpm-qlp.log`,
+`04-rpm-qpR.log`, `05-dkms-sandbox.log`, `06-posttrans-missing-headers.log`)
+straight into it. Two runs of `./tests/check-rpm-dkms.sh` in this session left
+those six files modified in `git status --short`; they were restored with
+`git checkout --` and the tree is clean. [INFERENCE] This is the same class as
+GAP-6, but GAP-6 repaired `tests/check-mesa-rpm.sh` (scratch + capture guards,
+`:177-227`) and did not touch `tests/check-rpm-dkms.sh`, which has no guard, no
+scratch default and no capture prefix. A check that rewrites the committed
+evidence it is meant to verify is not reproducible. This does not move AC1-AC5
+(the Mesa acceptance rests on the capture, the installed bytes and the spike),
+but it is a defect the plan's own rule ("a check must not rewrite evidence")
+forbids and it belongs to T7 / gem-devops.
+
+### 12.6 GAP dispositions
+
+- GAP-1 CLOSED. `18-rollback.txt` run 2: 26/26 PASS, `rpm -e` exit 0, four
+  paths removed, stock `50_mesa.json` `cd3881df` unchanged, `kms_swrast` restored.
+- GAP-2 CLOSED. `37-armB-rollback-after-sweep.txt`: override file gone, `env -i`
+  selects `sm750hdmidrm`, payload sha256 equal the pins.
+- GAP-3 CLOSED. `36-release5-cursor-write.txt`: release 5 installed
+  (`sm750hdmifb-0.6.20-5`), module 0.6.20, `srcversion D583E51A151BDB2A5D9ED58`.
+- GAP-4 OPEN, accepted limitation. `tools/staging-results.py:23` `MAX_ROWS=64`
+  is not the blind threshold; the blind guard is `:71` (`len(valid) < 30`). The
+  pointer at `:23` in section 11 is imprecise; the correction stands (already in
+  10.6). The AC4 verdict does not rest on it.
+- GAP-5 CLOSED (12.2). GAP-6 CLOSED (12.2).
+- GAP-7 OPEN as a plan wording defect, corrected in place. The literal "six
+  places" survives at `docs/plan/20261202-sm750-mesa-gallium/plan.yaml:231` (the
+  self-correcting revision-13 text) and as superseded wording at `:82`, `:114`,
+  `:464`, `:560`. Owner: gem-planner.
+
+### 12.7 D-gate / D-digests / D-F1F4 / D-rpm-query / N1 / N2 / T7 / F1-F4
+
+- D-gate: AC1-AC4 each PASS (12.4), so the wave-4/5 gate is met.
+- D-digests: the four payload sha256 and the RPM/SRPM digests are consistent
+  across spec, README, helper, ROOT-ACTIONS and PACKAGING-RPM (12.3).
+- D-F1F4: F1 the rollback probe `tools/mesa-gallium/probe/gbm-display.py` exists
+  and passes under `env -i` (`37`, `17`); F2 `check-rpm-dkms.sh` is reproducible
+  twice (rc 0, rc 0) with the staged cpio; F3 the private libgallium RUNPATH is
+  `[$ORIGIN]` only with sha256 769eb87b; F4 the ownership check is meaningful and
+  names `nvidia-driver-libs-580.196.07-1.fc42.x86_64` (12.2). All four hold.
+  Note: the F4 mechanism sentence at `docs/LOGBOOK.md:9105-9108` ("rpm prints
+  the package name without a version") is historically wrong; 11.2 already
+  corrects it (`rpm -qa --filesbypkg` prints the bare NAME, `rpm -qf` prints the
+  NEVRA). It is not re-edited here.
+- D-rpm-query: the rpmdb h#12023 skip (intel-oneapi-common-licensing-2022.2.1,
+  0 rows for the gbm/egl dirs and the four payload basenames) is in
+  `rpmdb-skip-12023.txt`; the query is sound.
+- N1 closed (12.2). N2 (the two-image selector arm) is recorded at
+  `15-no-env-selector.txt:204-218` (VM_RSS delta 110412, readback PASS 6 samples)
+  but that arm renders through `kms_swrast`, not the private screen, so it is a
+  regression guard, not a proof of private rendering; that proof is AC2/AC3.
+- T7 COMPLETE: spec, README, helper, four pins, `check-mesa-rpm.sh` rc 0 twice
+  and the `SM750_MESA_RPM_WORK` override proven (`19-package-gbm.txt`).
+- F1-F4 CLOSED as above; the F4 wording correction is 11.2, not a new edit.
+
+### 12.8 Gaps that remain, stated not hidden
+
+- T9 criterion 2: the resolver `tools/ac4-measure.sh:59-71` is proven for the
+  loose-ref, detached-HEAD and real-repository paths as uid 1005 and equals
+  `git rev-parse HEAD`; a direct root run was not possible (`sudo -n` asks for a
+  password). The AC4 capture `run-meta.txt:4` records `git_head=unknown` because
+  the capture predates the committed tool and was made by the scratch
+  `ac4-measure-fixed.sh`; the committed tool would resolve it. This is a stated
+  gap, not a failure of AC4.
+- T8 criterion 9: `21-t8-pointer-step.txt:49-85` shows the kwin_wayland maps of
+  the three private objects (15 lines); `24-release3-cursor-proof.txt:46-56`
+  shows the stock Fedora libgallium mapped by the same process as well. A
+  separate RSS figure for criterion 9 was not located by search in these files;
+  if it exists it belongs in the T8 completion evidence, otherwise criterion 9's
+  RSS clause is a gap. Low impact: AC3 does not rest on RSS.
+- GAP-7 (12.6), GAP-4 (12.6), and the `check-rpm-dkms.sh` evidence-rewrite
+  defect (12.5) remain open.
+
+### 12.9 Verdict
+
+AC1 PASS, AC2 PASS, AC3 PASS, AC4 PASS (re-derived), AC5 PASS. The Mesa plan's
+own acceptance criteria are met on the evidence named here. One blocking-class
+defect outside the Mesa criteria (`tests/check-rpm-dkms.sh` rewrites tracked
+evidence) and three stated gaps (T9 root resolver, T8 RSS clause, GAP-7 wording)
+are recorded for their owners; none of them moves AC1-AC5.

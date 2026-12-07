@@ -9678,3 +9678,52 @@ defect fixed. Wave 6 is complete; T6 (wave 7, independent acceptance second
 pass, AC5 re-scored against evidence 38) is the only open task.
 
 Next. Run T6.
+
+## 2026-12-07T11:23:00Z - gem-reviewer - T6 independent acceptance second pass, AC1-AC5 PASS
+
+Actor: gem-reviewer subagent, plan task T6, wave 7, critic mode, review_target
+plan, review_scope full, plan revision 15, HEAD ef29bcd. Read-only review; the
+only writes are the appended section 12 of
+`docs/evidence/mesa-gallium/ACCEPTANCE.md` and this entry.
+
+Checks run rootless in this session: `make check` rc 0 (27 fields, 16
+fixtures, 9 planted controls); `tests/check-whitespace.sh` rc 0 (20 pinned
+files, clean); `./tools/ac4-measure-selftest.sh` rc 0 (SELFTEST PASS 6 cases);
+`./tests/check-mesa-rpm.sh` plain rc 0 with `19-package-gbm.txt` unchanged
+(366 lines, sha256 e8b0d7f5a7299f06630fc84f22892538c56bc0e94011e705cb8cb32a9284ab19);
+`./tests/check-rpm-dkms.sh` twice rc 0, rc 0. The GAP-5 predicate
+(`tests/check-mesa-rpm.sh:647-653`), the GAP-6 scratch guard
+(`tests/check-mesa-rpm.sh:177-227`) and the N1 SONAME cut
+(`tests/check-mesa-rpm.sh:436-455`) each fire on a planted negative case.
+
+Verdicts. AC1 PASS: dkms 0.6.20 installed for 7.2.15/7.3.3/7.3.4/7.3.5-100,
+rpm sm750hdmifb-0.6.20-5 and sm750hdmifb-tools-0.6.20-5, 10-dkms-matrix.txt
+four builds exit 0. AC2 PASS: private libgallium 769eb87b from the pinned tree,
+RPM reproducible twice, EGL_DRIVER sm750hdmidrm with no LD_PRELOAD. AC3 PASS:
+`37-armB-rollback-after-sweep.txt:71-95` env -i selects sm750hdmidrm (the only
+FAIL is /proc/2092/environ Permission denied); `17-gbm-backend-spike.txt:121-185`
+keeps NVIDIA 3 of 3 on the stock backend. AC4 PASS re-derived from
+`38-ac4-acceptance-arm-r5.txt` (484 lines, sha256 d0784765): 901 staging-bench
+lines all rows_copied=0, 0 above 64 rows, 1723 cursor-write lines,
+WINDOW-RESULT PASS; the release-4 FAIL (31-ac4-acceptance-arm.txt) stays
+history. AC5 PASS as the conjunction, re-scored against evidence 38.
+
+GAP dispositions. GAP-1, GAP-2, GAP-3, GAP-5, GAP-6 CLOSED (18-rollback.txt,
+37-armB-rollback-after-sweep.txt, 36-release5-cursor-write.txt, 12.2). GAP-4
+OPEN as an accepted tool limitation (`tools/staging-results.py:23` MAX_ROWS=64
+is not the blind threshold; the guard is `:71`). GAP-7 OPEN as a plan wording
+defect (the literal "six places" survives at plan.yaml:231 and superseded at
+:82/:114/:464/:560); owner gem-planner.
+
+One blocking-class defect outside the Mesa criteria: `tests/check-rpm-dkms.sh:60`
+defaults its evidence directory to `docs/evidence/packaging` and `:223-1169`
+write six tracked logs there, so two runs left `01-..06-*.log` modified; they
+were restored with `git checkout --`. This is the GAP-6 class that
+`check-mesa-rpm.sh` fixed and `check-rpm-dkms.sh` did not. Owner gem-devops/T7.
+
+Stated gaps: T9 criterion 2 root resolver not run as root (tools/ac4-measure.sh
+:59-71 proven as uid 1005; the AC4 capture run-meta.txt:4 git_head=unknown
+because it predates the committed tool); T8 criterion 9 RSS figure not located
+in 21/24. Neither moves AC1-AC5.
+
+Next. Publish this entry and section 12; commit only those two paths.
