@@ -1,0 +1,553 @@
+# 69 - cursor trace gate: suite transcripts at HEAD
+
+Purpose: back the verification claim of the logbook entry
+2026-12-10T05:50:00Z (commit 4883a91) with captured transcripts, after an
+independent reviewer found no evidence file for those runs.
+
+Host: Fedora 43, kernel 7.3.5-100.fc43.x86_64. Invoking user: coder.
+Working tree: /home/coder/sm750hdmifb at HEAD 4883a9168fc6a281b291d4bc86fc41b4cbf4a43d
+Captured: 2026-12-10T06:29:29Z
+Scratch logs: /mega/tmp/sm750/cursor-trace-gate/ (transient).
+All commands were run from the repository root. Exit codes are the shell's
+$? for the named command, recorded immediately after it returned.
+
+Summary:
+  make check                        exit 0
+  ./tests/check-hardware-cursor.sh  exit 0  (127 assertions, 29 planted controls)
+  ./tests/check-whitespace.sh       exit 0
+  bash build-package.sh             exit 0
+  ./tests/audit-release.sh          exit 0
+
+============================================================
+SECTION 1: make check
+============================================================
+command: LC_ALL=C LANG=C make check
+exit: 0
+note: the 18-command recipe includes check-hardware-cursor.sh and
+check-sm750-smi.sh; the final line reports 27 fields.
+
+make -C /lib/modules/7.3.5-100.fc43.x86_64/build M=/home/coder/sm750hdmifb/src modules
+make[1]: Entering directory '/usr/src/kernels/7.3.5-100.fc43.x86_64'
+make[2]: Entering directory '/home/coder/sm750hdmifb/src'
+warning: the compiler differs from the one used to build the kernel
+  The kernel was built by: gcc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+  You are using:           gcc (GCC) 14.4.1 20260724 (Red Hat 14.4.1-2)
+make[2]: Leaving directory '/home/coder/sm750hdmifb/src'
+make[1]: Leaving directory '/usr/src/kernels/7.3.5-100.fc43.x86_64'
+./tests/check-drm-module.sh src/sm750hdmidrm.ko
+Measured 75.62 DRM vblanks/s over 120 events (expected 75.00)
+DRM vblank ioctl checks passed: /dev/dri/card0 at 75.00 Hz (expected refresh from /sys/class/drm/card0/device/active_mode_refresh_hz)
+DRM module metadata checks passed: src/sm750hdmidrm.ko
+./tests/check-drm-policy.sh
+CRC uapi check passed: src/sm750_drm.c
+negative control set_crc_source: rejected (exit 1): CRC uapi: sm750_crtc_funcs lacks .set_crc_source
+negative control debugfs_shim: rejected (exit 1): CRC uapi: /mega/tmp/sm750/tmp/sm750-crc-uapi.80VcP6/sm750_drm.c still creates a CRC debugfs file: 7590:	debugfs_create_file("control", 0644, NULL, NULL, NULL);
+negative control early_return: rejected (exit 1): CRC uapi: the CRC tick can return before it re-arms: one region failure ends the stream
+negative control enable_without_region: rejected (exit 1): CRC uapi: sm750_crc_enable does not fail with -ENODEV on missing geometry
+negative control no_frame_counter: rejected (exit 1): CRC uapi: the CRC tick does not publish a frame-counted entry through drm_crtc_add_crc_entry
+negative control no_auto_source: rejected (exit 1): CRC uapi: the source name test does not accept auto
+negative control two_values: rejected (exit 1): CRC uapi: verify_crc_source does not report one CRC value per entry
+negative control window_readonly: rejected (exit 1): CRC uapi: /mega/tmp/sm750/tmp/sm750-crc-uapi.80VcP6/sm750_drm.c: crc_window_bytes is not writable (expected mode 0644)
+negative control clamp_dropped: rejected (exit 1): CRC uapi: sm750_crc_region no longer clamps the window to the visible frame
+negative control version_drift: rejected (exit 1): CRC uapi: /mega/tmp/sm750/tmp/sm750-crc-uapi.80VcP6/sm750_drm.c: SM750_DRM_VERSION '0.6.5' does not match build-package.sh '0.6.20'
+CRC uapi gate and negative controls passed
+Console blank-frame diagnostics check passed: src/sm750_drm.c
+negative control no_message: rejected (exit 1): Console blank: sm750_pipe_enable never names the blank console buffer
+negative control emit_before_program_mode: rejected (exit 1): Console blank: the blank-console diagnostic is emitted before sm750_program_mode()
+negative control no_map_bail: rejected (exit 1): Console blank: the blank-frame helper samples an unmapped buffer
+negative control no_warn_once_latch: rejected (exit 1): Console blank: the latch never guards the diagnostic
+negative control no_recheck: rejected (exit 1): Console blank: the probe never arms the recheck after drm_client_setup()
+negative control unconditional_card_log: rejected (exit 1): Console blank: the success line is not gated on a paint that happened
+Console blank-frame diagnostics checks passed
+Test-pattern fallback checks passed: src/sm750_drm.c
+negative control default_off: rejected (exit 1): Test pattern: /mega/tmp/sm750/tmp/sm750-test-pattern.eS1mxL/sm750_drm.c: test_pattern does not default to auto
+negative control paint_before_program_mode: rejected (exit 1): Test pattern: the test card is painted before sm750_program_mode()
+negative control no_softscale_guard: rejected (exit 1): Test pattern: the painter does not skip a softscaled window
+negative control memcpy_without_pitch: rejected (exit 1): Test pattern: the writer does not copy a full pitch-padded row
+negative control no_cancel_on_disable: rejected (exit 1): Test pattern: sm750_pipe_disable leaves the rotation running
+negative control no_cancel_on_update: rejected (exit 1): Test pattern: a client commit does not stop the rotation
+negative control phase_never_advances: rejected (exit 1): Test pattern: a tick does not advance the palette phase
+negative control per_tick_logging: rejected (exit 1): Test pattern: a rotation tick logs with drm_info
+negative control period_default_zero: rejected (exit 1): Test pattern: /mega/tmp/sm750/tmp/sm750-test-pattern.eS1mxL/sm750_drm.c: test_pattern_period_ms does not default to 5000
+negative control anim_default_zero: rejected (exit 1): Test pattern: /mega/tmp/sm750/tmp/sm750-test-pattern.eS1mxL/sm750_drm.c: test_pattern_anim_ms does not default to 40
+negative control velocity_never_inverted: rejected (exit 1): Test pattern: the disc never reflects off a vertical edge
+negative control disc_frame_logging: rejected (exit 1): Test pattern: an animation tick logs with drm_info
+negative control full_frame_tick: rejected (exit 1): Test pattern: an animation tick does not move the disc
+negative control crc_source_ignored: rejected (exit 1): Test pattern: the paint decision ignores an armed CRC source
+negative control crc_arm_keeps_card: rejected (exit 1): Test pattern: arming a CRC source leaves a paint in flight
+negative control tick_ignores_crc: rejected (exit 1): Test pattern: a tick that lost the race can still paint under an armed CRC source
+negative control one_shot_upload_skip: rejected (exit 1): Test pattern: sm750_pipe_update can skip an upload before stopping the card
+negative control committed_frame_overpainted: rejected (exit 1): Test pattern: an unowned blank frame is not distinguished from a committed client frame
+Test-pattern fallback checks passed
+negative control exact_register_compare: rejected (exit 1): Restore path: the display wait does not compare through the transition mask
+negative control enable_fail_fakes_live_pipe: rejected (exit 1): Restore path: the fail path still fakes a live pipe: drm_crtc_vblank_on(
+negative control display_off_result_discarded: rejected (exit 1): Restore path: the display-off result is discarded
+negative control no_fail_state_registers: rejected (exit 1): Restore path: the fail path does not print PANEL_DISPLAY_CTRL
+Restore path checks passed
+Scratch policy checks passed (38 scripts, resolver before first mktemp, census pinned)
+negative control rsen_gate: rejected (exit 1): sii902x recovery: the readiness wait does not accumulate the plugged (HPD) bit (missing 'plugged = (value & SII902X_PLUGGED_STATUS) ?')
+negative control enxio_retry: rejected (exit 1): sii902x recovery: the retry loop does not distinguish a timeout from a NACK (missing 'ret != -ETIMEDOUT')
+negative control no_bus_clear: rejected (exit 1): sii902x recovery: the retry does not clear the bus first (missing 'sm750_sw_i2c_recover_bus();')
+negative control retry_on_read: rejected (exit 1): sii902x recovery: the EDID read goes through the write retry helper ('sii902x_write_block_retrying' is present)
+negative control abort_on_timeout: rejected (exit 1): sii902x recovery: a write that still times out fails the enable (missing 'return 0;')
+negative control literal_poll: rejected (exit 1): sii902x recovery: the DDC grant poll is not the named 200 ms interval (missing 'msleep(SII902X_DDC_GRANT_POLL_MS);')
+negative control budget_raise: rejected (exit 1): sii902x recovery: the DDC grant budget is not capped at 2000 ms (no match for /^#define SII902X_DDC_GRANT_BUDGET_MS[[:space:]]+2000$/)
+negative control third_attempt: rejected (exit 1): sii902x recovery: the DDC grant request is not limited to one retry (no match for /^#define SII902X_DDC_GRANT_ATTEMPTS[[:space:]]+2$/)
+negative control no_mode_clear: rejected (exit 1): sii902x recovery: the per-mode-set bus clear is not limited to the software path (missing 'if (!use_hardware_i2c) {')
+Sii902x readiness and I2C recovery checks passed
+Sysfs attribute checks passed: src/sm750_drm.c
+negative control renamed_attribute: rejected (exit 1): sysfs attributes: /mega/tmp/sm750/tmp/sm750-sysfs-attr.3V6EQf/sm750_drm.c does not declare DEVICE_ATTR_RO(active_mode); sm750-smi cannot find it
+negative control clear_events_true: rejected (exit 1): sysfs attributes: the sysfs link-status read does not pass clear_events = false; a monitoring read would clear latched interrupt bits
+negative control msleep_in_show: rejected (exit 1): sysfs attributes: vram_total_bytes_show() sleeps; a sysfs read must not block on a delay
+negative control group_on_drm_device: rejected (exit 1): sysfs attributes: sm750_attr_group is not registered on &pdev->dev; /sys/class/drm/cardN/device would carry no attributes
+negative control spin_lock_in_show: rejected (exit 1): sysfs attributes: vram_total_bytes_show() takes a spin or rtnl lock
+negative control counter_bypasses_sysfs_emit: rejected (exit 1): sysfs attributes: b8_mode_failures_show() does not emit through sysfs_emit()
+negative control counter_show_sleeps: rejected (exit 1): sysfs attributes: b8_ready_expired_show() sleeps; a sysfs read must not block on a delay
+negative control counter_show_spin_lock: rejected (exit 1): sysfs attributes: b8_i2c_recoveries_show() takes a spin or rtnl lock
+negative control increment_off_retry_path: rejected (exit 1): sysfs attributes: the b8_i2c_write_timeouts increment is outside the attempt loop: a retried transient would not be counted
+Sysfs attribute checks passed (12 monitoring attributes, 11 GAP-B8 counters, frames_skipped, 9 planted controls)
+ok: a. the helper exists, starts with #!/bin/sh and passes sh -n
+ok: b. modes probe, diagnose, weston, cage, kmscube and x11 dispatch, anything else exits 2
+ok: c. the card is pinned to 0000:01:00.0 and verified bound to sm750hdmidrm
+ok: d. LIBSEAT_BACKEND=noop is exported and no invented backend is set
+ok: e. weston gets its drm backend, device and shell; cage runs without -s; kmscube uses -c and not -n
+ok: f. SECONDS is numeric and clamped to 1..600
+ok: g. the verdict fails on a dead compositor and on a zero vblank delta
+ok: g2. kmscube passes on a clean early exit, fails on a non-zero rc, and cannot pass on zero frames
+ok: h. cleanup sends TERM then KILL from an EXIT trap
+ok: i. no absolute local path and no non-ASCII byte in the helper
+ok: k. weston and cage both run in a private mount namespace with an empty /dev/input, mounted before the exec
+ok: l. the x11 arm runs a root server on :1 with no input device, no VT switch and no TCP listener
+ok: m. the VT is recorded before the client starts and cleanup restores a text console, leaving foreign VTs alone
+ok: n. diagnose matches every node of the device by device number, prints inode and holders, and counts unreadable fd tables
+ok: o1. the x11 arm refuses without SM750_CONSOLE_ACK=1 and no other arm gained a requirement
+ok: o2. the refusal names the console hazard, the mode change and the idle-machine condition
+ok: o3. the ack test runs before the Xorg spawn and before the first DRM master work
+ok: o4. the x11 run records in 00-plan.txt the start VT it will restore
+ok: o5. teardown activates only the recorded start VT and prints the manual recovery command when it cannot
+ok: p1. the wait prints one greppable line per 10 s interval, and probe and diagnose have no wait window
+ok: p2. the input-holder scan reads /proc/*/fd for /dev/input/event*, prints pids with uids and counts unreadable fd tables
+ok: p3. teardown prints the before/after input-holder delta and the Ctrl-Alt-F way back
+ok: p4. the refusal states the consequence in the owner's terms: input follows the VT and the screen keeps the last frame
+negative control no-libseat-export: rejected: FAIL: d: LIBSEAT_BACKEND=noop must be exported; logind and seatd are not usable here
+negative control builtin-backend: rejected: FAIL: d: LIBSEAT_BACKEND=noop must be exported; logind and seatd are not usable here
+negative control cage-vt-switch: rejected: FAIL: e: cage must not be given -s; -s allows VT switching and seat0 belongs to the owner
+negative control kmscube-connector: rejected: FAIL: e: kmscube must be given -c, the frame count
+negative control survived-check-dropped: rejected: FAIL: g: the verdict must record that the compositor did not survive
+negative control vblank-check-dropped: rejected: FAIL: g: the verdict must fail when no vertical blank was counted
+negative control kmscube-exit-is-failure: rejected: FAIL: g2: a clean kmscube exit (rc 0) must not be reported as failure
+negative control kmscube-rc-ignored: rejected: FAIL: g2: the kmscube exit branch must not pass unconditionally; a crashed kmscube (rc 255) would pass
+negative control local-path: rejected: FAIL: i: absolute local path in /mega/tmp/sm750/tmp/sm750-headless-check.ZnTIbt/sm750-headless.sh at line 746
+negative control seconds-zero-clamp: rejected: FAIL: f: SECONDS must have a lower bound of 1
+negative control input-isolation-dropped: rejected: FAIL: k: weston must be started through the input isolation, not exec'd directly
+negative control isolation-one-mode-only: rejected: FAIL: k: cage must be started through the input isolation, not exec'd directly
+negative control x11-sharevts-dropped: rejected: FAIL: l: the server must not claim or switch a VT (-sharevts -novtswitch)
+negative control x11-input-device: rejected: FAIL: l: an InputDevice section would open a real input device as root; the x11 arm must declare none
+negative control x11-abspath-config: rejected: FAIL: l: -config must be a relative path; Xorg refuses an absolute one under elevated privileges
+negative control x11-primarygpu-reintroduced: rejected: FAIL: l: PrimaryGPU must not appear in the x11 Device section; modesetting ignores it there and warns, card selection is done by the OutputClass fragment
+negative control x11-env-note-dropped: rejected: FAIL: l: the run must name the variables a Plasma session on :1 has to start without
+negative control x11-session-script-unset-dropped: rejected: FAIL: l: the generated session script must clear KWIN_DRM_DEVICES for the SM750
+negative control console-restore-dropped: rejected: FAIL: m: cleanup must put the console back; a teardown that only kills leaves the panel dark
+negative control diagnose-card0-only: rejected: FAIL: n: nodes must be matched by device number, not by the literal card0
+negative control vt-restore-hardcoded-tty2: rejected: FAIL: o: teardown must chvt to the recorded start VT
+negative control vt-restore-moved-after-release: rejected: FAIL: o: teardown must chvt to the recorded start VT
+negative control console-ack-removed: rejected: FAIL: o: the x11 arm must refuse unless SM750_CONSOLE_ACK=1 is set
+negative control progress-line-removed: rejected: FAIL: p: the progress line must be printed from inside the wait loop
+negative control progress-burst: rejected: FAIL: p: the progress interval must be 10 s, not one line per loop iteration or per second
+negative control input-delta-removed: rejected: FAIL: p: cleanup must print the input delta at teardown
+negative control pristine: accepted
+Headless helper checks passed (23 assertions, 26 planted controls)
+ok: src/sm750_drm.c:5871 advertises DRIVER_RENDER
+ok: src/sm750_drm.c:5886 advertises DRIVER_RENDER
+ok: src/sm750_drm.c never sets DRIVER_RENDER without DRIVER_MODESET
+ok: both mode_config funcs structs exist and are installed
+ok: drm->mode_config.fb_modifiers_not_supported = 1 follows the funcs selection (lines 5973-5975)
+ok: SM750_DRM_VERSION "0.6.20" matches build-package.sh
+ok: /dev/dri/renderD128 exists and is writable by user coder
+Render node checks passed (7 assertions, 0 planted controls)
+ok: a. the helper exists, starts with #!/bin/sh and passes sh -n
+ok: b. modes show, off and on dispatch, anything else exits 2
+ok: c. show may run unprivileged, off and on refuse without root
+ok: d. the vtconsole is resolved by globbing the class, and an index is never used
+ok: e. bind 0 detaches and bind 1 restores, each read back from sysfs
+ok: f. one EXIT trap restores the state after any non-zero exit and keeps the status
+ok: g. the holder refusal runs first and the unload precedes the load
+ok: h. the version is read back from sysfs after the load
+ok: i. off reports the unload and a failed restore points the operator at on
+ok: k. the order is fbcon detach, PCI unbind, unload, load, PCI rebind, fbcon rebind
+ok: k. the trap restores module, then device, then console, and never on success
+ok: m. off refuses a wedged module before the bind check and names the record to collect
+ok: m. the refcount wait is bounded and its result replaces the single read
+ok: m. every refusal between detach and load prints the full refcount diagnosis
+ok: m. modprobe -r is preceded by a fresh refcount read that refuses on non-zero
+ok: m. show names the wedged Unloading state and the live state
+ok: l. the holder scan matches by dev:inode and prints the node it matched
+ok: j. helper structure checked
+negative control never-restore: rejected: FAIL: f: exactly one EXIT trap must restore the state and re-raise the status
+negative control hardcoded-vtcon: rejected: FAIL: d: a hardcoded vtconsole index is used as the target: 328:TARGET=/sys/class/vtconsole/vtcon1
+negative control modprobe-order-reversed: rejected: FAIL: g: the unload at line 100 must precede the load at line 87
+negative control version-readback-removed: rejected: FAIL: h: the helper must read /sys/module/sm750hdmidrm/version back after the load
+negative control holder-check-dropped: rejected: FAIL: g: the unload must be gated on the holder list, not merely report it
+negative control pci-unbind-dropped: rejected: FAIL: k: the device must be unbound, not only the console
+negative control pci-rebind-dropped: rejected: FAIL: k: the device must be bound again after the load
+negative control refcount-not-reported: rejected: FAIL: k: the module refcount must be printed again right after the unbind
+negative control trap-restores-fbcon-only: rejected: FAIL: k: the restore must reload the module, re-bind the device and re-bind the console
+negative control holder-scan-name-glob: rejected: FAIL: l: the fd scan must compare node identity, not a node name
+negative control wedge-guard-removed: rejected: FAIL: m: off must refuse a module already stuck in Unloading (refcount -1)
+negative control wedge-guard-after-detach: rejected: FAIL: m: the -1 guard at line 47 must precede the bind check at line 8
+negative control poll-unbounded: rejected: FAIL: m: the refcount wait must have a hard iteration bound
+negative control poll-single-read: rejected: FAIL: m: off must gate the unload on a bounded refcount wait
+negative control diagnostics-removed: rejected: FAIL: m: refcnt_diagnostics must follow the refusal after 'after unbinding the device'
+negative control pre-modprobe-reread-removed: rejected: FAIL: m: refcnt_diagnostics must follow the refusal after 'immediately before modprobe -r'
+negative control pristine: accepted
+VT helper checks passed (18 assertions, 16 planted controls)
+ok: a. the helper exists, starts with #!/bin/sh and passes sh -n
+ok: b. run, status and reset dispatch, anything else exits 2
+ok: c. the level is validated against the explicit list before any write
+ok: d. the root check runs before the first write to pm_test
+ok: e. the EXIT trap always writes none and every write is read back
+ok: e2. read_pm_test resolves the bracketed level wherever it sits in the list
+ok: e3. a bracket-free single value resolves and an unreadable file yields ?
+ok: e4. the armed line is printed only after the level has been read back
+ok: e5. a readable log with no driver pm: line names that, not permissions
+ok: e6. a failing or empty journalctl keeps the permission hint
+ok: e7. a driver pm: line still prints indented, byte-compatible with status
+ok: f. the journal snapshot is taken before the freeze and only the delta is read
+ok: g. the verdict requires both completion lines, no failure and unchanged stats
+ok: h. fb0, /dev/fb* and /sys/class/graphics are never used
+ok: i. the usage explains the absent S3, s2idle, freeze, D3hot and the fingerprint
+ok: j. helper structure checked
+negative control trap-removed: rejected: FAIL: e: the EXIT trap must run cleanup and keep the status
+negative control level-validation-removed: rejected: FAIL: c: the level must be validated against the explicit accepted list
+negative control readback-removed: rejected: FAIL: e: the armed level must be read back and printed
+negative control readback-line-anchored: rejected: FAIL: e2: 'none core processors platform [devices] freezer' resolved to 'none', not 'devices': the bracket may sit anywhere in the list
+negative control armed-before-readback: rejected: FAIL: e4: the readback at line 48 must precede the armed line at line 47
+negative control verdict-without-completion: rejected: FAIL: g: a missing suspend-complete line must fail the verdict
+negative control journal-snapshot-removed: rejected: FAIL: f: the journal length must be snapshotted
+negative control stats-file-only: rejected: FAIL: g: the error counters must be read from the suspend_stats directory entries
+negative control pristine: accepted
+PM test helper checks passed (16 assertions, 8 planted controls)
+ok: a script shape, POSIX syntax, root text, default root, no lockdep/tracing dump
+ok: b refused before the first write (uid 1005, exit 1, no directory)
+ok: c missing, unknown and extra arguments refused with exit 2 and no write
+ok: d existing OUTDIR refused with exit 1 and left untouched
+ok: e six files, D-only filter, '=== pid' header, driver and kernel facts
+ok: f empty 02-stacks.txt prints the no-stack verdict and still exits 0
+ok: g status is write-free (no redirection) and prints module, tasks and driver
+negative control stack-loop-removed: rejected: FAIL: e: verdict: output does not contain 'sm750-hang: stacks captured, read 02-stacks.txt first'
+negative control dstate-filter-widened: rejected: FAIL: e: D filter must drop an S-state task: /mega/tmp/sm750/tmp/sm750-hang-check.AO1DhJ/cap/01-tasks.txt unexpectedly has 'zzznond'
+negative control verdict-always-success: rejected: FAIL: f: verdict: output does not contain 'sm750-hang: no stack captured - the task was not in an uninterruptible wait, or /proc/<pid>/stack is not readable'
+Hang helper checks passed (7 assertions, 3 planted controls)
+ok: a newest pair selection (0.6.3 of 0.6.1/0.6.2/0.6.3)
+ok: b version mismatch refused
+ok: c symlink file and symlink directory refused
+ok: d unknown, missing and extra arguments refused with exit 2
+ok: e status exits 0 unprivileged (uid 1005)
+ok: f install refuses without root (exit 1, dnf not called)
+ok: g status invokes dkms exactly once
+ok: h missing tools RPM names both halves and the build hint
+ok: i ownership and mode policy (invoking uid accepted, 0666 file and 0775 directory refused, foreign uid refused)
+ok: j A65 reload guard (bound fbcon refused, --force overrides, name is part of the match)
+negative control guard-removed: rejected: FAIL: j1: bound fbcon reload: exit 0, expected 1
+negative control name-unchecked: rejected: FAIL: j3: bound non-fbcon console reloads: exit 1, expected 0
+negative control force-silent: rejected: FAIL: j2: force line: output does not contain 'sm750-pkg: unloading anyway (--force)'
+sm750-pkg self-tests passed (10 groups: selection, version pair, symlinks, argv, unprivileged status, root gate, single dkms call, missing tools, ownership/mode, A65 reload guard)
+ok: a. pm_probe exists and is declared DEVICE_ATTR_WO
+ok: b. pm_probe is in sm750_attrs[] and the group is registered on the PCI device
+ok: c. the store function reads dev_get_drvdata() and refuses without it
+ok: d. a DRM client holding master refuses the write before either callback
+ok: e. an unregistered device is refused and the callbacks run inside drm_dev_enter
+ok: f. a dedicated mutex serialises and mode_lock is not used
+ok: g. exactly suspend, resume and cycle are accepted, anything else is -EINVAL
+ok: h. every command and result is logged with the 'pm probe: ' prefix
+ok: i. cycle resumes only after a successful suspend
+ok: j. success returns the byte count and a callback failure reaches the caller
+ok: k. the helper drives the attribute through the allowlist and says what a pass means
+negative control master-guard-removed: rejected: FAIL: d: pm_probe_store() does not refuse while a DRM client holds master
+negative control attribute-read-write: rejected: FAIL: a: pm_probe must be declared with DEVICE_ATTR_WO, so the file is 0200 root-only
+negative control mode-lock-instead-of-mutex: rejected: FAIL: f: pm_probe_store() does not take the dedicated mutex
+negative control cycle-resumes-anyway: rejected: FAIL: h: a failed cycle suspend is not logged as resume skipped
+negative control result-not-logged: rejected: FAIL: h: the suspend result is not logged
+negative control result-swallowed: rejected: FAIL: j: a successful invocation must return the byte count
+negative control pristine: accepted
+PM probe gate checks passed (11 assertions, 6 planted controls)
+ok: a. a65_trace is a static bool with mode 0644 and defaults to off
+ok: b. a65_mark() prints A65: through pr_err behind the a65_trace guard
+ok: c. a65_mark() takes no lock and does not sleep
+ok: i. no mark runs with a spinlock held
+ok: d. every expected mark appears exactly once, and the count is documented
+ok: e. the marks bracket their calls and follow the teardown contract
+ok: f. the instrumented lines stay within 80 columns
+ok: g. the remove body follows the teardown contract, not just the mark order
+ok: h. no fbcon-reachable path takes mode_lock blocking (candidate C1)
+ok: j. a65_watchdog_ms is a uint of 8000 ms by default, 0 disables
+ok: k. the watchdog is armed before the first mark on its own workqueue
+ok: l. the callback prints teardown stuck after <mark> and takes no lock
+ok: m. the watchdog is cancelled after the last mark and on unload refusal
+ok: n. the name array carries the 18 teardown marks in execution order
+negative control mode-0444: rejected: FAIL: a: a65_trace must be declared with mode 0644
+negative control pr-debug: rejected: FAIL: b: a65_mark() does not print through pr_err with the A65: prefix
+negative control guard-removed: rejected: FAIL: b: a65_mark() is not guarded by if (a65_trace)
+negative control unplug-swapped: rejected: FAIL: e: 'before unplug' at 43, 'drm_dev_unplug(&sdev->drm);' at 42 and 'after unplug' at 41 are not in order
+negative control pipe-enable-blocking: rejected: FAIL: h: sm750_pipe_enable() must not take mode_lock blocking: fbcon reaches it under console_sem (candidate C1)
+negative control devres-destroy: rejected: FAIL: g: sm750_destroy_shadow_workqueue must not be a devres action: the queue has to die inside .remove
+negative control detach-dropped: rejected: FAIL: e: the shadow queue must die before the vtconsole detaches (a step is missing)
+negative control queue-after-unplug: rejected: FAIL: e: the shadow queue must die before the vtconsole detaches
+negative control mark-in-spinlock: rejected: FAIL: i: an A65 mark runs with a spinlock held: 880: 	a65_mark("shadow worker enter");
+negative control arm-after-first-mark: rejected: FAIL: k: the watchdog must be armed before the first teardown mark
+negative control lock-in-callback: rejected: FAIL: l: a65_watchdog_work() must not use mutex_lock: it must print while .remove holds it
+negative control message-reworded: rejected: FAIL: l: the watchdog must print exactly 'A65: teardown stuck after <mark>'
+negative control no-cancel-at-end: rejected: FAIL: m: the watchdog must be cancelled after the last mark
+negative control short-marks-array: rejected: FAIL: n: a65_teardown_marks[] must hold one entry per teardown mark, 18, not 17
+negative control pristine: accepted
+A65 teardown marks gate checks passed (14 assertions, 14 planted controls)
+ok: a. the snapshot is allocated and freed with async_source
+ok: b. rows are compared against the snapshot over width * sizeof(u32)
+ok: c. only a complete frame over a ready backbuffer can be skipped
+ok: d. a skipped frame uploads nothing, counts itself and arms the vblank
+ok: e. the snapshot is refreshed only from the frame that was uploaded
+ok: f. every write behind the client's back invalidates the snapshot
+ok: g. frames_skipped is exposed like the b8 counters
+ok: h. each frame buffer keeps its own invalidated row shadow
+negative control snapshot-never-refreshed: rejected: FAIL: e: the worker must refresh the snapshot after a successful present
+negative control skip-without-vblank: rejected: FAIL: d: a skipped frame must arm the commit's vblank event
+negative control skip-uncounted: rejected: FAIL: d: a skipped frame must be counted
+negative control testcard-invalidation-removed: rejected: FAIL: f: the test card must invalidate the snapshot
+negative control wrong-buffer-compare: rejected: FAIL: b: the comparison must read the snapshot
+negative control skip-when-different: rejected: FAIL: b: a differing row must fall through to the upload path
+negative control partial-frame-skip: rejected: FAIL: c: the skip must require full-frame damage
+negative control one-row-copy: rejected: FAIL: h: the second buffer's row copy must be allocated
+negative control row-compare-removed: rejected: FAIL: h: an unchanged row must be recognised before copying
+negative control row-invalidation-removed: rejected: FAIL: h: the test card writes VRAM behind the row copies
+negative control row-counters-removed: rejected: FAIL: h: staging-bench must report both row counters and the cursor time
+negative control cursor-time-removed: rejected: FAIL: h: staging-bench must pass the cursor-plane time, not drop the argument
+negative control pristine: accepted
+Identical-frame gate checks passed (8 assertions, 12 planted controls)
+static arm: 115 assertions, 0 failure(s)
+soak helper checks passed (203 assertions, 20 planted controls)
+negative control plane_covers_mode: rejected (exit 1): D1: sm750_pipe_check does not reject a plane framebuffer smaller than the adjusted mode.
+negative control direct_vram_bound: rejected (exit 1): D1: the direct scanout branch does not reject offset + frame_size beyond VRAM with 64-bit arithmetic.
+negative control test_pattern_string: rejected (exit 1): D2: the commit path still reads the test_pattern string instead of the probe-time enum.
+negative control pin_range: rejected (exit 1): D3: sii9024_scl/sii9024_sda are not validated as 0..31 ints before the u8 conversion, or may be equal.
+negative control vram_floor: rejected (exit 1): D4: the minimum-VRAM check does not precede the DMA test carve.
+negative control completion_recheck: rejected (exit 1): R2: the DMA timeout path declares a timeout without re-reading the completion counter.
+negative control enable_fail_reports_live_pipe: rejected (exit 1): A1: the enable fail path still fakes a live pipe or does not mark it down for the next commit.
+negative control edid_sleep: rejected (exit 1): E1: the EDID read taken by get_modes still sleeps or retries under connection_mutex.
+negative control event_get_under_lock: rejected (exit 1): C1: drm_crtc_vblank_get() is not taken outside event_lock with only the arm inside it.
+negative control int_mask_rearm: rejected (exit 1): P2: sm750_hw_init() does not re-arm the DMA1 INT_MASK bit after the chip reset.
+negative control crc_zero_mode: rejected (exit 1): R3: sm750_crc_region_missing() does not reject a zero mode as a missing region.
+negative control crc_guard_lost: rejected (exit 1): R6: a CRC helper or one of its call sites is not inside the 7.0+ guard.
+negative control disable_geometry: rejected (exit 1): R4: sm750_pipe_disable() leaves the previous scanout geometry behind or an upload ignores a cleared pitch.
+negative control header_zero_mode: rejected (exit 1): R5: the scanout debugfs header does not name a zero mode honestly.
+negative control pm_no_suspend_entry: rejected (exit 1): S1: sm750_pm_suspend() does not log both edges of a suspend cycle.
+negative control pm_no_resume_complete: rejected (exit 1): S2: sm750_pm_resume() does not log both edges of a resume cycle.
+negative control pm_silent_failure: rejected (exit 1): S3: a PM callback returns an error code without logging it on every early-return path.
+Whitespace checks passed: 20 pinned file(s), working tree clean
+negative control no-suspend: rejected: scanout_format: the switch does not suspend the pipe before flipping the format
+negative control any-string: rejected: scanout_format: missing in the expected function: return -EINVAL;
+negative control shadow-guard: rejected: scanout_format: missing in the expected function: if (!sdev->shadow_scanout) {
+negative control no-lazy-dither: rejected: scanout_format: missing in the expected function: if (rgb565 && !sdev->dither_output_line) {
+negative control no-snapshot: rejected: scanout_format: missing in the expected function: sdev->rgb565_scanout_snapshot_valid = false;
+negative control no-fit-check: rejected: scanout_format: missing in the expected function: ret = -ENOSPC;
+negative control no-noop: rejected: scanout_format: missing in the expected function: if (sdev->rgb565 == rgb565 && sdev->bbdither == bbdither) {
+negative control no-trim: rejected: scanout_format: missing in the expected function: while (len && (name[len - 1] == '\n' ||
+scanout_format switch checks passed (39 assertions, 8 planted controls)
+colour correction checks passed (51 assertions)
+negative control no_rounding: rejected (FAIL: (a) the neutral red table no longer matches the captured baseline)
+negative control no_brightness: rejected (FAIL: (b) color_brightness=20 does not raise the red codes)
+negative control no_contrast: rejected (FAIL: (c) color_contrast=-50 does not compress the codes toward mid grey)
+negative control no_gain: rejected (FAIL: (d) color_gain_red=120 does not raise the red codes)
+negative control no_clamp: rejected (FAIL: (e) a saturated red table leaves the 5-bit range)
+negative control no_rebuild: rejected (FAIL: (h) the colour setter does not rebuild the tables)
+negative control gamma_literal: rejected (FAIL: (i) panel_gamma does not read the live display control)
+negative control gamma_log_before_resume: rejected (FAIL: (i) panel_gamma logs before the resume re-programs the mode)
+colour correction checks passed (51 assertions, 8 planted controls)
+ok: sh -n
+ok: ASCII only
+ok: root check before the first write
+ok: whitelist of twelve names, no wildcard
+ok: scanout_format enumerated, dma_batch_rows bounded
+ok: colour ranges bounded, panel_gamma enumerated
+ok: cursor_debug enumerated as a boolean
+ok: show reads the mode bits, not -w
+ok: read-only parameter refused by name
+ok: write path checks writability and reads the value back
+ok: behavioural arm
+ok: plant root-check-removed: rejected
+ok: plant whitelist-wildcard: rejected
+ok: plant no-readback: rejected
+ok: plant readonly-set-allowed: rejected
+ok: plant format-any: rejected
+ok: plant no-writable-check: rejected
+ok: plant show-mode-blind: rejected
+Parameter helper checks passed (18 assertions)
+ok: a. both files exist, the wrapper is POSIX sh and passes sh -n
+ok: b. only EV_REL, EV_SYN, REL_X and REL_Y are declared
+ok: c. the device is named 'sm750 probe pointer' and its node is reported
+ok: d. seconds clamp to 1..300, rate to 1..250, pattern is a closed list
+ok: e. every step is REL_X, REL_Y, SYN_REPORT then a rate-derived sleep
+ok: f. cleanup destroys the device on normal completion and on a signal
+ok: g. the wrapper checks root before it reads a single argument
+ok: h. only the three options pass through and the binary is a sibling
+ok: i. the build target, install-tools and .gitignore wiring are present
+negative control keyboard-capability-added: rejected: FAIL: b: the source must not name the capability 'EV_KEY'
+negative control no-signal-destroy: rejected: FAIL: f: SIGINT must be handled so the device is destroyed
+negative control no-clamp: rejected: FAIL: d: the bounds must clamp 'seconds < 1'
+negative control root-check-late: rejected: FAIL: g: the root check at line 40 must precede 'case $1 in' at line 23
+negative control absolute-binary-path: rejected: FAIL: g: the wrapper must contain 'binary=$dir/sm750-mouse'
+negative control pristine: accepted
+Mouse helper checks passed (9 assertions, 5 planted controls)
+DRM mode policy checks passed (17 runtime-guard assertions, 17 planted controls)
+./tests/check-drm-xorg-config.sh
+DRM Xorg isolation checks passed
+./tests/check-drm-packaging.sh
+Unified DRM package checks passed
+./tests/check-release-version.sh
+Release version consistency checks passed: 0.6.20
+./tests/check-softscale-map.sh
+Softscale 2560/2464-to-2048 mapping checks passed
+./tests/check-softscale-sharpen.sh
+Softscale 8% contrast sharpening checks passed
+./tests/check-softscale-codegen.sh src/sm750_dither.o
+Softscale generated-code checks passed
+./tests/check-hardware-cursor.sh
+cursor fixture 96x96: old mid 0x7bef (reproduces the 0x738e defect), new 0x0000 0x0000 0xffdf
+cursor fixture 24x24: 151 visible, 88 antialiased, 42 touching transparency, ring opaque old 3 new 1, alpha<128 opaque old 3 new 0, non-premultiplied 0
+Hardware cursor plane checks passed (127 assertions, 29 planted controls)
+./tests/check-shadow-dma.sh
+negative control dma1-bit10: rejected: Wrong DMA1 interrupt bit: #define INT_MASK_DMA1                                 BIT(9)
+negative control row-min-bytes: rejected: A single shadow row is still gated by shadow_dma_min_bytes.
+negative control exact-match-park: rejected: Shadow rows are still parked only at the 4096-byte batch-row size.
+negative control batch-limit-literal: rejected: DMA batch limit is not derived from the scanout pitch: dma_batch_limit = min_t(size_t, (size_t)sdev->staging_rows * sdev->scanout_pitch, SM750_DRM_DMA_STAGING_SIZE);
+negative control dma-default-on: rejected: enable_dma is not off by default: SM750_DRM_DEFAULT_ENABLE_DMA=1
+negative control dma-desc-throughput: rejected: enable_dma description does not name the measured throughput: 59 MB/s
+negative control dma-timeout-short: rejected: DMA timeout 5000 us does not cover 524288 B at 59 MB/s (8887 us)
+Shadow DMA safety checks passed (65 assertions, 7 planted controls)
+./tests/check-backbuffer-staging.sh
+Full-frame backbuffer staging checks passed
+./tests/check-shadow-async.sh
+Asynchronous shadow mailbox checks passed
+./tests/check-shadow-source-damage.sh
+Shadow source-difference damage checks passed
+python3 tests/test-vblank-timer.py
+Vblank timer schedule passed: normal
+Vblank timer schedule passed: time-lock
+Vblank timer schedule passed: event-lock
+Vblank timer schedule passed: superseded
+Vblank timer schedule passed: cancel-enable
+Vblank timer schedule passed: sync-stop
+./tests/test-bbdither-rgb565
+bbdither RGB565 checks passed
+./tests/test-scale-optimizations
+Packed scaler, unrolled span and fixed-sharpen checks passed
+python3 tests/test-staging-results.py
+...................
+----------------------------------------------------------------------
+Ran 19 tests in 1.020s
+
+OK
+./tests/check-sm750-smi.sh
+planted control 'field-without-getter' rejected: /mega/tmp/sm750/tmp/sm750-smi-gate.RywLns/plant1.bin --list-fields -> exit 1, 'sm750-smi: internal error: field table entry 27 has no getter or metadata'
+planted control 'hardcoded-version' rejected: fixture version 9.9.9, planted tool printed '0.6.2'
+planted control 'zero-instead-of-na' rejected: attribute absent, planted tool printed '0', expected n/a
+planted control 'ansi-with-no-color' rejected: --no-color output carried an ESC byte (exit 0)
+planted control 'minus-one-is-malformed' rejected: active_crtc -1 reported as malformed (exit 3): 'crtc.index: n/a (malformed active_crtc attribute)'
+planted control 'set-ignores-mode-bits' rejected: read-only parameter attempted, exit 1: 'sm750-smi: /mega/tmp/sm750/tmp/sm750-smi-gate.RywLns/plant6-fixture/sys/module/sm750hdmidrm/parameters/read_only_param: cannot write: Permission denied (EACCES)'
+planted control 'access-instead-of-mode-bits' rejected: mode 0444/0422 classified by access(2), not by the mode bits
+planted control 'set-skips-domain-check' rejected: color_gain_red=20 written past the 50..150 domain (exit 0)
+planted control 'set-does-not-write' rejected: --set alpha_param=2 exited 0 and left ''
+sm750-smi checks passed (27 fields, 16 fixtures, 9 planted controls)
+
+real	3m27,518s
+user	1m2,368s
+sys	1m54,882s
+MAKE_CHECK_EXIT=0
+
+============================================================
+SECTION 2: ./tests/check-hardware-cursor.sh
+============================================================
+command: ./tests/check-hardware-cursor.sh
+exit: 0
+
+cursor fixture 96x96: old mid 0x7bef (reproduces the 0x738e defect), new 0x0000 0x0000 0xffdf
+cursor fixture 24x24: 151 visible, 88 antialiased, 42 touching transparency, ring opaque old 3 new 1, alpha<128 opaque old 3 new 0, non-premultiplied 0
+Hardware cursor plane checks passed (127 assertions, 29 planted controls)
+
+============================================================
+SECTION 3: ./tests/check-whitespace.sh
+============================================================
+command: ./tests/check-whitespace.sh
+exit: 0
+
+Whitespace checks passed: 20 pinned file(s), working tree clean
+
+============================================================
+SECTION 4: bash build-package.sh
+============================================================
+command: LC_ALL=C LANG=C bash build-package.sh
+exit: 0
+
+dpkg-deb: building package 'sm750hdmifb' in '/home/coder/sm750hdmifb/dist/sm750hdmifb_0.6.20_all.deb'.
+dpkg-deb: building package 'sm750hdmifb-tools' in '/home/coder/sm750hdmifb/dist/sm750hdmifb-tools_0.6.20_amd64.deb'.
+/home/coder/sm750hdmifb/dist/sm750hdmifb_0.6.20_all.deb
+/home/coder/sm750hdmifb/dist/sm750hdmifb-0.6.20-source.tar.gz
+/home/coder/sm750hdmifb/dist/sm750hdmifb-tools_0.6.20_amd64.deb
+/home/coder/sm750hdmifb/dist/SHA256SUMS
+
+============================================================
+SECTION 5: ./tests/audit-release.sh
+============================================================
+command: ./tests/audit-release.sh
+exit: 0
+
+Release audit passed: /home/coder/sm750hdmifb/dist/RELEASE-AUDIT.txt
+
+============================================================
+SECTION 6: finding-3 rebuttal - the staged 0.6.20 tree is gated
+============================================================
+Claim under test: build/package/sm750hdmifb_0.6.20_all/.../src/sm750_drm.c:3381
+is the pre-fix ungated pr_info.
+
+command: sed -n '3378,3383p' build/package/sm750hdmifb_0.6.20_all/usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c
+		WRITE_ONCE(sdev->cursor_write_ns,
+			   ktime_get_ns() - start_ns);
+		if (cursor_debug) {
+			pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
+				location, write_address,
+				(unsigned long long)sdev->cursor_location_writes,
+
+command: sed -n '3378,3383p' src/sm750_drm.c
+		WRITE_ONCE(sdev->cursor_write_ns,
+			   ktime_get_ns() - start_ns);
+		if (cursor_debug) {
+			pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
+				location, write_address,
+				(unsigned long long)sdev->cursor_location_writes,
+
+command: cmp build/package/sm750hdmifb_0.6.20_all/usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c src/sm750_drm.c
+identical, exit 0
+
+command: grep -n build .gitignore
+1:# Kernel build output
+12:/build/
+
+Result: line 3380 is `if (cursor_debug) {` and 3381 is the guarded
+pr_info in both trees; the staged source is identical to HEAD source.
+The finding is a misreading: the staged tree is post-fix.
+
+============================================================
+SECTION 7: tools/ac4-measure-selftest.sh (after the provenance edit)
+============================================================
+command: ./tools/ac4-measure-selftest.sh
+exit: 0
+note: run after the provenance header of tools/ac4-measure.sh was
+amended; the header is a comment, the logic is unchanged.
+
+CASE clean PASS raw=185 kept=185 drop_dup=0 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE repeat PASS raw=245 kept=185 drop_dup=60 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE below PASS raw=185 kept=185 drop_dup=0 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE cursorreset PASS raw=4740 kept=185 drop_dup=4555 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE lost-zero PASS raw=185 kept=185 drop_dup=0 drop_out=0 kept_file=185 oow=0 dup_ts=0
+CASE lost-repeat PASS raw=245 kept=245 drop_dup=0 drop_out=0 kept_file=245 oow=0 dup_ts=60
+CASE lost-check PASS raw=245 kept=185 drop_dup=60 drop_out=0 kept_file=185 oow=0 dup_ts=0
+SELFTEST: PASS 6 cases, window 999.000000..1037.000000

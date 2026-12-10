@@ -10031,3 +10031,69 @@ fixtures, 9 planted controls); ./tests/check-hardware-cursor.sh rc 0 (127
 assertions, 29 planted controls); ./tests/check-whitespace.sh rc 0 (20 pinned
 files, tree clean); bash build-package.sh rc 0 (0.6.20 source tar and both debs
 rebuilt); ./tests/audit-release.sh rc 0.
+
+## 2026-12-10T06:30:03Z - reviewer corrections: evidence, provenance, rebuttal
+
+Trigger: independent review of 4883a91 returned verdict `warning` with four
+record-integrity findings. Three are real and are corrected here; the fourth
+is a misreading and is rebutted with the file content.
+
+Corrects the 2026-12-10T05:50:00Z entry: it claimed `make check` rc 0,
+`./tests/check-hardware-cursor.sh` rc 0, `bash build-package.sh` rc 0 and
+`./tests/audit-release.sh` rc 0 with no transcript under docs/evidence/ to
+back the runs. The claim was true but unrecorded. All four suites plus
+`./tests/check-whitespace.sh` were re-run at HEAD 4883a91 on 2026-12-10 and
+captured in one file: docs/evidence/runtime/69-cursor-trace-gate-suites.txt.
+Real exit codes, all 0: make check (18-command recipe, sm750-smi 27 fields, 16
+fixtures, 9 planted controls); tests/check-hardware-cursor.sh (127 assertions,
+29 planted controls); tests/check-whitespace.sh (20 pinned files, tree clean);
+build-package.sh (0.6.20 source tar and both debs rebuilt); audit-release.sh
+("Release audit passed"). No check was weakened and none failed.
+
+Corrects the same entry, second defect: the sentence "the comment at :420-422
+now says the count is observable only with cursor_debug=1" carried a bare line
+range that resolves to nothing. The comment is at
+tests/check-hardware-cursor.sh:443-445. The old text is left untouched; this
+entry is the correction.
+
+Corrects the same entry, third defect: tools/ac4-measure.sh still claimed its
+capture and restore logic was byte-identical to the 2026-12-06 scratch copy
+/mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh (sha256 046d5bd9..., 276
+lines). Commit 4883a91 changed exactly that logic. The header is amended in
+place to name the divergences: the saved cursor_debug read at
+tools/ac4-measure.sh:145-146, the restore at :154-155, the force-and-verify
+block at :172-177, cursor_debug_after in run-meta.txt at :159 and
+cursor_debug_before at :188. The sha256 and the 276-line count of the scratch
+copy are kept; they are still true. The "byte-identical" wording is replaced by
+an explicit statement that the copy is no longer byte-identical.
+
+Rebutted, not changed: the reviewer read
+build/package/sm750hdmifb_0.6.20_all/usr/src/sm750hdmifb-0.6.20/src/sm750_drm.c:3381
+as the pre-fix ungated pr_info. It is the guarded one. `sed -n '3378,3383p'` on
+that path prints, in order, `WRITE_ONCE(sdev->cursor_write_ns,`,
+`ktime_get_ns() - start_ns);`, `if (cursor_debug) {`, then the
+`pr_info("cursor write: ...` line at 3381. `cmp` reports the staged file
+identical to src/sm750_drm.c, so the staged tree carries HEAD's source. /build/
+is gitignored (.gitignore:12): the tree is build output, not a committed
+deliverable, and it was not rebuilt for this finding. The sed output, the cmp
+result and the .gitignore line are quoted in section 6 of
+docs/evidence/runtime/69-cursor-trace-gate-suites.txt.
+
+Confirmed, no change: tools/sm750-smi.c:1468 cites src/sm750_drm.c:366 for the
+cursor_debug row, and `module_param(cursor_debug, bool, 0644);` is at
+src/sm750_drm.c:366. The citation is correct.
+
+[INFERENCE] Premises: the five suites above returned 0 at HEAD 4883a91; the
+staged 0.6.20 source is byte-identical to HEAD source. Conclusion: the static
+and packaging verification of the cursor trace gate holds at HEAD, and the
+staged package is post-fix. Confidence 0.95 - the runs are transcribed from
+this session, not re-verified by a second party.
+
+Outcome: PASS for the three documentation corrections and the rebuttal; the
+runtime half of the gate remains open as B9 and is unchanged by this entry.
+Supersedes: none (corrects 2026-12-10T05:50:00Z, which stays as written).
+
+Evidence: docs/evidence/runtime/69-cursor-trace-gate-suites.txt.
+
+Files touched: docs/evidence/runtime/69-cursor-trace-gate-suites.txt,
+tools/ac4-measure.sh (provenance header only), docs/LOGBOOK.md.

@@ -31,9 +31,14 @@
 # Provenance: recovered 2026-12-06 from the scratch helper
 #   /mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh
 #   sha256 046d5bd97d9873d87fff7c6e82a4f1f7294e68ae23b7ea7653db263fdaeb83a8,
-#   276 lines. Only the paths (script root), the git_head read and this header
-#   differ from that copy; the capture, filter, dedupe, self-check and restore
-#   logic is byte-identical.
+#   276 lines. The paths (script root), the git_head read and this header
+#   differ from that copy. Since commit 4883a91 the capture and restore logic
+#   differs too, deliberately: the saved cursor_debug is read at :145-146, the
+#   restore puts it back at :154-155, the capture forces it and refuses to open
+#   the window unless it reads Y at :172-177, and run-meta.txt carries
+#   cursor_debug_before at :188 and cursor_debug_after at :159. That copy is
+#   therefore no longer byte-identical to this script outside the paths and the
+#   git_head read; it remains the source the rest of the logic came from.
 #
 # git_head: the owner runs this as root under sudo while the tree is owned by
 # coder (uid 1005), so `git -C "$REPO" rev-parse HEAD` refuses with
