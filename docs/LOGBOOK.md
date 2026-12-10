@@ -10285,3 +10285,122 @@ docs/LOGBOOK.md.
 Verified: ./tests/check-whitespace.sh rc 0 (20 pinned files) run after the
 edits and before the commit; git ls-remote origin refs/heads/main compared
 with git rev-parse HEAD after the push.
+
+## 2026-12-10T06:48:21Z - gem-implementer (subagent) - A80: the A65 mitigation has a measured cost
+
+Trigger: docs/evidence/runtime/70-cursor-gate-reload.txt section 7 recorded the
+two commit-wait timeouts as an anomaly and section 9.2 explained them from the
+source order in sm750_pci_remove(). Both sections say what the mechanism is but
+neither records the cost as a defect, so a reload that prints two `*ERROR*`
+lines had no row a reader could find. The parent session asked for exactly one
+new row and one logbook entry, documentation only. This entry records that
+documentation change: no file under src/, packaging/, tools/ or tests/ was
+touched, no fix was attempted, and no modprobe, rpm, sysfs write, VT or seat
+action was performed by this agent.
+
+[EXTRACTED] The two lines, from docs/evidence/runtime/70-cursor-gate-reload.txt
+section 7 (log indices 1876 and 1878), captured by the owner's reload of
+release 6 on 2026-12-10:
+
+  [ 7494.328824] sm750hdmidrm 0000:01:00.0: [drm] *ERROR* [CRTC:37:crtc-0] commit wait timed out
+  [ 7504.568883] sm750hdmidrm 0000:01:00.0: [drm] *ERROR* [PLANE:36:plane-0] commit wait timed out
+
+[EXTRACTED] The driver's own marks in the same buffer (section 9.2):
+`[ 7491.257013] A65: teardown stuck after before atomic_shutdown`, then the
+flip_done and commit-wait pair at 7494.328781/7494.328824, the same pair at
+7504.568842/7504.568883, the console switch to VGA+ 80x25 at 7504.597643 and
+`[ 7504.897541] [drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on
+minor 0`. 7504.897541 - 7491.257013 = 13.640528 s.
+
+[EXTRACTED] Two vblank waits precede them, at 7483.896172 (`[CRTC:37:crtc-0]
+vblank wait timed out`, WARNING at drivers/gpu/drm/drm_atomic_helper.c:1927)
+and 7484.921181 (`vblank wait timed out on crtc 0`, WARNING at
+drivers/gpu/drm/drm_vblank.c:1329).
+
+[EXTRACTED] No such line appears after 7504.897541. Section 7's post-reload
+scan for error/warn/timeout/fail/BUG/Oops returned nothing, and section 9.2
+states the full-buffer grep finds the two lines at 1876 and 1878 only, both
+before the "Initialized" line at 1880. The unload completes: the module is
+re-initialised 0.33 s after the last timeout.
+
+[EXTRACTED] The source order, re-read at HEAD 4b8dd4d:
+
+  src/sm750_drm.c:7429	sm750_vblank_timer_stop(sdev, true);
+  src/sm750_drm.c:7433	drm_atomic_helper_shutdown(&sdev->drm);
+
+[EXTRACTED] That order is deliberate, not accidental. `git log --oneline -1
+cb157fc` returns "fix: name the unload wedge - ordered teardown, no blocking
+mode_lock from fbcon (T4)", `git show cb157fc --stat` shows src/sm750_drm.c and
+tests/check-a65-trace.sh (517 insertions, 74 deletions), and
+`git log -L7427,7435:src/sm750_drm.c` shows the hunk: 9fbb123 (0.6.10) ran
+`drm_atomic_helper_shutdown` and then `sm750_vblank_timer_stop`, and cb157fc
+moved `sm750_vblank_timer_stop` in front of the shutdown. docs/DEFECTS.md:150
+(A65) records the status "open, mitigated; not reproduced on 0.6.11 in two
+deliberate attempts (2026-11-28)" and the detail section states "ordered
+teardown stands as the mitigation".
+
+[INFERENCE] Premises: remove stops the driver's vblank source at
+src/sm750_drm.c:7429 before the shutdown commit at src/sm750_drm.c:7433; a
+commit tail waits for a vblank before it reports done (the 7483.896 warning is
+exactly that wait expiring); the driver's hrtimer is the only vblank source; the
+core prints one "commit wait timed out" per object it waited on. Conclusion: the
+shutdown commit has no vblank left to wait for, so its wait runs to the drm core
+timeout and each atomic object is reported in turn, the CRTC at 7494.328824 and
+the PLANE 10.24 s later at 7504.568883. That the 7494/7504 waits are the
+shutdown commit and not another fbdev commit is an inference from the
+7491.257013 mark, which places remove inside drm_atomic_helper_shutdown.
+Confidence 0.85, unchanged from section 9.2, which derived the same conclusion
+from the same evidence.
+
+Decision: append one row, A80, to table 1 of docs/DEFECTS.md with severity S4,
+and record the tradeoff here. No existing row is renumbered or edited, no
+section 7 or section 9 text in the evidence file is changed, and src/ is
+untouched: the tradeoff is recorded, not changed.
+
+Rationale: the mitigation for a wedge that needed a power cycle (A65, S1) is
+worth a 13.6 s unload, and nothing in this measurement argues for reverting it;
+A65 has not been reproduced since cb157fc and its closing condition is a wedge
+that captures a stack, not a fast unload. What was missing was a record that the
+mitigation is not free. Recording it as a defect keeps the cost visible to the
+next reader, and it warns the two places that would otherwise be misled: a test
+or tool that greps the ring for `*ERROR*` after a reload will match these two
+lines, and a reader who finds them without this row may read a slow unload as a
+real failure. S4 is a judgement, stated as one in the row: no rendered frame, no
+commit outcome and no register changes, so the only costs are elapsed time in
+the remove path and two log lines.
+
+Alternatives rejected: fixing it by restoring the 9fbb123 order (that is the
+order cb157fc replaced because it was implicated in the A65 wedge; it would
+trade a measured 14 s for an unmeasured hang); suppressing the core's message
+(the text is emitted by drm core, not by src/, and silencing it would hide a
+real timeout if one ever occurs elsewhere); recording it only in the logbook
+without a table row (the table is where a reader looks for defects, and a
+logbook entry alone is not findable from the defect list); editing A65's status
+to mention the cost (A65's status describes whether the wedge is closed, and
+mixing the mitigation's cost into it would obscure both).
+
+Outcome: recorded. docs/DEFECTS.md carries A80 at S4 with the measured lines,
+the 13.640528 s span, the source order, the commit that introduced it and the
+mechanism marked MEASURED or INFERENCE as above. The intro census line of
+docs/DEFECTS.md ("76 rows in table 1", "A32 to A77") was already stale before
+this change, because A78 and A79 were appended without it; it is left unchanged
+here rather than edited in a row-only task, and that staleness is noted so the
+next census pass can fix it deliberately. Push and ls-remote agreement are
+recorded under Verified below.
+
+Supersedes: nothing. This entry adds a defect; it does not correct a prior
+entry. It refines, without changing, the "neither is a defect" verdict of the
+2026-12-10T06:45:03Z entry and of section 9.3 of the evidence file: those
+verdicts are about the staging-geometry lines (correctly not a defect) and about
+the timeouts not being a driver fault, and A80 does not contradict either - it
+records the cost of a deliberate ordering as its own row.
+
+Evidence: docs/evidence/runtime/70-cursor-gate-reload.txt section 7 (the two
+lines as found) and section 9.2 (source order, commit history, mechanism).
+
+Files touched: docs/DEFECTS.md, docs/LOGBOOK.md.
+
+Verified: ./tests/check-whitespace.sh rc 0 run after both edits and before the
+commit; git status --short shows only the two owned paths; git show --stat of
+the commit; git ls-remote origin refs/heads/main compared with git rev-parse
+HEAD after the push.
