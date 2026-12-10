@@ -1,0 +1,189 @@
+70 - the owner's reload of the cursor-trace gate
+================================================
+
+Recorded: 2026-12-10 by gem-implementer (subagent), repo HEAD 4628728,
+host kernel 7.3.5-100.fc43.x86_64, package sm750hdmifb-0.6.20-6.fc43.noarch.
+
+This file records a reload performed by the owner of the machine, not by this
+agent. Nothing here was done by the agent: no modprobe, no rpm, no sysfs write,
+no VT or seat action, no signal to another uid. Every command below is
+read-only and re-run in this session against the state the owner left behind.
+Where a "before" figure cannot be re-observed because the reload already
+happened, the provenance of that figure is named instead of being presented as
+a fresh measurement.
+
+1. Method
+---------
+Read the installed package identity, the loaded module's srcversion and the
+on-disk module's version/srcversion; count the gated trace lines in the kernel
+log and date each one against the re-initialisation of the module; read the
+five parameters that decide the cursor and staging paths; check whether a
+compositor is running under the desktop uid; scan the log after the
+re-initialisation for error, warning or timeout lines. All log access goes
+through the allowlisted `sudo -n /usr/bin/dmesg`.
+
+2. Commands and output
+----------------------
+Re-run at HEAD 4628728, wall clock 2026-12-10T06:38:17Z..06:39:04Z
+(09:38..09:39 MSK, host local time is UTC+3).
+
+  $ rpm -q sm750hdmifb
+  sm750hdmifb-0.6.20-6.fc43.noarch
+
+  $ uname -r
+  7.3.5-100.fc43.x86_64
+
+  $ cat /sys/module/sm750hdmidrm/srcversion
+  29CEF0B311DA20C42874C0F
+
+  $ modinfo -F version /lib/modules/$(uname -r)/extra/sm750hdmidrm.ko.xz
+  0.6.20
+
+  $ modinfo -F srcversion /lib/modules/$(uname -r)/extra/sm750hdmidrm.ko.xz
+  29CEF0B311DA20C42874C0F
+
+  $ readlink -f /lib/modules/$(uname -r)/extra/sm750hdmidrm.ko.xz
+  /usr/lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz
+
+  $ TZ=UTC ls -l --time-style=+%Y-%m-%dT%H:%M:%SZ <that path>
+  -rw-r--r-- 1 root root 86004 2026-12-10T06:24:07Z .../extra/sm750hdmidrm.ko.xz
+
+  $ cat /proc/uptime
+  8192.85 244150.04        (first reading, 06:38:17Z)
+  8208.75 244646.67        (second reading, 06:38:33Z)
+  8239.79 ...              (third reading, 06:39:04Z)
+
+The loaded srcversion and the on-disk srcversion are equal, so the module
+running now is the module in the installed image, and that image is release 6.
+
+3. srcversion before and after
+------------------------------
+After (measured here): 29CEF0B311DA20C42874C0F, loaded and on disk.
+Before (not re-observable): D583E51A151BDB2A5D9ED58, the pre-fix release-5
+build. That value is not a fresh measurement of this session; it is the value
+recorded for release 5 in docs/evidence/mesa-gallium/36-release5-cursor-write.txt
+line 6 and line 18, and in docs/evidence/mesa-gallium/ACCEPTANCE.md:605
+(`sm750hdmifb-0.6.20-5`, module 0.6.20, srcversion D583E51A151BDB2A5D9ED58).
+The difference between the two values is the evidence that a different binary
+is now loaded: the source of the gated build differs from release 5 in
+src/sm750_drm.c, so the build-id hash changes with it.
+
+4. Re-initialisation, and when it happened
+------------------------------------------
+  $ sudo -n /usr/bin/dmesg | grep -n 'Initialized sm750hdmidrm'
+  1422:[    3.003361] [drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on minor 0
+  1880:[ 7504.897541] [drm] Initialized sm750hdmidrm 0.6.20 for 0000:01:00.0 on minor 0
+
+Line 1422 is the boot-time load. Line 1880 is the owner's reload. Boot time
+computed from `date -u +%s` minus `/proc/uptime` in one shell is
+2026-12-10T04:21:44Z, so uptime 7504.897541 is 2026-12-10T06:26:48Z. The
+on-disk module was written at 06:24:07Z, about two and a half minutes before
+the load, which is consistent with an install followed by a reload. The agent
+has no record of the owner's exact commands; the ordering is an inference from
+these timestamps, not an observation of the install.
+
+5. Trace lines: count and timestamps, before and after the reload
+-----------------------------------------------------------------
+  $ sudo -n /usr/bin/dmesg | grep -c 'cursor write:'
+  3
+
+  $ sudo -n /usr/bin/dmesg | grep -n 'cursor write:'
+  1742:[   54.560209] cursor write: location=0x21803bc address_written=1 location_writes=1 address_writes=5 active=1 blank=0 errors=0
+  1743:[   56.898522] cursor write: location=0x21803bc address_written=1 location_writes=2 address_writes=8 active=2 blank=0 errors=0
+  1744:[   56.916690] cursor write: location=0x21803bc address_written=1 location_writes=3 address_writes=10 active=3 blank=0 errors=0
+
+All three lines sit at uptimes 54.560209 to 56.916690, inside the boot-time
+load of section 4 (the pre-fix release-5 module that ran until the reload) and
+before the reload at 7504.897541. Zero lines appear after the reload. Elapsed
+time since the reload at the first reading was 8192.85 - 7504.897541 = 687.9 s,
+not the 631 s carried in the handoff, because the two readings were taken at
+different moments; the figure here is the one measured in this session.
+
+The parameter at check time was `N`:
+
+  $ for p in disable_hardware_cursor cursor_debug backbuffer_staging \
+        async_updates test_pattern; do printf '%s=' "$p"; \
+        cat /sys/module/sm750hdmidrm/parameters/$p; done
+  disable_hardware_cursor=N
+  cursor_debug=N
+  backbuffer_staging=Y
+  async_updates=Y
+  test_pattern=auto
+
+6. Limitation: no compositor was running
+----------------------------------------
+  $ pgrep -u 1005 kwin; echo "kwin_rc=$?"
+  kwin_rc=1
+
+  $ pgrep -c -u 1005 plasmashell; echo "plasmashell_rc=$?"
+  0
+  plasmashell_rc=1
+
+No kwin process and no plasmashell process exist under uid 1005 (coder, the
+desktop uid). No compositor was driving the cursor at check time. The absence
+of trace lines after the reload is therefore consistent with the gate but is
+NOT yet a measurement under a real Plasma workload. A session with no cursor
+activity cannot distinguish "gated" from "nothing happened to trace". The
+runtime half of B9 stays open; this file does not close it.
+
+Remaining step for B9, unchanged: the owner works in Plasma for a while, then
+`sudo -n /usr/bin/dmesg | grep -c 'cursor write:'` must still return 3, and
+`sudo -n /usr/bin/dmesg | grep 'cursor write:' | tail -1` must show an uptime
+older than 7504.897541. A positive control is
+`sudo -n /usr/local/sbin/sm750-param set cursor_debug Y`, which must make the
+count grow.
+
+7. Anomaly, recorded and not diagnosed
+--------------------------------------
+Immediately before the re-initialisation, during the teardown of the old
+module:
+
+  1876:[ 7494.328824] sm750hdmidrm 0000:01:00.0: [drm] *ERROR* [CRTC:37:crtc-0] commit wait timed out
+  1878:[ 7504.568883] sm750hdmidrm 0000:01:00.0: [drm] *ERROR* [PLANE:36:plane-0] commit wait timed out
+
+Two commit-wait timeouts, ten seconds apart, on crtc-0 and then plane-0,
+followed by the successful re-initialisation at 7504.897541. The handoff named
+only the plane-0 line; the crtc-0 line at 7494.328824 is also present and is
+recorded here as found. No cause is asserted: the sequence is consistent with
+the old module's last commits being torn down mid-flight, but this file holds
+no observation that proves it.
+
+Backbuffer staging geometry changes across the reload:
+
+  $ sudo -n /usr/bin/dmesg | grep -n 'backbuffer staging enabled'
+  1444:[    3.506937] ... (1572864 bytes per buffer)
+  1452:[    4.135908] ... (1572864 bytes per buffer)
+  1741:[   54.002335] ... (4147200 bytes per buffer)
+  1793:[ 3859.031574] ... (1572864 bytes per buffer)
+  1881:[ 7505.408594] ... (1572864 bytes per buffer)
+  1889:[ 7506.037461] ... (1572864 bytes per buffer)
+  1891:[ 8087.720309] ... (4147200 bytes per buffer)
+
+At the reload the frame geometry produced 1572864 bytes per buffer, which is
+1024x768 at 16 bits per pixel; at 8087.720309 a later re-probe produced
+4147200 bytes per buffer, which is 1920x1080 at 16 bits per pixel and is half
+the 8294400-byte figure the handoff quotes for that mode (8294400 is the
+double-buffered total). The two geometries are recorded side
+by side without a diagnosis. The difference means the display mode changed
+after the reload, so a future cursor measurement should note the geometry it
+ran under.
+
+After the re-initialisation at 7504.897541 the log carries no error, warning,
+timeout, failure or oops line:
+
+  $ sudo -n /usr/bin/dmesg | awk '$2+0>7504.897541' \
+      | grep -Ei 'error|warn|timeout|fail|BUG|Oops'
+  (no output, exit 1)
+
+8. Verdict
+----------
+static half CONFIRMED live, runtime half under Plasma still open (B9)
+
+The gated binary is installed and loaded: package release 6, srcversion
+29CEF0B311DA20C42874C0F both loaded and on disk, and it differs from the
+release-5 value D583E51A151BDB2A5D9ED58. In 687.9 s of uptime after the reload
+the gated trace produced zero lines while `cursor_debug=N`, against three
+lines from the pre-fix module earlier in the same boot. That confirms the gate
+is live and quiet at its default. It does not confirm the gate holds under a
+Plasma workload, because no compositor was running; that measurement is B9's
+remaining step and B9 is not closed.

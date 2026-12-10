@@ -10097,3 +10097,89 @@ Evidence: docs/evidence/runtime/69-cursor-trace-gate-suites.txt.
 
 Files touched: docs/evidence/runtime/69-cursor-trace-gate-suites.txt,
 tools/ac4-measure.sh (provenance header only), docs/LOGBOOK.md.
+
+## 2026-12-10T06:40:00Z - gem-implementer (subagent) - owner reloaded the cursor-trace gate
+
+Trigger: the parent session reported that the owner installed the release-6
+package and reloaded the module, which is the step B9 named as its blocker and
+which the agent cannot perform. This entry records that reload as evidence. It
+is a record-only change: no file under src/, packaging/, tools/ or tests/ was
+touched, and no modprobe, rpm, sysfs write, VT or seat action was performed by
+this agent.
+
+[EXTRACTED] Re-run in this session at HEAD 4628728, 2026-12-10T06:38Z:
+`rpm -q sm750hdmifb` -> `sm750hdmifb-0.6.20-6.fc43.noarch`;
+`cat /sys/module/sm750hdmidrm/srcversion` -> `29CEF0B311DA20C42874C0F`;
+`modinfo -F srcversion` on the on-disk
+/lib/modules/7.3.5-100.fc43.x86_64/extra/sm750hdmidrm.ko.xz -> the same
+`29CEF0B311DA20C42874C0F`; `modinfo -F version` -> `0.6.20`.
+
+[EXTRACTED] `sudo -n /usr/bin/dmesg | grep -n 'Initialized sm750hdmidrm'` gives
+two lines: `[ 3.003361]` (boot load) and `[ 7504.897541]` (the owner's reload).
+Boot time from `date -u +%s` minus `/proc/uptime` is 2026-12-10T04:21:44Z, so
+the reload is 2026-12-10T06:26:48Z; the on-disk module was written
+06:24:07Z, about two and a half minutes earlier.
+
+[EXTRACTED] `sudo -n /usr/bin/dmesg | grep -c 'cursor write:'` -> `3`, and all
+three lines are at uptimes 54.560209, 56.898522 and 56.916690, i.e. before the
+reload; the last is `[ 56.916690] cursor write: location=0x21803bc
+address_written=1 location_writes=3 address_writes=10 active=3 blank=0
+errors=0`. Zero such lines in the 687.9 s of post-reload uptime measured here.
+Parameters at check time: disable_hardware_cursor=N, cursor_debug=N,
+backbuffer_staging=Y, async_updates=Y, test_pattern=auto.
+
+[EXTRACTED] No compositor was running: `pgrep -u 1005 kwin` empty (rc 1) and
+`pgrep -c -u 1005 plasmashell` -> 0 (rc 1). After the re-initialisation,
+`sudo -n /usr/bin/dmesg | awk '$2+0>7504.897541' | grep -Ei
+'error|warn|timeout|fail|BUG|Oops'` returns nothing (exit 1). Before it, two
+teardown timeouts: `[ 7494.328824] ... [CRTC:37:crtc-0] commit wait timed out`
+and `[ 7504.568883] ... [PLANE:36:plane-0] commit wait timed out`. Backbuffer
+staging geometry is 1572864 bytes per buffer at the reload (1024x768x16) and
+4147200 at `[ 8087.720309]` (1920x1080x16, the 8294400 total double-buffered).
+The geometry change is recorded, not diagnosed.
+
+[INFERENCE] Premises: the loaded and on-disk srcversions are equal and are
+29CEF0B311DA20C42874C0F; that value differs from the release-5 value
+D583E51A151BDB2A5D9ED58 recorded at
+docs/evidence/mesa-gallium/36-release5-cursor-write.txt:6 and :18; the trace
+count is unchanged and every line predates the reload. Conclusion: the gated
+binary is the one running, and with cursor_debug=N it emitted no trace line in
+the 687.9 s observed. Confidence 0.9 - the count and the reload are measured,
+but the "before" srcversion is a document value, not a measurement of this
+session, because the reload had already happened.
+
+[INFERENCE] Premises: no kwin and no plasmashell process under uid 1005, so no
+compositor was driving the cursor. Conclusion: the zero count is consistent
+with the gate but is not a measurement under a Plasma workload; a quiet
+session cannot distinguish "gated" from "nothing to trace". B9 therefore stays
+open and its remaining step is unchanged: the owner uses Plasma for a while,
+`sudo -n /usr/bin/dmesg | grep -c 'cursor write:'` must stay at 3, and
+`sudo -n /usr/bin/dmesg | grep 'cursor write:' | tail -1` must show an uptime
+older than 7504.897541. Positive control: `sudo -n
+/usr/local/sbin/sm750-param set cursor_debug Y` must make the count grow.
+
+Decision: record the reload as evidence 70, add one status line to the B9 row
+in docs/evidence/EVIDENCE-GAPS.md pointing at it, and leave B9 at `GAP`.
+
+Rationale: the static half of the gate is now confirmed live on the installed
+binary, which is more than B9 had, but the runtime half needs a real Plasma
+session; closing B9 on a session with no compositor would be exactly the
+weakening the contributor contract forbids. The B9 row is edited in place by
+appending a dated update to its existing text, so no history is deleted.
+
+Alternatives rejected: closing B9 (no compositor was running, so the workload
+half is unmeasured); re-running the count as the only evidence (it repeats the
+same quiet-session measurement); leaving the two commit-wait timeouts out (they
+are in the log and a reader will find them).
+
+Outcome: PARTIAL - static half confirmed live, runtime half under Plasma still
+open (B9). Supersedes: none.
+
+Evidence: docs/evidence/runtime/70-cursor-gate-reload.txt.
+
+Files touched: docs/evidence/runtime/70-cursor-gate-reload.txt,
+docs/evidence/EVIDENCE-GAPS.md, docs/LOGBOOK.md.
+
+Verified: ./tests/check-whitespace.sh rc 0 (20 pinned files, working tree
+clean) run after the edits; git ls-remote origin refs/heads/main compared with
+git rev-parse HEAD after the push.
