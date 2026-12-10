@@ -38,7 +38,7 @@ matches these lines.
 | `color_gain_green` | int | `100` | 50 to 150; same backend condition | `src/sm750_drm.c:353` |
 | `color_gain_blue` | int | `100` | 50 to 150; same backend condition | `src/sm750_drm.c:355` |
 | `panel_gamma` | bool | `0` (`N`) | `0` or `1`; read back as `N` or `Y` | `src/sm750_drm.c:360` |
-| `cursor_debug` | bool | `0` | `0` or `1` | `src/sm750_drm.c:366` |
+| `cursor_debug` | bool | `0` | `0` or `1`; gates the cursor atomic-check lines and the per-write `cursor write:` trace line. With `0` a Plasma session logs nothing from that path while the counters still advance | `src/sm750_drm.c:366` |
 | `dma_batch_rows` | uint | `16` | 1 to 128 rows; clamped at sampling (`src/sm750_drm.c:2917`) | `src/sm750_drm.c:371` |
 | `staging_timing` | bool | `0` | `0` or `1` | `src/sm750_drm.c:372` |
 | `crc_window_bytes` | uint | `262144` | 4096 to 4294967295 bytes; rounded down to a multiple of 4 and clamped to the visible scanout area (`src/sm750_drm.c:3830`) | `src/sm750_drm.c:380` |

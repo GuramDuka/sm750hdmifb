@@ -2,9 +2,11 @@
 # ac4-measure.sh - one AC4 window with a correct dmesg cursor, a bounded
 # window and a self-check on the result.
 #
-# Purpose: capture the staging-bench dmesg lines emitted while the owner moves
-# the pointer, decide AC4 with tools/staging-results.py window mode, and restore
-# the saved staging_timing on every exit path.
+# Purpose: capture the staging-bench and cursor-write dmesg lines emitted while
+# the owner moves the pointer, decide AC4 with tools/staging-results.py window
+# mode, and restore the saved staging_timing and cursor_debug on every exit
+# path. The cursor-write trace exists only while cursor_debug=Y, so the capture
+# forces it on and puts the saved value back afterwards.
 #
 # Usage:   sudo tools/ac4-measure.sh
 #          DRYRUN=1 tools/ac4-measure.sh
@@ -23,6 +25,9 @@
 # Needs:   root for the module parameter through the allowlisted
 #          `sudo -n /usr/local/sbin/sm750-param` helper (set then restore) and
 #          for dmesg; python3; tools/staging-results.py beside this script.
+#          Both staging_timing and cursor_debug are written, so both parameters
+#          must be settable; the capture sees no cursor-write line unless
+#          cursor_debug is Y.
 # Provenance: recovered 2026-12-06 from the scratch helper
 #   /mega/tmp/sm750/ac4-r2-audit/ac4-measure-fixed.sh
 #   sha256 046d5bd97d9873d87fff7c6e82a4f1f7294e68ae23b7ea7653db263fdaeb83a8,
@@ -107,9 +112,10 @@ if [ "${DRYRUN:-0}" = 1 ]; then
   cat <<EOF
 DRYRUN: planned steps, no parameter write and no capture window.
   1. out dir: $OUT ($OUT_WHY); mkdir -p, chmod 0755, files chmod a+r
-  2. save: sudo -n $PARAM get staging_timing
-  3. trap EXIT: restore the saved value on every path
-  4. set: sudo -n $PARAM set staging_timing Y
+  2. save: sudo -n $PARAM get staging_timing and cursor_debug
+  3. trap EXIT: restore both saved values on every path
+  4. set: sudo -n $PARAM set staging_timing Y and cursor_debug Y, then require
+     cursor_debug to read Y before the window opens (no Y, no cursor lines)
   5. window bounds: clock_now() before/after the loop (${CAPTURE_SECS} s),
      minus/plus ${MARGIN} s margin -> window_lo, window_hi
   6. capture ${CAPTURE_SECS} s of new dmesg lines at ~1 Hz with a monotonic
@@ -119,7 +125,7 @@ DRYRUN: planned steps, no parameter write and no capture window.
   8. self-check (H4): out-of-window kept lines, raw/kept ratio, unique
      timestamp fraction; fail exit 4 WINDOW-SELFCHECK
   9. write $META (utc start/end, uname -r, module version, git HEAD,
-     staging_timing before/after, window_lo/hi, counts)
+     staging_timing and cursor_debug before/after, window_lo/hi, counts)
  10. python3 $PARSER --window $DMESG_FILE | tee $RESULT
  11. print final line "RESULT: PASS|FAIL <token> out=$OUT" (exit 0 vs 1/2/3/4)
 EOF
@@ -131,15 +137,21 @@ chmod 0755 "$OUT"
 
 SAVED=$(sudo -n "$PARAM" get staging_timing)
 [ -n "$SAVED" ] || { echo "ERROR: empty staging_timing from $PARAM" >&2; exit 1; }
+SAVED_CURSOR=$(sudo -n "$PARAM" get cursor_debug)
+[ -n "$SAVED_CURSOR" ] || { echo "ERROR: empty cursor_debug from $PARAM" >&2; exit 1; }
 
 AFTER=unknown
+CURSOR_AFTER=unknown
 restore() {
   rc=$?
   sudo -n "$PARAM" set staging_timing "$SAVED" \
     || echo "WARN: staging_timing restore failed; value is still Y" >&2
+  sudo -n "$PARAM" set cursor_debug "$SAVED_CURSOR" \
+    || echo "WARN: cursor_debug restore failed; value is still Y" >&2
   AFTER=$(sudo -n "$PARAM" get staging_timing || true)
+  CURSOR_AFTER=$(sudo -n "$PARAM" get cursor_debug || true)
   if [ -f "$META" ]; then
-    printf 'staging_timing_after=%s\nexit_code=%s\n' "${AFTER:-unknown}" "$rc" >> "$META"
+    printf 'staging_timing_after=%s\ncursor_debug_after=%s\nexit_code=%s\n' "${AFTER:-unknown}" "${CURSOR_AFTER:-unknown}" "$rc" >> "$META"
     chmod a+r "$META" 2>/dev/null || true
   fi
   exit "$rc"
@@ -152,6 +164,12 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 sudo -n "$PARAM" set staging_timing Y
+sudo -n "$PARAM" set cursor_debug Y
+CURSOR_NOW=$(sudo -n "$PARAM" get cursor_debug || true)
+[ "$CURSOR_NOW" = Y ] || {
+  echo "ERROR: cursor_debug reads '${CURSOR_NOW:-unknown}', not Y; the cursor-write trace is off and the capture needs cursor_debug=Y" >&2
+  exit 1
+}
 
 UTC_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 MODVER=$(cat /sys/module/sm750hdmidrm/version 2>/dev/null || echo unknown)
@@ -162,6 +180,7 @@ GITHEAD=$(resolve_head)
   printf 'module_version=%s\n' "$MODVER"
   printf 'git_head=%s\n' "$GITHEAD"
   printf 'staging_timing_before=%s\n' "$SAVED"
+  printf 'cursor_debug_before=%s\n' "$SAVED_CURSOR"
   printf 'out_dir=%s\nout_dir_reason=%s\n' "$OUT" "$OUT_WHY"
 } > "$META"
 

@@ -1,0 +1,168 @@
+68 - the per-write cursor trace ignored cursor_debug
+====================================================
+
+Recorded: 2026-12-10 by gem-implementer (subagent), repo HEAD 3f9e5f4,
+module sm750hdmifb 0.6.20, kernel 7.3.5-100.fc43.x86_64.
+
+This file is read-only analysis of a defect and of the patch that gates the
+trace line. No module reload, no install, no register write, no VT or seat
+action, no signal to another uid was performed for it. The live command below
+reads the running module's parameter file and the kernel log through the
+allowlisted `sudo -n /usr/bin/dmesg`; nothing was written to sysfs.
+
+1. Defect
+---------
+The vblank cursor work printed a trace line on every cursor location or
+address write with no parameter test, while the two neighbouring debug hooks
+return early when `cursor_debug` is false.
+
+Pre-fix source at HEAD 3f9e5f4:
+
+    $ git show 3f9e5f4:src/sm750_drm.c | sed -n '3378,3385p'
+		WRITE_ONCE(sdev->cursor_write_ns,
+			   ktime_get_ns() - start_ns);
+		pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
+			location, write_address,
+			(unsigned long long)sdev->cursor_location_writes,
+			(unsigned long long)sdev->cursor_address_writes,
+			(unsigned long long)sdev->cursor_writes_active,
+
+The parameter itself:
+
+    $ git show 3f9e5f4:src/sm750_drm.c | grep -n 'cursor_debug'
+    308:static bool cursor_debug;
+    366:module_param(cursor_debug, bool, 0644);
+    405:MODULE_PARM_DESC(cursor_debug,
+    406:	"Log cursor plane atomic check state (default off)");
+
+So the parameter was documented as gating the atomic-check log only, and the
+per-write line ignored it.
+
+2. Static proof of the fix
+--------------------------
+The trace line is now inside a `cursor_debug` test. The deferral counters and
+the nanosecond timestamp stay outside it and stay unconditional.
+
+    $ grep -n 'static bool cursor_debug;\|module_param(cursor_debug\|MODULE_PARM_DESC(cursor_debug,\|if (cursor_debug) {\|pr_info("cursor write:' src/sm750_drm.c
+    308:static bool cursor_debug;
+    366:module_param(cursor_debug, bool, 0644);
+    405:MODULE_PARM_DESC(cursor_debug,
+    3380:		if (cursor_debug) {
+    3381:			pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
+
+Counter and timestamp sites, unchanged and before the guard:
+
+    $ grep -n 'cursor_writes_active++\|cursor_writes_blank++\|cursor_location_writes++\|cursor_address_writes++\|cursor_vblank_errors++\|WRITE_ONCE(sdev->cursor_write_ns' src/sm750_drm.c
+    3302:	sdev->cursor_address_writes++;
+    3363:			sdev->cursor_writes_active++;
+    3365:			sdev->cursor_writes_blank++;
+    3367:			sdev->cursor_location_writes++;
+    3372:			sdev->cursor_address_writes++;
+    3378:		WRITE_ONCE(sdev->cursor_write_ns,
+    3848:		sdev->cursor_address_writes++;
+    3917:					sdev->cursor_vblank_errors++;
+    3922:					sdev->cursor_vblank_errors++;
+
+The two neighbouring hooks keep their early return:
+
+    $ grep -n '!cursor_debug' src/sm750_drm.c
+    3634:	if (!cursor_debug) {
+    3702:	if (!cursor_debug) {
+
+`sm750_cursor_debug_check` is defined at src/sm750_drm.c:3629 and returns at
+:3635 with `cursor_debug_last.valid = false;`; `sm750_cursor_debug_update` is
+defined at src/sm750_drm.c:3698 and returns at :3703 with
+`cursor_debug_update_last.valid = false;`. Clearing `valid` means a later
+0 -> 1 toggle logs the next state again.
+
+The description now covers both sites, src/sm750_drm.c:405-406:
+
+    MODULE_PARM_DESC(cursor_debug,
+	"Log cursor plane atomic check state and the per-write trace (default off)");
+
+The format string is byte-identical to the pre-fix line, so the field names
+the AC4 parser reads (`location=`, `address_written=`, `location_writes=`,
+`address_writes=`, `active=`, `blank=`, `errors=`) are unchanged.
+
+3. Live pre-fix proof on the running host
+-----------------------------------------
+Measured while the pre-fix build was still loaded, so the parameter was off
+and the trace line printed anyway.
+
+    $ cat /sys/module/sm750hdmidrm/parameters/cursor_debug
+    N
+    $ cat /sys/module/sm750hdmidrm/version
+    0.6.20
+    $ sudo -n /usr/bin/dmesg | grep -c 'cursor write:'
+    3
+    $ sudo -n /usr/bin/dmesg | grep 'cursor write:' | tail -3
+    [   54.560209] cursor write: location=0x21803bc address_written=1 location_writes=1 address_writes=5 active=1 blank=0 errors=0
+    [   56.898522] cursor write: location=0x21803bc address_written=1 location_writes=2 address_writes=8 active=2 blank=0 errors=0
+    [   56.916690] cursor write: location=0x21803bc address_written=1 location_writes=3 address_writes=10 active=3 blank=0 errors=0
+
+[FACT] The parameter reads `N` and the log carries three `cursor write:`
+lines. Three lines produced while the gate that supposedly controls them was
+off is the defect, independent of how many lines a session produces.
+
+[INFERENCE] The count stopped at 3 because the pointer was idle after uptime
+57 s; a moving pointer adds lines at the measured rate below. The three lines
+are consecutive location writes 1, 2, 3, so they are the work function's own
+trace and not a stray match.
+
+4. Measured flood rate
+----------------------
+docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt, an AC4 capture from a
+real Plasma session with the pointer moving, records:
+
+  - 1723 `cursor write:` lines, first [41321.394706], last [41386.511271]
+  - window [41320.190000, 41387.890000], 67.700 s of kernel clock
+  - 901 `staging-bench` lines, 2624 lines in total
+  - staging_timing N -> Y -> N, so the benchmark was the only other producer
+
+[INFERENCE] 1723 lines over 65.117 s between the first and the last trace is
+about 26 lines per second; the file's own summary states about 25 lines per
+second. At roughly 120 bytes per line that is about 190 KB per minute, which
+fills a default 1 MiB kernel ring in about five minutes and evicts everything
+else the driver logged. That is the log flood the owner reports as lag after
+some minutes of Plasma use.
+
+5. Runtime half: NOT YET OBSERVED
+---------------------------------
+The static half is proven above and by
+`./tests/check-hardware-cursor.sh` (127 assertions, 29 planted controls,
+including a planted control that removes the guard and must be rejected). The
+runtime half needs a reload of the gated module, which the agent cannot do:
+no privilege to modprobe, and a reload blanks the owner's screen.
+
+Owner step that closes it, after installing the rebuilt 0.6.20-6 pair
+(sm750hdmifb and sm750hdmifb-tools) and reloading the module:
+
+    cat /sys/module/sm750hdmidrm/parameters/cursor_debug
+    # expect N (the default)
+    sudo -n /usr/bin/dmesg | grep -c 'cursor write:'
+    # record this number, then use Plasma for several minutes with pointer
+    # motion
+    sudo -n /usr/bin/dmesg | grep -c 'cursor write:'
+    # must equal the number recorded before the session
+
+Positive control, so a silent log is distinguishable from a broken build:
+
+    sudo -n /usr/local/sbin/sm750-param set cursor_debug Y
+    sudo -n /usr/bin/dmesg | grep -c 'cursor write:'
+    # move the pointer; the count must grow
+    sudo -n /usr/local/sbin/sm750-param set cursor_debug N
+    sudo -n /usr/bin/dmesg | grep -c 'cursor write:'
+    # move the pointer; the count must not grow
+
+Status: NOT YET OBSERVED. The closing commands and the blocked reason are
+recorded in docs/evidence/EVIDENCE-GAPS.md as B9.
+
+6. What did not change
+----------------------
+- The counters `cursor_writes_active`, `cursor_writes_blank`,
+  `cursor_location_writes`, `cursor_address_writes` and
+  `cursor_vblank_errors` are incremented exactly as before.
+- `WRITE_ONCE(sdev->cursor_write_ns, ...)` is still recorded on every pass.
+- The format string and the field order are unchanged.
+- The atomic-check hook behaviour is unchanged.
+- The module version stays 0.6.20; only the package release moves to 6.

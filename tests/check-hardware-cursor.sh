@@ -110,6 +110,7 @@ check_cursor_debug() {
 	local file=$1
 	local f=0
 	local body fmt token new_code
+	local work trace_line from guard
 
 	probe() {
 		if ! grep -F -- "$1" "$file" >/dev/null; then
@@ -127,7 +128,7 @@ check_cursor_debug() {
 	assertions=$((assertions + 1))
 	probe 'module_param(cursor_debug, bool, 0644);'
 	probe 'MODULE_PARM_DESC(cursor_debug,'
-	probe '"Log cursor plane atomic check state (default off)"'
+	probe '"Log cursor plane atomic check state and the per-write trace (default off)"'
 
 	body=$(body_of "$file" \
 		'static void sm750_cursor_debug_check(struct drm_plane *plane,')
@@ -149,6 +150,28 @@ check_cursor_debug() {
 	done
 	if ! printf '%s\n' "$fmt" | grep -F -- 'decoded' >/dev/null; then
 		echo "Cursor-debug log format lacks the decoded source in $file" >&2
+		f=1
+	fi
+	assertions=$((assertions + 1))
+
+	# The per-write trace line must obey the same parameter as the
+	# atomic-check line: with cursor_debug off (the default) a Plasma session
+	# must emit no "cursor write:" line at all. The guard has to sit on the
+	# pr_info itself, within three lines above it.
+	work=$(body_of "$file" "static void sm750_cursor_work_fn")
+	trace_line=$(grep -n -F 'pr_info("cursor write:' <<<"$work" |
+		head -n 1 | cut -d: -f1) || true
+	guard=""
+	if [ -n "$trace_line" ] && [ "$trace_line" -gt 1 ]; then
+		from=$((trace_line - 3))
+		if [ "$from" -lt 1 ]; then
+			from=1
+		fi
+		guard=$(printf '%s\n' "$work" |
+			sed -n "${from},$((trace_line - 1))p")
+	fi
+	if ! grep -F 'if (cursor_debug) {' <<<"$guard" >/dev/null; then
+		echo "The cursor write trace line is not gated by cursor_debug in $file" >&2
 		f=1
 	fi
 	assertions=$((assertions + 1))
@@ -417,8 +440,9 @@ check_cursor_commit_cache() {
 		return 1
 	fi
 	assertions=$((assertions + 1))
-	# The write count has to be observable from the log, because a stationary
-	# pointer must leave it silent.
+	# The write count is observable from the log only with cursor_debug=1;
+	# with the default parameter both a stationary and a moving pointer leave
+	# the log silent while the counters still advance.
 	if ! grep -F 'pr_info("cursor write:' <<<"$work" >/dev/null; then
 		echo "Missing cursor write diagnostic line in $f" >&2
 		return 1
@@ -1600,6 +1624,20 @@ fi
 controls=$((controls + 1))
 if ( check_cursor_vblank_deferral "$scratch/no-active-fields.c" ) >/dev/null 2>&1; then
 	echo "Planted control accepted: deferral counters dropped" >&2
+	fail=1
+fi
+
+# Planted control 29: drop the cursor_debug guard on the per-write trace, so
+# the default build floods the ring buffer on every pointer move again.
+cp "$source_file" "$scratch/trace-ungated.c"
+sed -i 's/if (cursor_debug) {/if (1) {/' "$scratch/trace-ungated.c"
+if grep -F 'if (cursor_debug) {' "$scratch/trace-ungated.c" >/dev/null; then
+	echo "Planted control did not apply: trace guard removed" >&2
+	exit 1
+fi
+controls=$((controls + 1))
+if ( check_cursor_debug "$scratch/trace-ungated.c" ) >/dev/null 2>&1; then
+	echo "Planted control accepted: trace guard removed" >&2
 	fail=1
 fi
 

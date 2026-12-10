@@ -403,7 +403,7 @@ MODULE_PARM_DESC(double_shadow,
 MODULE_PARM_DESC(disable_hardware_cursor,
 	"Disable the hardware cursor plane and use software cursor rendering");
 MODULE_PARM_DESC(cursor_debug,
-	"Log cursor plane atomic check state (default off)");
+	"Log cursor plane atomic check state and the per-write trace (default off)");
 MODULE_PARM_DESC(enable_dma,
 	"Opt-in eight-row DMA1 shadow uploads (default off): on a full "
 	"1920x1080 RGB565 frame memcpy_toio measured 171 MB/s against "
@@ -3377,13 +3377,15 @@ static void sm750_cursor_work_fn(struct kthread_work *work)
 		}
 		WRITE_ONCE(sdev->cursor_write_ns,
 			   ktime_get_ns() - start_ns);
-		pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
-			location, write_address,
-			(unsigned long long)sdev->cursor_location_writes,
-			(unsigned long long)sdev->cursor_address_writes,
-			(unsigned long long)sdev->cursor_writes_active,
-			(unsigned long long)sdev->cursor_writes_blank,
-			(unsigned long long)sdev->cursor_vblank_errors);
+		if (cursor_debug) {
+			pr_info("cursor write: location=%#x address_written=%u location_writes=%llu address_writes=%llu active=%llu blank=%llu errors=%llu\n",
+				location, write_address,
+				(unsigned long long)sdev->cursor_location_writes,
+				(unsigned long long)sdev->cursor_address_writes,
+				(unsigned long long)sdev->cursor_writes_active,
+				(unsigned long long)sdev->cursor_writes_blank,
+				(unsigned long long)sdev->cursor_vblank_errors);
+		}
 	}
 	if (write_location)
 		sdev->cursor_committed_location = location;
@@ -3600,11 +3602,13 @@ static void sm750_cursor_encode(struct sm750_drm_device *sdev,
 }
 
 /*
- * KWin submits an atomic commit every frame, so an unconditional pr_info per
- * check would flood the ring buffer. Log only when the cursor state changes;
- * clearing valid while the parameter is off makes a later 0 -> 1 toggle log
- * the next state again. The statics are diagnostic only: a stale line is
- * acceptable, so no lock is taken here.
+ * cursor_debug gates both log sites: the atomic-check line below and the
+ * per-write trace in sm750_cursor_work_fn. KWin submits an atomic commit every
+ * frame and the vblank work runs on every pointer move, so an unconditional
+ * pr_info at either site floods the ring buffer. The check line logs only when
+ * the cursor state changes; clearing valid while the parameter is off makes a
+ * later 0 -> 1 toggle log the next state again. The statics are diagnostic
+ * only: a stale line is acceptable, so no lock is taken here.
  */
 struct sm750_cursor_debug_state {
 	int x1;

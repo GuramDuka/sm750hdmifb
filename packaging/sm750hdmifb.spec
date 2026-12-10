@@ -24,7 +24,7 @@
 
 Name:           sm750hdmifb
 Version:        0.6.20
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        DKMS source for the SM750G10 SiI9024A HDMI DRM-KMS driver
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -359,6 +359,16 @@ exit 0
 %doc README.md LICENSE docs/RELEASE-NOTES.md docs/TESTING.md packaging/copyright
 
 %changelog
+* Thu Dec 10 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-6
+- Release 0.6.20-6: the per-write cursor trace now requires cursor_debug=1.
+  sm750_cursor_work_fn printed "cursor write:" on every cursor location or
+  address write regardless of the parameter, at about 25 lines per second in
+  a moving-pointer Plasma session (1723 lines in a 67.7 s window, see
+  docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt), which flooded the
+  kernel ring buffer. The line is now wrapped in if (cursor_debug), so a
+  default build (cursor_debug=N) logs nothing from that path; the deferral
+  counters and the cursor_write_ns timestamp stay unconditional, and the
+  atomic-check line is gated as before. Set cursor_debug=1 to get the trace.
 * Fri Dec 04 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-5
 - Release 0.6.20-5: defer the cursor location write to the vertical blank.
   The commit path now publishes the newest composed location and arms a

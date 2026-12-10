@@ -19,9 +19,10 @@
 #   lost-check   the self-check disabled: the cursor-reset run (every poll
 #                re-appends the ring) must still be refused with exit 4.
 # Every case also checks window_lo=999.000000 and window_hi=1037.000000
-# (START=1000.0, CAPTURE_SECS=36), staging_timing saved and restored on every
-# exit path, an output directory readable by a non-root review, and - for a
-# capture started as another user - a real 40-hex git_head in run-meta.txt.
+# (START=1000.0, CAPTURE_SECS=36), staging_timing and cursor_debug saved and
+# restored on every exit path, an output directory readable by a non-root
+# review, and - for a capture started as another user - a real 40-hex git_head
+# in run-meta.txt.
 #
 # A case fails when the run's exit status or any figure differs from the
 # expected one; the case is named on stderr and the exit status is 1. A check
@@ -307,6 +308,10 @@ case_result() {
       || why+=("staging_timing_before=$(field "$meta" staging_timing_before) want=N")
     [ "$(field "$meta" staging_timing_after)" = N ] \
       || why+=("staging_timing_after=$(field "$meta" staging_timing_after) want=N (restore)")
+    [ "$(field "$meta" cursor_debug_before)" = N ] \
+      || why+=("cursor_debug_before=$(field "$meta" cursor_debug_before) want=N")
+    [ "$(field "$meta" cursor_debug_after)" = N ] \
+      || why+=("cursor_debug_after=$(field "$meta" cursor_debug_after) want=N (restore)")
     [ "$(tail -n 1 "$state")" = N ] \
       || why+=("param state after run is $(tail -n 1 "$state"), want N")
     case "$(field "$meta" git_head)" in

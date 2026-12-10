@@ -9953,3 +9953,81 @@ and the revision-12 replan reason are 2026-12-04 records and were not edited.
 Verified: python3 yaml.safe_load rc 0, ./tests/check-whitespace.sh rc 0 (20
 pinned files, working tree clean), file is ASCII. Files touched:
 docs/plan/20261202-sm750-mesa-gallium/plan.yaml and this entry.
+
+## 2026-12-10T05:50:00Z - gem-implementer (subagent) - the cursor write trace now requires cursor_debug
+
+Trigger: the parent session measured that the per-write cursor trace ignored
+the parameter meant to control it. `cat
+/sys/module/sm750hdmidrm/parameters/cursor_debug` printed `N` while
+`sudo -n /usr/bin/dmesg | grep -c 'cursor write:'` returned 3, and the rate
+evidence showed the flood the owner reports as lag.
+
+[FACT] At HEAD 3f9e5f4, src/sm750_drm.c:3380 called `pr_info("cursor write:
+...")` unconditionally inside `sm750_cursor_work_fn`, while the neighbouring
+hooks return early when the parameter is false: `sm750_cursor_debug_check`
+defined at src/sm750_drm.c:3629 with its guard at :3634, and
+`sm750_cursor_debug_update` defined at src/sm750_drm.c:3698 with its guard at
+:3702. `static bool cursor_debug;` sits at :308, `module_param(...)` at :366,
+`MODULE_PARM_DESC` at :405.
+
+[FACT] docs/evidence/mesa-gallium/38-ac4-acceptance-arm-r5.txt records 1723
+`cursor write:` lines in a real Plasma session, first [41321.394706], last
+[41386.511271], inside window [41320.190000, 41387.890000]; the file states
+about 25 lines per second, roughly 190 KB per minute into a 1 MiB ring.
+
+[FACT] The defect reproduced live on the running 0.6.20 module: parameter `N`,
+three trace lines at uptimes [54.560209], [56.898522] and [56.916690]
+(docs/evidence/runtime/68-cursor-write-trace-gate.txt).
+
+Decision: wrap the pr_info in `if (cursor_debug) {` at src/sm750_drm.c:3380;
+keep the five deferral counters and `WRITE_ONCE(sdev->cursor_write_ns, ...)`
+unconditional and before the guard; keep the format string byte-identical so
+the AC4 parser keeps its fields; extend `MODULE_PARM_DESC` and the hook
+comment to name both log sites; state the gating in docs/PARAMETERS.md.
+
+Rationale: the printk is the flood, the counters are the diagnostic data. With
+the default N the path must log nothing while the counters still advance, so
+the diagnostic keeps its data and loses only the ring-buffer pressure.
+
+Alternatives rejected: deleting the trace (loses the AC4 diagnostic); a
+ratelimited printk (still floods at a lower rate, and the parameter already
+exists to gate it); dynamic debug (root-only on this host, and the parameter
+is the documented control).
+
+Tests: tests/check-hardware-cursor.sh gained a source probe that the trace
+line is preceded within three lines by the guard, plus planted control 29 that
+strips the guard and must be rejected; the comment at :420-422 now says the
+count is observable only with cursor_debug=1. Pre-fix the suite exited 1 with
+"The cursor write trace line is not gated by cursor_debug in
+<file>" and the missing new description string; post-fix it passes with 127
+assertions and 29 planted controls.
+
+Supporting changes: docs/PARAMETERS.md cursor_debug row; tools/ac4-measure.sh
+saves, forces and restores cursor_debug beside staging_timing and records
+cursor_debug_before/cursor_debug_after in run-meta.txt; its selftest asserts
+both parameters are restored on every exit path; packaging release 5 -> 6 on
+both specs with a dated changelog entry.
+
+[INFERENCE] With the parameter at its default N a Plasma session now produces
+zero `cursor write:` lines. The runtime half is NOT YET OBSERVED: closing it
+needs a module reload, which the agent cannot do (no privilege to modprobe,
+and a reload blanks the owner's screen). The owner step and the closing
+command are recorded as B9.
+
+Outcome: PARTIAL - static and test halves PASS, runtime half open as B9.
+Supersedes: none.
+
+Evidence: docs/evidence/runtime/68-cursor-write-trace-gate.txt and the B9 row
+in docs/evidence/EVIDENCE-GAPS.md.
+
+Files touched: src/sm750_drm.c, tests/check-hardware-cursor.sh,
+tools/ac4-measure.sh, tools/ac4-measure-selftest.sh, docs/PARAMETERS.md,
+packaging/sm750hdmifb.spec, packaging/sm750hdmifb-tools.spec,
+docs/evidence/runtime/68-cursor-write-trace-gate.txt,
+docs/evidence/EVIDENCE-GAPS.md, docs/LOGBOOK.md.
+
+Verified: make check rc 0 (18-command recipe, sm750-smi still 27 fields, 16
+fixtures, 9 planted controls); ./tests/check-hardware-cursor.sh rc 0 (127
+assertions, 29 planted controls); ./tests/check-whitespace.sh rc 0 (20 pinned
+files, tree clean); bash build-package.sh rc 0 (0.6.20 source tar and both debs
+rebuilt); ./tests/audit-release.sh rc 0.

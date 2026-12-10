@@ -19,7 +19,7 @@
 
 Name:           sm750hdmifb-tools
 Version:        0.6.20
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Monitoring and control utility for SM750G10 HDMI cards
 License:        GPL-2.0-only
 URL:            https://github.com/KodeMunkie/sm750hdmifb
@@ -71,6 +71,13 @@ install -m 0755 tools/sm750-smi "%{buildroot}%{_bindir}/sm750-smi"
 %{_bindir}/sm750-smi
 
 %changelog
+* Thu Dec 10 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-6
+- Rebuild against the release-6 module carrier, whose per-write cursor trace
+  now requires cursor_debug=1: a default build logs nothing from that path
+  and the counter-based diagnostics are unchanged. The tools payload is
+  unchanged and both halves move together (sm750-pkg installs one pair and
+  refuses a version or release mismatch); tools/ac4-measure.sh now saves,
+  forces and restores cursor_debug around an AC4 capture.
 * Fri Dec 04 2026 kodemunkie <kodemunkie@users.noreply.github.com> - 0.6.20-5
 - Rebuild against the release-5 module carrier, which defers the hardware
   cursor location write to a one-shot vblank work and adds the
