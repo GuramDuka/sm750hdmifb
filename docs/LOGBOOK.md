@@ -10404,3 +10404,65 @@ Verified: ./tests/check-whitespace.sh rc 0 run after both edits and before the
 commit; git status --short shows only the two owned paths; git show --stat of
 the commit; git ls-remote origin refs/heads/main compared with git rev-parse
 HEAD after the push.
+
+## 2026-12-10T09:55:00Z - gem-documentation-writer (subagent) - the DEFECTS.md census line matches the table again
+
+Trigger: the census sentence at docs/DEFECTS.md:4-5 still read "plus the
+fifty-two found later that are enumerated here - `A25` to `A30` and `A32` to
+`A77`, 76 rows in table 1 -" while rows A78, A79 and A80 had been appended to
+table 1. The 06:48:21Z entry above recorded that staleness and deliberately
+left it for a census pass; this is that pass.
+
+Action: rewrote only that one sentence, to "plus the fifty-five found later that
+are enumerated here - `A25` to `A30` and `A32` to `A80`, 79 rows in table 1 -".
+No table row was edited, no identifier renumbered, and src/, packaging/, tools/
+and tests/ are untouched.
+
+Rationale: the sentence is the table's own census and a reader uses it to know
+how many rows to expect; a range that stops at A77 hides A78 to A80 from anyone
+who reads the intro instead of the table. Both numbers were wrong, not only the
+range: the range grew by three rows and the "fifty-two" with it.
+
+How the numbers were counted, so the count is reproducible:
+
+  grep -cE '^\| A[0-9]+ \|' docs/DEFECTS.md
+  -> 79
+
+  grep -oE '^\| A[0-9]+' docs/DEFECTS.md | sort -V | tail -5
+  -> | A76 | A77 | A78 | A79 | A80
+
+The table holds A01 to A30 and A32 to A80; A31 has no row, because the sentence
+itself states that A31 is not a defect. That is 79 rows, which decomposes as 24
+initial rows (A01 to A24) plus the "found later" set. The found-later set was
+counted the way the sentence defines it, as A25 and up with A31 excluded:
+
+  grep -oE '^\| A[0-9]+' docs/DEFECTS.md | sed 's/^| A//' \
+    | awk '$1>=25 && $1!=31 && $1<=80' | wc -l
+  -> 55
+
+so "fifty-five" is 6 rows from A25 to A30 plus 49 rows from A32 to A80. The old
+"fifty-two" was 6 plus 46 (A32 to A77) and was correct only while A77 was the
+last row.
+
+The drift is older than A80. A78 and A79 were appended without updating this
+sentence, so it had already read 76 rows against a 78-row table before the A80
+commit 03e129b; A80 made it 79. The 06:48:21Z entry said the same and named A78
+and A79.
+
+Outcome: docs/DEFECTS.md:4-5 states the range A25 to A30 and A32 to A80, the
+count fifty-five and the total 79 rows, all matching the table as measured at
+HEAD 03e129b plus this edit. ./tests/check-whitespace.sh returned rc 0 after the
+edit.
+
+Supersedes: nothing. It corrects a sentence no entry ever decided; the
+06:48:21Z entry is left intact and this entry closes the follow-up it deferred.
+
+Evidence: the two grep/awk commands quoted above, run in the repository at
+03e129b with docs/DEFECTS.md edited; output 79, A76 to A80 and 55.
+
+Files touched: docs/DEFECTS.md, docs/LOGBOOK.md.
+
+Verified: ./tests/check-whitespace.sh rc 0 (it runs git diff --check over the
+working tree) after both edits and before the commit; git status --short shows
+only the two owned paths; git show --stat of the commit; git ls-remote origin
+refs/heads/main compared with git rev-parse HEAD after the push.

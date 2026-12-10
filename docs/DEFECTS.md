@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 # Defect dispositions
 
-One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the fifty-two
-found later that are enumerated here - `A25` to `A30` and `A32` to `A77`, 76 rows
+One row per defect inventoried in [AUDIT.md](AUDIT.md), plus the fifty-five
+found later that are enumerated here - `A25` to `A30` and `A32` to `A80`, 79 rows
 in table 1 - (`A31` is not a defect and is recorded in
 the detail sections below instead of in this table):
 `A25`, in the kernel log of the running 0.5.9 build, `A26`, in the IGT
