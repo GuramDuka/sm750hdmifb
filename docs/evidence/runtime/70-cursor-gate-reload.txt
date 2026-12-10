@@ -187,3 +187,180 @@ lines from the pre-fix module earlier in the same boot. That confirms the gate
 is live and quiet at its default. It does not confirm the gate holds under a
 Plasma workload, because no compositor was running; that measurement is B9's
 remaining step and B9 is not closed.
+
+9. Anomalies explained
+----------------------
+Recorded 2026-12-10T06:44Z by gem-documentation-writer (subagent) at HEAD
+0f1ea51. Read-only: `sudo -n /usr/bin/dmesg` (full buffer captured to
+/mega/tmp/sm750/70-anomalies/dmesg.txt), the driver source under src/, the
+kernel headers under /usr/src/kernels/7.3.5-100.fc43.x86_64, and the running
+kernel image. No src/, packaging/, tools/ or tests/ file was changed.
+
+This section supersedes the "not diagnosed" wording of section 7. Section 7 is
+left byte-for-byte unchanged because it records what was observed and what was
+asserted at the time; the diagnosis is here, not an edit there.
+
+9.1 Staging geometry lines
+
+[EXTRACTED] The seven geometry lines in the full buffer:
+  [    3.506937] ... (1572864 bytes per buffer)
+  [    4.135908] ... (1572864 bytes per buffer)
+  [   54.002335] ... (4147200 bytes per buffer)
+  [ 3859.031574] ... (1572864 bytes per buffer)
+  [ 7505.408594] ... (1572864 bytes per buffer)
+  [ 7506.037461] ... (1572864 bytes per buffer)
+  [ 8087.720309] ... (4147200 bytes per buffer)
+
+[EXTRACTED] The message is printed inside sm750_pipe_enable() (declared at
+src/sm750_drm.c:5221) on every enable whose staging buffer is ready:
+
+  src/sm750_drm.c:5354	drm_info(&sdev->drm,
+  src/sm750_drm.c:5355	    "full-frame backbuffer staging enabled (%u bytes per buffer)\n",
+  src/sm750_drm.c:5356	    sdev->scanout_frame_size);
+
+[EXTRACTED] sdev->scanout_frame_size is the active mode's frame size:
+  src/sm750_drm.c:5278	cpp = sdev->rgb565 ? sizeof(u16) : sizeof(u32);
+  src/sm750_drm.c:5279	pitch = ALIGN((sdev->softscale_active ? 2048 :
+  src/sm750_drm.c:5280	    crtc_state->adjusted_mode.hdisplay) * cpp,
+  src/sm750_drm.c:5281	          SM750_DRM_LINE_ALIGN);
+  src/sm750_drm.c:5286	frame_size = (u64)pitch * crtc_state->adjusted_mode.vdisplay;
+  src/sm750_drm.c:5288	sdev->scanout_frame_size = frame_size;
+
+SM750_DRM_LINE_ALIGN is 16 (src/sm750_drm.c:110). At 7505.498941 the same
+enable logs "registered SM750 HDMI DRM device with 16 MiB VRAM (RGB565
+bbdither, primary controller)", so cpp = 2 at these lines.
+
+[INFERENCE] Premises: pitch = ALIGN(width * 2, 16) and frame_size = pitch *
+height. For 1024x768: ALIGN(2048, 16) = 2048, 2048 * 768 = 1572864. For
+1920x1080: ALIGN(3840, 16) = 3840, 3840 * 1080 = 4147200. Conclusion: the two
+numbers are 1024x768 and 1920x1080 at 16 bits per pixel, and the message tracks
+whatever mode is being enabled, because it is emitted from the enable path and
+prints the frame size that path just computed. It is not a defect and not a
+property of the reload.
+
+[EXTRACTED] The mode at the reload is 1024x768: the console line at
+7505.464556 is "Console: switching to colour frame buffer device 128x48", and
+128 * 8 by 48 * 16 is 1024x768 at the standard 8x16 font. The driver's mode
+catalog marks 1024x768 DRM_MODE_TYPE_PREFERRED (src/sm750_drm.c:922) and the
+preferred_width/preferred_height/preferred_refresh parameters are all 0
+(/sys/module/sm750hdmidrm/parameters/), so the load-time mode is the catalog's
+preferred 1024x768.
+
+[EXTRACTED] The panel advertises 1920x1080: /sys/class/drm/card0-HDMI-A-1/modes
+lists 1920x1080 as its first entry and the connector status is "connected".
+
+[INFERENCE] The 8087.720309 line is the same message after a later mode change
+to 1920x1080. The two 1572864 lines after the reload (7505.408594 and
+7506.037461) are two enables at the same 1024x768 geometry, which is consistent
+with the two "painted a test card" lines at 7505.434660 and 7506.061590.
+Confidence 0.9 for the arithmetic and the mode attribution; the only gap is the
+trigger of the 8087 change: no dmesg line names the client that set 1920x1080,
+and the buffer ends at that line. Section 6 found no compositor at 06:38:17Z,
+which is after 8087.720309, so the change is not attributable from this log.
+
+9.2 The two commit-wait timeouts
+
+[EXTRACTED] The full buffer holds exactly two "commit wait timed out" lines,
+and they are the only two:
+
+  [ 7494.328824] ... [drm] *ERROR* [CRTC:37:crtc-0] commit wait timed out
+  [ 7504.568883] ... [drm] *ERROR* [PLANE:36:plane-0] commit wait timed out
+
+They are preceded by their own flip_done lines and, 10 s earlier, by vblank
+warnings in the same commit path:
+
+  [ 7483.896172] [CRTC:37:crtc-0] vblank wait timed out
+  [ 7483.896177] WARNING: drivers/gpu/drm/drm_atomic_helper.c:1927 at
+                drm_atomic_helper_wait_for_vblanks.part.0+0x224/0x240,
+                CPU#19: kworker/19:3/410214
+  [ 7483.896390] Workqueue: events drm_fb_helper_damage_work
+  [ 7483.896471]  drm_atomic_helper_commit_tail+0xa8/0xc0
+  [ 7483.896477]  commit_tail+0xf1/0x150
+  [ 7483.896483]  drm_atomic_helper_commit+0x13c/0x180
+  [ 7483.896488]  drm_atomic_commit+0xb1/0xe0
+  [ 7483.896508]  drm_atomic_helper_dirtyfb+0x1b7/0x290
+  [ 7483.896519]  drm_fbdev_shmem_helper_fb_dirty+0x4d/0xd0
+  [ 7483.896527]  drm_fb_helper_fb_dirty+0x1ce/0x3b0
+  [ 7484.921181] ... [drm] vblank wait timed out on crtc 0
+  [ 7484.921187] WARNING: drivers/gpu/drm/drm_vblank.c:1329 at
+                drm_crtc_wait_one_vblank+0x186/0x210, CPU#19:
+                kworker/19:3/410214
+  [ 7484.921469]  drm_client_modeset_wait_for_vblank+0x5b/0x70
+  [ 7484.921478]  drm_fb_helper_fb_dirty+0x170/0x3b0
+  [ 7491.257013] A65: teardown stuck after before atomic_shutdown
+  [ 7494.328781] ... [drm] *ERROR* flip_done timed out
+  [ 7494.328824] ... [drm] *ERROR* [CRTC:37:crtc-0] commit wait timed out
+  [ 7504.568842] ... [drm] *ERROR* flip_done timed out
+  [ 7504.568883] ... [drm] *ERROR* [PLANE:36:plane-0] commit wait timed out
+  [ 7504.597643] Console: switching to colour VGA+ 80x25
+  [ 7504.897541] [drm] Initialized sm750hdmidrm 0.6.20 ...
+
+[EXTRACTED] The message text is not this driver's. The three format strings
+"[drm] *ERROR* [CRTC:%d:%s] commit wait timed out", "[drm] *ERROR*
+[CONNECTOR:%d:%s] commit wait timed out" and "[drm] *ERROR* [PLANE:%d:%s]
+commit wait timed out" are in the running kernel image: extracted from
+/boot/vmlinuz-7.3.5-100.fc43.x86_64 with
+/usr/src/kernels/7.3.5-100.fc43.x86_64/scripts/extract-vmlinux and found with
+strings. /proc/kallsyms lists the emitting functions as built-in kernel text:
+drm_crtc_wait_one_vblank, drm_atomic_helper_wait_for_flip_done,
+drm_atomic_helper_commit_tail, drm_atomic_helper_commit and
+drm_atomic_helper_dirtyfb. No string in src/ emits this text; the only
+occurrences in the tree are the census patterns that grep for it, at
+tools/sm750-restore-cycle.sh:195, tools/sm750-soak.sh:134 and
+tests/check-scratch-policy.sh:23.
+
+[LIMITATION] The kernel C sources are not installed on this host. The
+kernel-devel tree at /usr/src/kernels/7.3.5-100.fc43.x86_64 carries headers
+only: drivers/gpu/drm contains subdirectories but no .c file at its top level,
+and drm_atomic_helper.c is absent. The file:line citations in the two WARNING
+lines above (drivers/gpu/drm/drm_atomic_helper.c:1927 and
+drivers/gpu/drm/drm_vblank.c:1329) are therefore the kernel's own output, which
+names the file and line it compiled from; they are not a re-read of that source
+in this session. The source location of the commit-wait drm_err calls inside
+drm_atomic_helper.c cannot be cited from a local file, and is not guessed here.
+
+[EXTRACTED] The driver stops its own vblank source before the shutdown commit:
+
+  src/sm750_drm.c:7429	sm750_vblank_timer_stop(sdev, true);
+  src/sm750_drm.c:7433	drm_atomic_helper_shutdown(&sdev->drm);
+  src/sm750_drm.c:7451	drm_dev_unplug(&sdev->drm);
+
+The vblanks come from an hrtimer the driver owns: the callback is
+sm750_vblank_timer_fn (src/sm750_drm.c:849), it is started at
+src/sm750_drm.c:4413-4415 and cancelled by sm750_vblank_timer_stop
+(src/sm750_drm.c:872-884).
+
+[INFERENCE] Premises: remove calls sm750_vblank_timer_stop(sdev, true) before
+drm_atomic_helper_shutdown; every commit tail waits for the CRTC's vblank
+before it reports done (the 7483.896 warning is exactly that wait expiring);
+the driver's timer is the vblank source; the hardware has already been handed
+back, with the console switched to VGA text at 7504.597643 after the shutdown
+and before the re-initialisation. Conclusion: the shutdown commit has no
+vblank left to wait for, so its wait runs to the drm core timeout and the core
+prints "commit wait timed out" once per object it was waiting on: the CRTC at
+7494.328824 and the PLANE 10.24 s later at 7504.568883. The two timeouts are
+the core's own diagnosis of a commit that cannot complete during unload, not a
+driver fault and not a hardware failure. Confidence 0.85: the ordering, the
+timer ownership and the two timeouts are measured, and the stack at 7483.896
+is in the same fbdev damage commit path; that the 7494/7504 waits are the
+shutdown commit rather than another fbdev commit is an inference from the A65
+mark at 7491.257013, which places remove inside drm_atomic_helper_shutdown.
+
+[EXTRACTED] No such line appears after the re-initialisation. The full-buffer
+grep above returns the two lines at 1876 and 1878 only, both before the
+"Initialized" line at 1880, and section 7's post-7504.897541 scan for
+error/warn/timeout/fail/BUG/Oops returned nothing. The full-buffer grep is the
+stronger statement: it covers the whole log, not only the lines after the
+reload.
+
+9.3 Verdict for section 9
+-------------------------
+Both anomalies are explained and neither is a defect. The geometry lines print
+the frame size of whichever mode is being enabled (src/sm750_drm.c:5354-5356,
+value from src/sm750_drm.c:5278-5286 and :5288), so 1572864 is 1024x768 RGB565
+at and after the reload and 4147200 is 1920x1080 RGB565 after the later mode
+change. The two commit-wait timeouts are drm core messages emitted while the
+old module unloads, because remove stops the driver's vblank timer
+(src/sm750_drm.c:7429) before the shutdown commit (src/sm750_drm.c:7433) that
+then waits for a vblank no longer produced. No such line appears anywhere after
+the re-initialisation at 7504.897541.

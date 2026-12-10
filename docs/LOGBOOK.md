@@ -10183,3 +10183,105 @@ docs/evidence/EVIDENCE-GAPS.md, docs/LOGBOOK.md.
 Verified: ./tests/check-whitespace.sh rc 0 (20 pinned files, working tree
 clean) run after the edits; git ls-remote origin refs/heads/main compared with
 git rev-parse HEAD after the push.
+
+## 2026-12-10T06:45:03Z - gem-documentation-writer (subagent) - the two anomalies in evidence 70 are diagnosed
+
+Trigger: docs/evidence/runtime/70-cursor-gate-reload.txt section 7 recorded
+two dmesg anomalies as not diagnosed: the staging-geometry lines that change
+from 1572864 to 4147200 bytes per buffer, and the two commit-wait timeouts at
+7494.328824 (crtc-0) and 7504.568883 (plane-0) immediately before the
+re-initialisation. The parent session asked for a source-cited diagnosis. This
+entry records that documentation change only: no file under src/, packaging/,
+tools/ or tests/ was touched, and no modprobe, rpm, sysfs write, VT or seat
+action was performed by this agent.
+
+[EXTRACTED] The geometry message is printed in the enable path, on every
+enable: src/sm750_drm.c:5354-5356 prints sdev->scanout_frame_size inside
+sm750_pipe_enable() (declared at src/sm750_drm.c:5221). That value is computed
+at src/sm750_drm.c:5278-5281 (cpp = 2 under RGB565, pitch =
+ALIGN(hdisplay * cpp, 16), SM750_DRM_LINE_ALIGN = 16 at
+src/sm750_drm.c:110) and assigned at src/sm750_drm.c:5286 and :5288 as
+pitch * vdisplay. 2048 * 768 = 1572864 and 3840 * 1080 = 4147200, i.e.
+1024x768 and 1920x1080 at 16 bpp.
+
+[EXTRACTED] The mode at the reload is 1024x768: "Console: switching to colour
+frame buffer device 128x48" at 7505.464556; the catalog marks 1024x768
+PREFERRED at src/sm750_drm.c:922; preferred_width/height/refresh are all 0.
+The panel advertises 1920x1080 as the first entry of
+/sys/class/drm/card0-HDMI-A-1/modes and the connector is "connected". The
+8087.720309 line is therefore a later mode change to 1920x1080; the log names
+no client for it and ends at that line.
+
+[EXTRACTED] The commit-wait text is drm core, not this driver. The three
+format strings ("[drm] *ERROR* [CRTC:%d:%s] commit wait timed out" and the
+CONNECTOR and PLANE variants) are in the running kernel image, extracted from
+/boot/vmlinuz-7.3.5-100.fc43.x86_64 with scripts/extract-vmlinux and found with
+strings; /proc/kallsyms lists drm_atomic_helper_commit_tail,
+drm_atomic_helper_wait_for_flip_done, drm_crtc_wait_one_vblank and
+drm_atomic_helper_dirtyfb as built-in. No string in src/ emits the text; the
+only tree occurrences are census patterns at tools/sm750-restore-cycle.sh:195,
+tools/sm750-soak.sh:134 and tests/check-scratch-policy.sh:23.
+
+[EXTRACTED] The preceding lines in the same buffer show the mechanism: at
+7483.896172 "[CRTC:37:crtc-0] vblank wait timed out" from
+drm_atomic_helper_wait_for_vblanks in the drm_fb_helper_damage_work worker,
+and at 7484.921181 "vblank wait timed out on crtc 0" from
+drm_crtc_wait_one_vblank; at 7491.257013 the driver's own watchdog says
+"A65: teardown stuck after before atomic_shutdown"; then flip_done timed out
+at 7494.328781 and the CRTC commit wait timeout at 7494.328824, the same pair
+for the PLANE at 7504.568842 and 7504.568883, the console back to VGA+ 80x25 at
+7504.597643, and the re-initialisation at 7504.897541.
+
+[EXTRACTED] src/sm750_drm.c:7429 stops the driver's vblank source
+(sm750_vblank_timer_stop; the callback is sm750_vblank_timer_fn at
+src/sm750_drm.c:849 and it is started at :4413-4415) before src/sm750_drm.c:7433 calls
+drm_atomic_helper_shutdown, and src/sm750_drm.c:7451 calls drm_dev_unplug.
+
+[INFERENCE] Premises: the shutdown commit runs after the only vblank source is
+stopped; a commit tail waits for a vblank before it reports done; the core's
+waits expire and print once per object. Conclusion: both timeouts are the drm
+core reporting a shutdown commit that cannot complete because no vblank is
+produced during unload, not a driver fault. Confidence 0.85: the ordering,
+the timer ownership and the two timeouts are measured; that the 7494/7504
+waits belong to the shutdown commit rather than another fbdev commit is an
+inference from the A65 mark at 7491.257013.
+
+[LIMITATION] The kernel C sources are not installed: /usr/src/kernels/
+7.3.5-100.fc43.x86_64/drivers/gpu/drm carries no top-level .c file and
+drm_atomic_helper.c is absent. The file:line in the kernel's own WARNING
+(drivers/gpu/drm/drm_atomic_helper.c:1927, drivers/gpu/drm/drm_vblank.c:1329)
+is quoted from that output, not re-read locally; the source location of the
+commit-wait drm_err calls is not cited and not guessed.
+
+Decision: append section 9 "Anomalies explained" to evidence 70 and leave
+section 7 unchanged, with section 9 stating explicitly that it supersedes
+section 7's non-diagnosis.
+
+Rationale: section 7 records what was observed and asserted at the time, so
+rewriting the word "undiagnosed" there would falsify the record of that
+session; a superseding section keeps both the history and the diagnosis. The
+diagnosis rests on file:line citations in src/ and on strings and symbols in
+the running kernel, so a reader can reproduce every step.
+
+Alternatives rejected: editing section 7 in place (falsifies what was measured
+then); asserting the drm_atomic_helper.c line numbers as read from source (the
+.c files are not installed, so that would be a guess); leaving the geometry
+lines unexplained as a mode change without the arithmetic (the arithmetic is
+the proof, and it is cheap to show).
+
+Outcome: both anomalies explained, neither is a defect; no commit-wait line
+appears anywhere after 7504.897541 (full-buffer grep, stronger than section
+7's post-reload scan). Supersedes: the "not diagnosed" wording of section 7 of
+docs/evidence/runtime/70-cursor-gate-reload.txt, which is left in place and
+superseded by section 9 of the same file.
+
+Evidence: docs/evidence/runtime/70-cursor-gate-reload.txt section 9; full dmesg
+buffer at /mega/tmp/sm750/70-anomalies/dmesg.txt; extracted kernel image at
+/mega/tmp/sm750/70-anomalies/vmlinux.
+
+Files touched: docs/evidence/runtime/70-cursor-gate-reload.txt,
+docs/LOGBOOK.md.
+
+Verified: ./tests/check-whitespace.sh rc 0 (20 pinned files) run after the
+edits and before the commit; git ls-remote origin refs/heads/main compared
+with git rev-parse HEAD after the push.
